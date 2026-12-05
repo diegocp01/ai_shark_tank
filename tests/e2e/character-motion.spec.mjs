@@ -72,95 +72,149 @@ test('all imported rigs retain finite skinning, head scale and neck connections 
 });
 
 
-test('walking keeps a support foot grounded and swings opposite arms and legs',async({page})=>{
- await prepare(page);
- const result=await page.evaluate(async()=>{
-  const THREE=await import('three');const {createCharacter}=await import('/js/studio/character.js');
-  const actor=createCharacter({look:{},seed:4});actor.setWalking(true);actor.setWalkSpeed(1.3);
-  let worstGroundError=0,opposite=0,samples=0;
-  for(let i=0;i<360;i++){
-   actor.update(1/60,i/60);actor.root.updateMatrixWorld(true);
-   if(i<120)continue;
-   const footY=['L','R'].map(side=>actor.root.getObjectByName('actor-foot'+side).getWorldPosition(new THREE.Vector3()).y);
-   worstGroundError=Math.max(worstGroundError,Math.abs(Math.min(...footY)-.06));
-   const hip=actor.root.getObjectByName('actor-hipL').rotation.x;
-   const arm=actor.root.getObjectByName('actor-shoulderL').rotation.x-.05;
-   if(Math.abs(hip)>.05){samples++;if(hip*arm<0)opposite++;}
-  }
-  return {worstGroundError,opposite,samples};
- });
- expect(result.worstGroundError).toBeLessThan(.005);
- expect(result.opposite).toBe(result.samples);
- expect(result.samples).toBeGreaterThan(100);
+test('walking plants alternating feet and swings opposite arms and legs', async ({page}) => {
+  await prepare(page);
+  const result = await page.evaluate(async () => {
+    const THREE = await import('three');
+    const {createCharacter} = await import('/js/studio/character.js');
+    const actor = createCharacter({look:{}, seed:4});
+    actor.setWalking(true);
+    const point = name => actor.root.getObjectByName('actor-' + name).getWorldPosition(new THREE.Vector3());
+    const planted = [0, 0];
+    let worstGroundError = 0, slide = 0, previous, opposite = 0, samples = 0;
+    for (let i = 0; i < 360; i++) {
+      actor.root.position.z += 1.3 / 60;
+      actor.update(1/60, i/60);
+      if (i < 120) continue;
+      const feet = [point('footL'), point('footR')];
+      // The sole is 57 mm below the ankle. Sample single support, well
+      // clear of the handover when the other heel first touches down.
+      worstGroundError = Math.max(worstGroundError, Math.abs(Math.min(feet[0].y, feet[1].y) - .057));
+      for (let j = 0; j < 2; j++) {
+        if (previous && feet[1-j].y > .09 && previous[1-j].y > .09) {
+          planted[j]++;
+          slide = Math.max(slide, Math.abs(feet[j].z - previous[j].z));
+        }
+      }
+      previous = feet;
+      // A flexing knee can point forward even with the foot behind the
+      // hips. Compare the real wrist and ankle positions at full stride.
+      const step = feet[0].z - feet[1].z;
+      if (Math.abs(step) > .25) {
+        samples++;
+        if (step * (point('handL').z - point('handR').z) < 0) opposite++;
+      }
+    }
+    return {worstGroundError, planted, slide, opposite, samples};
+  });
+  expect(result.worstGroundError).toBeLessThan(.005);
+  expect(Math.min(...result.planted)).toBeGreaterThan(40);
+  expect(result.slide).toBeLessThan(.002);
+  expect(result.opposite).toBe(result.samples);
+  expect(result.samples).toBeGreaterThan(100);
 });
 
 
-test('neck seams remain joined through turns while face geometry and cached assets stay unchanged', async({page})=>{
+test('neck fitting preserves facial detail, cached geometry and animated seams', async ({page}) => {
   await prepare(page);
-  const results=await page.evaluate(async()=>{
-    const THREE=await import('three');
-    const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
-    const {clone}=await import('three/addons/utils/SkeletonUtils.js');
-    const {createCharacter}=await import('/js/studio/character.js');
-    const results=[];
-    for(const name of ['kevin','lori','barbara','mark']){
-      const male=['kevin','mark'].includes(name);
-      const source=(await new GLTFLoader().loadAsync(`/models/${name}/${name}-rigged.glb`)).scene;
-      const originals=[];source.traverse(mesh=>{if(mesh.isMesh)originals.push({mesh,positions:mesh.geometry.attributes.position.array.slice(),weights:mesh.geometry.attributes.skinWeight?.array.slice(),normals:mesh.geometry.attributes.normal?.array.slice(),colors:mesh.geometry.attributes.color?.array.slice()});});
-      const model=clone(source), actor=createCharacter({look:{model:name},pose:'stand'});
-      actor.attachSkin(model);actor.root.updateMatrixWorld(true);
-      let head;model.traverse(n=>{if(n.isBone&&n.name==='head')head=n;});
-      const headY=head.getWorldPosition(new THREE.Vector3()).y;
-      let faceDifference=0,changedNeck=0,invalidWeights=0;
-      const surfaces=[];
-      model.traverse(mesh=>{
-        if(!mesh.isSkinnedMesh)return;
-        const original=originals.find(x=>x.mesh.name===mesh.name);const positions=mesh.geometry.attributes.position;
-        if(mesh.userData.neckJoinFaired)changedNeck+=mesh.userData.neckJoinFaired;
-        const samples=[];
-        for(let i=0;i<positions.count;i++){
-          const p=new THREE.Vector3().fromBufferAttribute(positions,i).applyMatrix4(mesh.matrixWorld);
-          if(p.y>headY+(male?.10:.075)||(p.y>headY+.025&&p.z>(male?.103:.073)))for(let axis=0;axis<3;axis++)faceDifference=Math.max(faceDifference,Math.abs(positions.array[i*3+axis]-original.positions[i*3+axis]));
-          if(!mesh.userData.neckWeightsAligned)continue;
-          const w=mesh.geometry.attributes.skinWeight;const values=[w.getX(i),w.getY(i),w.getZ(i),w.getW(i)];
-          if(values.some(v=>!Number.isFinite(v)||v<0||v>1)||Math.abs(values.reduce((a,b)=>a+b)-1)>1e-5)invalidWeights++;
-          if(p.y>headY-.018&&p.y<headY+.018&&Math.abs(p.x)<.065)samples.push({mesh,index:i,rest:p});
+  const results = await page.evaluate(async () => {
+    const THREE = await import('three');
+    const {GLTFLoader} = await import('three/addons/loaders/GLTFLoader.js');
+    const {clone} = await import('three/addons/utils/SkeletonUtils.js');
+    const {createCharacter} = await import('/js/studio/character.js');
+    const {alignNeckWeights} = await import('/js/studio/rigged-face.js');
+    const results = [];
+    for (const name of ['kevin','lori','barbara','mark']) {
+      const male = name === 'kevin' || name === 'mark';
+      const source = (await new GLTFLoader().loadAsync(`/models/${name}/${name}-rigged.glb`)).scene;
+      const cached = [];
+      source.traverse(mesh => {
+        if (!mesh.isMesh) return;
+        const {attributes, index, morphAttributes} = mesh.geometry;
+        for (const attr of [index, ...Object.values(attributes), ...(morphAttributes.position || [])]) {
+          if (attr) cached.push([attr.array, attr.array.slice()]);
         }
-        if(samples.length)surfaces.push(samples);
       });
-      const pairs=[];
-      for(let a=0;a<surfaces.length;a++)for(let b=a+1;b<surfaces.length;b++){
-        const first=surfaces[a],second=surfaces[b];
-        for(let i=0;i<first.length;i+=Math.max(1,Math.floor(first.length/160))){
-          const v=first[i];let nearest=null,distance=.0025;
-          for(const other of second){const d=v.rest.distanceTo(other.rest);if(d<distance){nearest=other;distance=d;}}
-          if(nearest)pairs.push([v,nearest,distance]);
+      const model = clone(source);
+      const actor = createCharacter({look:{model:name}, pose:'stand'});
+      // The seam repair must leave the face intact before the profile,
+      // teeth and mouth shapes receive their intentional fit together.
+      alignNeckWeights(model, model, (root, bone) => root.getObjectByName(bone));
+      const headY = model.getObjectByName('head').getWorldPosition(new THREE.Vector3()).y;
+      let changedNeck = 0, faceDifference = 0, checkedFace = 0;
+      model.traverse(mesh => {
+        if (!mesh.userData.neckJoinFaired) return;
+        changedNeck += mesh.userData.neckJoinFaired;
+        const pos = mesh.geometry.attributes.position;
+        const original = source.getObjectByName(mesh.name).geometry.attributes.position;
+        const point = new THREE.Vector3(), reference = new THREE.Vector3();
+        for (let i = 0; i < pos.count; i++) {
+          reference.fromBufferAttribute(original, i).applyMatrix4(mesh.matrixWorld);
+          if (reference.y > headY + (male ? .10 : .075) ||
+              (reference.y > headY + .025 && reference.z > (male ? .103 : .073))) {
+            point.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+            faceDifference = Math.max(faceDifference, point.distanceTo(reference));
+            checkedFace++;
+          }
         }
-      }
-      let maxSeparation=0,maxDrift=0;
-      for(const pose of ['stand','sit','sitLean'])for(const x of [-3,3]){
-        actor.setPose(pose);actor.setSpeaking(true);actor.setLookTarget(new THREE.Vector3(x,1.25,1));
-        for(let i=0;i<120;i++)actor.update(1/60,i/60);
-        actor.root.updateMatrixWorld(true);model.traverse(m=>{if(m.isSkinnedMesh)m.skeleton.update();});
-        for(const [a,b,rest]of pairs){
-          const position=v=>v.mesh.getVertexPosition(v.index,new THREE.Vector3()).applyMatrix4(v.mesh.matrixWorld);
-          const distance=position(a).distanceTo(position(b));maxSeparation=Math.max(maxSeparation,distance);maxDrift=Math.max(maxDrift,Math.abs(distance-rest));
+      });
+      actor.attachSkin(model);
+      actor.root.updateMatrixWorld(true);
+      const seams = new Map(), pairs = [];
+      let invalidWeights = 0;
+      const bridge = model.getObjectByName('Joined_cervical_skin');
+      // Sample only vertices referenced by rendered triangles. The old
+      // overlaps are clipped away when a neckline is sewn into the dress.
+      model.traverse(mesh => {
+        if (!mesh.isSkinnedMesh || !mesh.userData.neckWeightsAligned) return;
+        const {position, skinWeight} = mesh.geometry.attributes;
+        const w = new THREE.Vector4(), p = new THREE.Vector3();
+        for (const i of new Set(mesh.geometry.index.array)) {
+          w.fromBufferAttribute(skinWeight, i);
+          if (w.toArray().some(v => !Number.isFinite(v) || v < 0 || v > 1) ||
+              Math.abs(w.manhattanLength()-1) > 1e-5) invalidWeights++;
+          p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+          if (Math.abs(p.y-headY) > .10 || Math.abs(p.x) > .095) continue;
+          const key = p.toArray().map(v => Math.round(v*1e6)).join(',');
+          const previous = seams.get(key);
+          if (previous && previous.mesh !== mesh) {
+            pairs.push([previous, {mesh, i}, p.y]);
+          } else {
+            seams.set(key, {mesh, i});
+          }
         }
+      });
+      const joined = pairs.filter(([a,b]) => a.mesh === bridge || b.mesh === bridge);
+      const heights = joined.map(([, , y]) => y);
+      const span = joined.length ? Math.max(...heights) - Math.min(...heights) : 0;
+      const point = ({mesh, i}) => mesh.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld);
+      let maxSeparation = 0;
+      for (const pose of ['stand','sit','sitLean']) for (const x of [-3,3]) {
+        actor.setPose(pose);
+        actor.setSpeaking(true);
+        actor.setLookTarget(new THREE.Vector3(x, 1.25, 1));
+        for (let i = 0; i < 120; i++) actor.update(1/60, i/60);
+        actor.root.updateMatrixWorld(true);
+        model.traverse(m => { if (m.isSkinnedMesh) m.skeleton.update(); });
+        for (const [a,b] of pairs) maxSeparation = Math.max(maxSeparation, point(a).distanceTo(point(b)));
       }
-      const sourceChanged=originals.some(({mesh,positions,weights,normals,colors})=>normals?.some((v,i)=>v!==mesh.geometry.attributes.normal.array[i])||colors?.some((v,i)=>v!==mesh.geometry.attributes.color.array[i])||positions.some((v,i)=>v!==mesh.geometry.attributes.position.array[i])||weights?.some((v,i)=>v!==mesh.geometry.attributes.skinWeight.array[i]));
-      results.push({name,male,changedNeck,faceDifference,invalidWeights,pairs:pairs.length,maxSeparation,maxDrift,sourceChanged});
+      const sourceChanged = cached.some(([attr, copy]) => copy.some((v,i) => v !== attr[i]));
+      results.push({name, male, changedNeck, checkedFace, faceDifference, invalidWeights,
+        joined:joined.length, span, maxSeparation, sourceChanged});
     }
     return results;
   });
-  console.log("Neck seam measurements:", JSON.stringify(results));
-  for(const r of results){
-    expect(r.changedNeck,r.name).toBeGreaterThan(0);
-    expect(r.faceDifference,r.name).toBe(0);
-    expect(r.sourceChanged,r.name).toBe(false);
-    expect(r.invalidWeights,r.name).toBe(0);
-    if(!r.male)expect(r.pairs,r.name).toBeGreaterThan(5);
-    expect(r.maxSeparation,JSON.stringify(r)).toBeLessThan(.004);
-    expect(r.maxDrift,JSON.stringify(r)).toBeLessThan(.002);
+  for (const r of results) {
+    expect(r.changedNeck, r.name).toBeGreaterThan(0);
+    expect(r.checkedFace, r.name).toBeGreaterThan(500);
+    expect(r.faceDifference, r.name).toBe(0);
+    expect(r.sourceChanged, r.name).toBe(false);
+    expect(r.invalidWeights, r.name).toBe(0);
+    if (!r.male) {
+      expect(r.joined, r.name).toBeGreaterThan(50);
+      expect(r.span, r.name).toBeGreaterThan(.05);
+    }
+    expect(r.maxSeparation, r.name).toBeLessThan(.00002);
   }
 });
 

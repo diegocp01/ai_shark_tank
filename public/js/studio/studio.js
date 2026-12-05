@@ -502,7 +502,7 @@ export function createStudio({ mount }) {
         return;
       }
 
-      founder.setWalking(false);
+      founder.setWalking(false, true);
       founder.setHandshake(false);
       founderMotion.mode = position === "mark" ? "standing" : "offstage";
       founder.root.position.copy(position === "mark" ? FOUNDER_MARK : HALLWAY_EXIT);
@@ -541,9 +541,10 @@ export function createStudio({ mount }) {
       moveFounder(spot, durationMs, "approach", () => {
         const yaw = Math.atan2(-forward.x, -forward.z);
         founder.root.rotation.y = yaw;
-        founder.setHandshake(true);
+        const contact = position.clone().addScaledVector(forward, 0.77).setY(1.04);
+        founder.setHandshake(true, contact);
         shark.setPose("stand");
-        shark.setHandshake(true);
+        shark.setHandshake(true, contact);
         const standSpot = position.clone().addScaledVector(forward, 0.42);
         shark.root.position.copy(standSpot);
       });

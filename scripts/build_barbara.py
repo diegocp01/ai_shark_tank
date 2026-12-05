@@ -128,6 +128,8 @@ bpy.ops.object.select_all(action='DESELECT');rig.select_set(True)
 for o in objects:o.select_set(True)
 bpy.context.view_layer.objects.active=rig
 bpy.ops.export_scene.gltf(filepath=str(ROOT/'public/models/barbara/barbara-rigged.glb'),use_selection=True,export_format='GLB',export_yup=True,use_active_scene=True,export_skins=True,export_morph=True,export_morph_normal=False,export_morph_tangent=False,export_animations=False,export_apply=False,export_cameras=False,export_lights=False,export_extras=True)
+from fit_vera_bodice import fit
+fit(ROOT/'public/models/barbara/barbara-rigged.glb')
 report['glb_bytes']=(ROOT/'public/models/barbara/barbara-rigged.glb').stat().st_size;assert report['glb_bytes']<12_000_000
 (ROOT/'docs/barbara/rig-validation.json').write_text(json.dumps(report,indent=2));bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'assets/barbara/barbara.blend'),compress=True)
 if '--render' in sys.argv:

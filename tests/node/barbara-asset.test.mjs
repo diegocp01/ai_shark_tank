@@ -50,6 +50,41 @@ test('Barbara exports isolated 18-bone skeleton and four facial controls', async
   for (const mesh of json.meshes) assert.ok((mesh.weights ?? []).every(weight => weight === 0), 'neutral expression at load');
 });
 
+test('both dress sleeves are sewn into the same surface as the bodice', async () => {
+  const { gltf } = await load();
+  let fabric;
+  gltf.scene.traverse(node => {
+    if (node.material?.name === 'Barbara | vermilion crepe') fabric = node.geometry;
+  });
+  const { position } = fabric.attributes;
+  const parent = Int32Array.from({ length: position.count }, (_, i) => i);
+  function island(i) {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  }
+  const indices = fabric.index.array;
+  for (let i = 0; i < indices.length; i += 3) {
+    const root = island(indices[i]);
+    parent[island(indices[i + 1])] = root;
+    parent[island(indices[i + 2])] = root;
+  }
+  const parts = new Set();
+  const panels = new Set();
+  for (const i of indices) {
+    const y = position.getY(i), x = position.getX(i);
+    if (y < 1.12) continue; // The wrap skirt is separate.
+    if (y < 1.18) panels.add('bodice');
+    if (x > 0.215) panels.add('left');
+    if (x < -0.215) panels.add('right');
+    parts.add(island(i));
+  }
+  assert.equal(panels.size, 3);
+  assert.equal(parts.size, 1, 'a shared armhole must stay connected in every pose');
+});
+
 test('Barbara skin weights are finite, normalized, bounded and character-sized', async () => {
   const { gltf } = await load();
   let vertices = 0;
