@@ -280,11 +280,11 @@ function wildcardExchange(ctx, rng) {
   return rng.pick([
     {
       question: `Forget the numbers. If ${startup} were a dinosaur, which dinosaur would it be?`,
-      answer: `A velociraptor, Wes. Small, fast, and it hunts in packs, just like our ${customers}.`,
+      answer: `A velociraptor, Mark. Small, fast, and it hunts in packs, just like our ${customers}.`,
     },
     {
       question: `Can ${product} be made louder? Like, a lot louder?`,
-      answer: "Anything can be louder, Wes. Right now it's exactly loud enough to sell out.",
+      answer: "Anything can be louder, Mark. Right now it's exactly loud enough to sell out.",
     },
     {
       question: "Would you sell me the whole company right now for a jet ski and a handshake?",
@@ -390,7 +390,7 @@ function buildKicker(profile, pitch, rng) {
 
   if (profile.id === "wes" && rng.chance(0.35)) {
     return {
-      label: "plus a cameo for Wes in the first commercial",
+      label: "plus a cameo for Mark in the first commercial",
       short: "cameo",
       spoken: ", and I get a cameo in your first commercial",
     };
