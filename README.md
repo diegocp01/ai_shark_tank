@@ -1,7 +1,7 @@
 # AI Shark Tank
 
 <p align="center">
-  <img src="static/image.jpg" alt="AI Shark Tank: Kevin O’Leary, the Skeptic, played by the rigged Kevin model, grills the founder from his lounge chair" width="900" />
+  <img src="static/image.jpg" alt="The founder walks through the aquarium entrance to pitch Barklight Labs" width="900" />
 </p>
 
 `AI Shark Tank` is a Shark Tank episode you watch in the browser, filmed like the TV show: a 3D studio with the five AI sharks in their lounge chairs, an AI founder who walks in down the hallway, and every question, offer, counter, and handshake cut together from show-style camera angles. It plays full screen like a TV show, with the HUD hidden by default.
@@ -44,13 +44,13 @@ Barbara Corcoran’s reference-guided study is at [http://127.0.0.1:5050/barbara
 ## How it works
 
 <p align="center">
-  <img src="review/start-screen/desktop.png" alt="The start screen: API or Test, with each actor’s model shown" width="440" />
-  <img src="static/pitch.jpg" alt="The handshake: Daymond John stands to shake on a deal with the founder of LedgerLoop" width="440" />
+  <img src="static/lobby.jpg" alt="The studio with a selected Test pitch and the API and Test buttons" width="440" />
+  <img src="static/pitch.jpg" alt="Mark Cuban and Avery shake hands on the Barklight deal" width="440" />
 </p>
 
-1. **Choose API or Test.** These are the only start-screen actions. There is no idea field, preset selector, seed input or separate start step. The six-person roster shows each actor’s API provider and model.
+1. **Choose API or Test.** Test plays the pitch shown on the start screen. Open **Choose a Test episode** to select one of ten founders, enter your own idea or set a replay seed. **Surprise me** previews a different pitch and seed. Expand **The API cast** to see each actor’s provider and model.
 2. **API invents the show.** One click asks GPT to invent a fresh idea, develop its business and HTML pitch deck, then run the founder and five GPT/Claude judges through questions, offers and negotiation. API mode requires both server-side keys and uses generated OpenAI speech. Production can take several minutes; both start buttons stay disabled while it runs.
-3. **Test stays offline.** One click plays the scripted Barklight demo with deterministic HTML slides and local browser voices. This bypasses all model, generated-deck and TTS services even on a server with both keys configured. Existing scripted share links can replay other fixtures.
+3. **Test stays offline.** The default pitch is Barklight Labs. Each preset has a product demo, an investor challenge, deterministic HTML slides and local browser voices. This bypasses all model, generated-deck and TTS services even on a server with both keys configured. Existing scripted share links can replay other fixtures.
 4. **Watch like TV.** The camera follows the pitch, questions, offers, negotiation and verdict. Captions and offer graphics are optional and off by default. Controls fade away; the cast roster appears only on the start screen.
 5. **Replay or download.** Show verdict opens the final terms and feasibility report, with replay, Markdown report and HTML deck downloads. Watch again reuses the loaded show. Next pitch returns to API / Test; choosing API again invents a new idea. API links reopen the start screen and never automatically spend credits.
 
@@ -67,10 +67,11 @@ Barbara Corcoran’s reference-guided study is at [http://127.0.0.1:5050/barbara
 | `Shift` + `→` | Skip to the verdict |
 | `R` | Restart the episode |
 | `C` | Toggle captions |
+| `F` | Toggle full screen |
 
 The player appears on pointer movement, tap, or keyboard interaction and hides after 2.6 seconds, including while paused and on phones. Keyboard focus keeps the controls accessible. CC (or C) toggles captions; Info toggles offer graphics. Both preferences are remembered. Speeds go from 1× to 3×. API mode plays generated speech through Web Audio, prefetches the current and next lines, and supports pause/resume, skip and replay. Test mode uses installed local browser voices and never calls a TTS API. A failed live voice request disables speech with an error message; CC remains available.
 
-The 3D studio renders with WebGL 2: burgundy leather chairs with walnut frames and brass nailheads, a woven patterned rug, recessed timber panels, stone bays, glass pendants, physical product props, broad softbox lighting, soft shadows, subtle bloom, and MSAA. High quality adds a restrained planar floor reflection; stationary set meshes are batched by material. All textures are generated locally and fonts use the system stack. Rendering uses no CDN assets or remote fonts. OpenAI/Anthropic generation and OpenAI speech requests go through the local Express server; the browser never receives an API key. The character models remain stylized studies rather than photoreal scans. Without GPU acceleration it switches itself to a light mode (lower resolution, no shadows); `?quality=low` or `?quality=high` forces either. Without WebGL at all, the show still plays with captions and graphics.
+The 3D studio renders with WebGL 2: aquarium doors, a city skyline, upholstered chairs, an illuminated backdrop and a rotating product display. The founder’s entrance, footfalls and camera cuts follow the episode clock. High quality adds depth of field, soft shadows, bloom and MSAA. The polished floor reflects the stage, and stationary meshes are batched by material. All textures are generated locally and fonts use the system stack. Rendering uses no CDN assets or remote fonts. OpenAI/Anthropic generation and OpenAI speech requests go through the local Express server; the browser never receives an API key. The character models remain stylized studies rather than photoreal scans. Without GPU acceleration it switches itself to a light mode (lower resolution, no shadows); `?quality=low` or `?quality=high` forces either. Without WebGL at all, the show still plays with captions and graphics.
 
 ### Share links
 
@@ -82,7 +83,7 @@ The 3D studio renders with WebGL 2: burgundy leather chairs with walnut frames a
 &quality=low                           light renderer
 ```
 
-The normal UI sends only `{ "mode": "api" }` or `{ "mode": "test" }`. API ideas are generated on the server and never taken from URL parameters.
+API sends `{ "mode": "api" }` and generates a fresh idea on the server. Test sends `{ "mode": "test" }` for the default demo. A selected pitch or custom idea adds `pitchId` or `idea` and `seed` to the Test request.
 
 ## Episode format
 
@@ -128,7 +129,7 @@ These are original synthetic voices, not cloned panel voices. The lobby disclose
 server.js                      Express app: static files, /shared and Three.js modules, /api routes
 src/lib/scriptedEngine.js      Deterministic episode engine (Q&A, offers, negotiation, verdict)
 src/lib/scoring.js             Metrics -> business factors -> per-shark interest scores
-src/lib/pitchCatalog.js        The six lineup pitches
+src/lib/pitchCatalog.js        The ten scripted pitches and their product demos
 src/lib/ideaPitch.js           Free-text idea -> structured pitch (seeded)
 src/lib/feasibility.js         Feasibility report and Markdown download
 src/lib/sharkProfiles.js       Shark personas, weights, thresholds, looks
@@ -162,7 +163,7 @@ PLAYWRIGHT_CHANNEL=chrome PLAYWRIGHT_GPU=1 npm run test:e2e -- --workers=1  # In
 npm test            # both
 ```
 
-The Node suite pins exact golden episodes (for example, Barklight seed 1 always ends with Mark Cuban at $500,000 for 9.5%) and checks invariants across all six pitches × 25 seeds. The e2e suite renders the 3D studio with SwiftShader, plays full episodes at high speed, and asserts the exact verdicts, camera setups (handshake shot, founder blocking), transcript, downloaded report, playback controls, voices (stubbed), and a phone layout with no horizontal scroll.
+The Node suite pins exact golden episodes (for example, Barklight seed 1 always ends with Mark Cuban at $500,000 for 9.5%) and checks invariants across all ten pitches × 25 seeds. The e2e suite renders the 3D studio with SwiftShader, plays full episodes at high speed, and asserts the exact verdicts, camera setups (handshake shot, founder blocking), transcript, downloaded report, playback controls, voices (stubbed), and a phone layout with no horizontal scroll.
 
 ## Configuration
 

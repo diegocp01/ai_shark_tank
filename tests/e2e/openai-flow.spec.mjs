@@ -19,7 +19,10 @@ test('OpenAI idea flow, disclosure and server audio play without exposing creden
  await page.goto('/?quality=low');
  await expect(page.locator('#cast-models')).toContainText('GPT-6.1 Sol');
  await expect(page.locator('#cast-models')).toContainText('Claude Sonnet 5.5');
- await expect(page.locator('#lobby input, #lobby textarea')).toHaveCount(0);
+ await expect(page.locator('#lobby input:visible, #lobby textarea:visible')).toHaveCount(0);
+ await page.getByText('Choose a Test episode', {exact:true}).click();
+ await page.getByLabel('Pitch your own idea').fill('A Test-only idea');
+ await page.getByLabel('Replay seed').fill('12');
  await page.getByRole('button',{name:'API',exact:true}).click();
  await expect(page.locator('body')).toHaveAttribute('data-view','show');
  await expect.poll(()=>page.evaluate(()=>window.__audioStarts)).toBeGreaterThan(0);

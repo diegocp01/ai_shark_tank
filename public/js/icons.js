@@ -1,6 +1,9 @@
 // Inline SVG icons (24x24, stroke-based) so the UI has no icon-font dependency.
 
 const PATHS = {
+  music: '<path d="M9 17V6l11-2v11M9 9l11-2"/><ellipse cx="6.5" cy="17.5" rx="2.5" ry="2"/><ellipse cx="17.5" cy="15.5" rx="2.5" ry="2"/>',
+  fullscreen: '<path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/>',
+  windowed: '<path d="M9 4v5H4m11-5v5h5M4 15h5v5m6 0v-5h5"/>',
   play: `<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>`,
   pause: `<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/>`,
   next: `<path d="M6 5.5v13l9-6.5z" fill="currentColor" stroke="none"/><path d="M18 5.5v13"/>`,

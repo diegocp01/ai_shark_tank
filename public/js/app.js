@@ -6,6 +6,7 @@ import { applyBeat, createBoard } from "/shared/board.js";
 import { formatMoneyFull, formatMoneyShort, formatOfferFull, formatPercent } from "/shared/format.js";
 import { createDirector } from "./director.js";
 import { icon } from "./icons.js";
+import { createStudioSound } from "./studio/sound.js";
 import { createStudio } from "./studio/studio.js";
 
 const SPEEDS = [1, 1.5, 2, 3];
@@ -20,7 +21,14 @@ const elements = {
   testButton: $("#test-button"),
   castModels: $("#cast-models"),
   startStatus: $("#start-status"),
-  productionNote: $("#production-note"),
+  tonightTitle: $("#tonight-title"),
+  tonightDetail: $("#tonight-detail"),
+  pitchList: $("#pitch-list"),
+  ideaInput: $("#idea-input"),
+  charCount: $("#char-count"),
+  seedInput: $("#seed-input"),
+  seedDice: $("#seed-dice"),
+  shuffleButton: $("#shuffle-button"),
   lobbyError: $("#lobby-error"),
   lowerThird: $("#lower-third"),
   ltKicker: $("#lt-kicker"),
@@ -42,7 +50,8 @@ const state = {
   config: null,
   view: "lobby",
   mode: "test",
-  replay: null,
+  selection: { pitchId: null, idea: "" },
+  soundOn: true,
   episode: null,
   download: null,
   deck: null,
@@ -61,6 +70,9 @@ const state = {
 
 let studio = null;
 let voice = null;
+let deviceVoice = null;
+let captionPhrases = [];
+const sound = createStudioSound();
 const timers = { toast: null, verdict: null, lowerThird: null, controls: null };
 // Like a TV graphic, a lower-third goes out with the cut: it is cleared when
 // this test passes for the next beat (null = stays up).
@@ -151,6 +163,7 @@ function readUrl() {
   const speed = Number(params.get("speed"));
 
   return {
+    idea: params.get("idea")?.trim(),
     pitchId: params.get("pitch"),
     mode: params.get("mode"),
     seed: Number.parseInt(params.get("seed") || "", 10),
@@ -163,7 +176,11 @@ function shareUrl() {
   const params = new URLSearchParams();
   const { pitch, seed } = state.episode;
   params.set("mode", state.mode);
-  if (state.mode === "test") { params.set("pitch", pitch.id); params.set("seed", String(seed)); }
+  if (state.mode === "test") {
+    if (pitch.custom) params.set("idea", pitch.idea);
+    else params.set("pitch", pitch.id);
+    params.set("seed", String(seed));
+  }
   return `${window.location.origin}/?${params.toString()}`;
 }
 
@@ -191,9 +208,83 @@ async function copyText(text, message) {
 
 // --- Lobby -----------------------------------------------------------------------
 
+function selectedPitch() {
+  return state.config.pitches.find((pitch) => pitch.id === state.selection.pitchId) || null;
+}
+
+function renderTonight() {
+  const pitch = state.selection.idea ? null : selectedPitch();
+
+  if (pitch) {
+    elements.tonightTitle.textContent = `${pitch.startupName} · seeking ${formatMoneyShort(pitch.askUsd)} for ${formatPercent(pitch.equityPct)}`;
+    elements.tonightDetail.textContent = pitch.tagline;
+  } else {
+    const idea = state.selection.idea;
+    elements.tonightTitle.textContent = "Your pitch";
+    elements.tonightDetail.textContent = idea ? `${idea[0].toUpperCase()}${idea.slice(1)}` : "Describe a startup and the sharks take it from there.";
+  }
+}
+
 function previewSelection() {
-  studio.setPitch({ id: "studio", productName: "The next big idea", tagline: "Invented in the tank", startupName: "AI Shark Tank", icon: "sparkle", askLabel: "", founder: CUSTOM_FOUNDER });
+  const pitch = selectedPitch();
+
+  if (state.selection.idea || !pitch) {
+    studio.setPitch({
+      id: "custom",
+      prop: "concept",
+      productName: "Your idea",
+      tagline: state.selection.idea || "",
+      startupName: "Custom pitch",
+      icon: "sparkle",
+      askLabel: "Ask TBD",
+      founder: CUSTOM_FOUNDER,
+    });
+  } else {
+    studio.setPitch(stagePitch(pitch), readSeed() ?? state.config.defaults.seed);
+  }
+
   studio.placeFounder("mark");
+  renderTonight();
+}
+
+function renderLineup() {
+  elements.pitchList.innerHTML = state.config.pitches
+    .map((pitch) => {
+      const selected = !state.selection.idea && pitch.id === state.selection.pitchId;
+      return `
+        <button class="lineup-card" type="button" role="radio" aria-checked="${selected}" tabindex="${selected ? 0 : -1}" data-pitch="${pitch.id}" style="--accent:${pitch.founder.accent}">
+          <span class="lineup-icon">${icon(pitch.icon)}</span>
+          <span><strong>${escapeHtml(pitch.startupName)}</strong><small>${formatMoneyShort(pitch.askUsd)} for ${formatPercent(pitch.equityPct)}</small></span>
+        </button>`;
+    })
+    .join("");
+
+  if (state.selection.idea) {
+    elements.pitchList.querySelector(".lineup-card")?.setAttribute("tabindex", "0");
+  }
+}
+
+function selectPitch(pitchId, { focus = false } = {}) {
+  state.selection.pitchId = pitchId;
+  state.selection.idea = "";
+  elements.ideaInput.value = "";
+  updateCharCount();
+  renderLineup();
+  previewSelection();
+  hideLobbyError();
+
+  if (focus) {
+    elements.pitchList.querySelector(`[data-pitch="${pitchId}"]`)?.focus();
+  }
+}
+
+function updateCharCount() {
+  elements.charCount.textContent = `${elements.ideaInput.value.length}/${state.config?.limits.ideaMaxLength ?? 140}`;
+}
+
+function readSeed() {
+  const seed = Number(elements.seedInput.value);
+  return Number.isInteger(seed) && seed >= 1 && seed <= state.config.limits.maxSeed ? seed : null;
 }
 
 function renderCast() {
@@ -210,7 +301,7 @@ function configureVoice(mode) {
   voice = mode === "api" ? createOpenAIVoice({
     onError(message) { state.voiceOn = false; voice.cancel(); renderTransport(); showToast(message); },
     onActivity(active, speakerId) { if (state.director?.state.status === "playing") studio.setSpeaker(active ? speakerId : null); },
-  }) : createVoice({ sharks: state.config.sharks });
+  }) : deviceVoice;
   state.voiceOn = Boolean(voice?.supported && recall("voice", true));
 }
 
@@ -225,11 +316,13 @@ function hideLobbyError() {
 
 function setRollLoading(loading) {
   state.loading = loading;
+  $("#test-options").inert = loading || !state.config;
+  elements.shuffleButton.disabled = loading || !state.config;
   elements.apiButton.disabled = loading || !state.config?.modes.api.available;
   elements.testButton.disabled = loading || !state.config;
   elements.apiButton.setAttribute("aria-busy", String(loading && state.mode === "api"));
   elements.testButton.setAttribute("aria-busy", String(loading && state.mode === "test"));
-  elements.startStatus.textContent = loading ? (state.mode === "api" ? "Inventing an idea, building the deck, and preparing the cast. This can take a few minutes…" : "Preparing the scripted show…") : state.config?.modes.api.reason || "Choose how to watch.";
+  elements.startStatus.textContent = loading ? (state.mode === "api" ? "Inventing an idea, building the deck, and preparing the cast. This can take a few minutes…" : "Preparing the scripted show…") : state.config?.modes.api.reason || "";
 }
 
 // --- Broadcast graphics -------------------------------------------------------------
@@ -286,6 +379,7 @@ function graphicForEffect(effect) {
 }
 
 function setCaption(beat) {
+  captionPhrases = splitCaptions(beat.text || "");
   const role = beat.speakerId === "founder" ? "Founder" : beat.speakerRole;
   elements.subName.textContent = beat.speakerId === "narrator" ? "Narrator" : `${beat.speakerName} · ${role}`;
   elements.caption.style.setProperty("--who", beat.speakerId === "narrator" ? "#f6c55b" : colorFor(beat.speakerId));
@@ -294,17 +388,33 @@ function setCaption(beat) {
   elements.caption.classList.remove("is-thinking");
 }
 
-// Reveal whole words only, like live captions.
-function setCaptionText(text, full) {
-  elements.caption.classList.remove("is-thinking");
-
-  if (text.length >= full.length) {
-    elements.subText.textContent = full;
-    return;
+// Hold each caption phrase in place, including while the spoken line finishes.
+function splitCaptions(line) {
+  const maxLength = window.innerWidth < 600 ? 54 : 82;
+  const chunks = [];
+  let words = [];
+  let start = 0;
+  for (const match of line.matchAll(/\S+/g)) {
+    const word = match[0];
+    if (words.length && match.index + word.length - start > maxLength) {
+      chunks.push({ start, text: words.join(" ") });
+      words = [];
+    }
+    if (!words.length) start = match.index;
+    words.push(word);
+    if (/[.!?]$/.test(word) && match.index - start > maxLength * 0.4) {
+      chunks.push({ start, text: words.join(" ") });
+      words = [];
+    }
   }
+  if (words.length) chunks.push({ start, text: words.join(" ") });
+  return chunks;
+}
 
-  const cut = text.lastIndexOf(" ");
-  elements.subText.textContent = cut > 0 ? text.slice(0, cut) : "";
+function setCaptionText(text) {
+  elements.caption.classList.remove("is-thinking");
+  const phrase = captionPhrases.findLast(part => part.start <= text.length);
+  elements.subText.textContent = phrase?.text || "";
 }
 
 function renderProgress(index) {
@@ -333,6 +443,19 @@ function renderTransport() {
     button.setAttribute("aria-pressed", String(enabled));
     button.setAttribute("aria-label", `${enabled ? "Hide" : "Show"} ${label}`);
   }
+  $("#compact-speed").replaceChildren(...Array.from(elements.speed.children, button => {
+    const option = new Option(button.textContent, button.dataset.speed);
+    option.selected = Number(option.value) === state.speed;
+    return option;
+  }));
+  const fullscreen = elements.transport.querySelector('[data-action="fullscreen"]');
+  fullscreen.hidden = !document.fullscreenEnabled;
+  fullscreen.innerHTML = icon(document.fullscreenElement ? "windowed" : "fullscreen");
+  fullscreen.setAttribute("aria-label", document.fullscreenElement ? "Leave fullscreen" : "Enter fullscreen");
+  const scoreButton = elements.transport.querySelector('[data-action="score"]');
+  scoreButton.innerHTML = icon("music");
+  scoreButton.setAttribute("aria-pressed", String(state.soundOn));
+  scoreButton.setAttribute("aria-label", state.soundOn ? "Mute studio sound" : "Enable studio sound");
   const voiceButton = elements.transport.querySelector('[data-action="voice"]');
   voiceButton.hidden = !voice?.supported;
   voiceButton.title = voice?.live ? "OpenAI voices" : "Browser voices";
@@ -420,12 +543,13 @@ function resetShow() {
 
   hideLowerThird();
   voice?.cancel();
+  sound.clear();
   state.playedMs = 0;
   state.clockStartedAt = null;
   elements.caption.classList.remove("is-visible", "is-thinking");
   elements.transcript.innerHTML = "";
   studio.reset();
-  studio.setPitch(stagePitch(state.episode.pitch));
+  studio.setPitch(stagePitch(state.episode.pitch), state.episode.seed);
   studio.setDeck(state.deckCanvases);
   voice?.prepare?.(state.episode, state.speech);
   studio.placeFounder("offstage");
@@ -444,16 +568,23 @@ function applyStatuses(previous) {
 function buildDirector() {
   state.director?.destroy();
   let pitchIntroShown = false;
+  let voiceCaptionBeat = null;
+  let jumpedToEnd = false;
 
   state.director = createDirector({
     beats: state.episode.beats,
     speed: state.speed,
     hooks: {
+      onAdvance(ms) {
+        studio.advance(ms);
+      },
       onStatus(status) {
+        studio.setPlayback(state.speed, status);
         runClock(status === "playing");
         renderTransport();
       },
       onBeatStart(beat, { index, timing, silent }) {
+        voiceCaptionBeat = null;
         renderProgress(index - 1);
         studio.showDeckSlide(deckSlideAtBeat(state.deck, index));
 
@@ -466,11 +597,13 @@ function buildDirector() {
           hideLowerThird();
         }
 
+        if (index === 0) sound.cue("opening");
         const shot = studio.shotForBeat(beat);
         studio.setShot(shot.name, shot.focus, shot.variant);
         setCaption(beat);
 
         if (beat.kind === "entrance") {
+          elements.caption.classList.remove("is-visible");
           studio.setSpeaker(null);
           studio.walkTo("mark", timing.preMs);
         } else if (timing.thinks) {
@@ -481,6 +614,15 @@ function buildDirector() {
           studio.setSpeaker(beat.speakerId, { phase: voice?.live && state.voiceOn ? "waiting" : "speaking", lookAt: beat.targetId });
         }
 
+        if (beat.kind === "demo") {
+          showLowerThird({
+            kicker: "Product demo",
+            title: state.episode.pitch.productName,
+            color: state.episode.pitch.founder.accent,
+            duration: 0,
+            until: next => next.kind !== "demo",
+          });
+        }
         if (beat.kind === "pitch" && !pitchIntroShown) {
           pitchIntroShown = true;
           const { pitch } = state.episode;
@@ -498,10 +640,16 @@ function buildDirector() {
         }
       },
       onTypingStart(beat) {
+        elements.caption.classList.add("is-visible");
+        setCaptionText("");
+        if (beat.kind === "entrance") {
+          studio.placeFounder("mark");
+          studio.setShot("founder-close", "founder");
+        }
         studio.setSpeaker(beat.speakerId, { phase: voice?.live && state.voiceOn ? "waiting" : "speaking", lookAt: beat.targetId });
       },
       onType(beat, text) {
-        setCaptionText(text, beat.text || "");
+        if (voiceCaptionBeat !== beat) setCaptionText(text);
       },
       onLanded(beat, { silent }) {
         const previous = state.board;
@@ -512,13 +660,18 @@ function buildDirector() {
         elements.transcript.append(item);
 
         if (silent) {
+          jumpedToEnd = true;
           return;
         }
 
-        elements.subText.textContent = beat.text;
+        if (voiceCaptionBeat !== beat) setCaptionText(beat.text);
         elements.announcer.textContent = `${beat.speakerName}: ${beat.text}`;
 
+        // Let the viewer see a listener absorb an offer before the reply.
+        if (beat.kind === "offer" && beat.index % 2 === 0) studio.setShot("founder-close", "founder", 1);
+        if (beat.kind === "counter" && sharkById(beat.targetId)) studio.setShot("shark-close", beat.targetId);
         for (const effect of beat.effects) {
+          sound.cue(effect.type);
           const graphic = graphicForEffect(effect);
 
           if (graphic) {
@@ -535,18 +688,49 @@ function buildDirector() {
         studio.setSpeaker(null);
       },
       onSpeak(beat, speed) {
-        return state.voiceOn ? voice?.speak(beat.speakerId, beat.text, speed, beat.id) : null;
+        if (!state.voiceOn) return null;
+        if (voice.live) return voice.speak(beat.speakerId, beat.text, speed, beat.id);
+        const director = state.director;
+        return voice?.speak(beat.speakerId, beat.text, speed, offset => {
+          if (state.director !== director || director.state.beat !== beat) return;
+          voiceCaptionBeat = beat;
+          setCaptionText(beat.text.slice(0, offset));
+        }).then(() => {
+          if (state.director === director && director.state.beat === beat && voiceCaptionBeat === beat) {
+            setCaptionText(beat.text);
+            studio.setSpeaker(null);
+          }
+        });
       },
+      onSpeechTimeout: voice.live ? undefined : () => voice.cancel(),
       onPause() {
+        sound.clear();
         voice?.pause();
       },
       onResume() {
         voice?.resume();
       },
-      onSkip() {
+      onSkip(beat) {
+        if (beat.kind === "entrance") studio.placeFounder("mark");
+        sound.clear();
         voice?.cancel();
       },
       onFinish() {
+        if (jumpedToEnd) {
+          const verdict = state.episode.beats.at(-1);
+          const deal = state.episode.result.outcome === "deal";
+          const winner = state.episode.result.sharkIds?.[0];
+          if (deal && winner) {
+            studio.handshake(winner, 0);
+          } else {
+            studio.placeFounder("offstage");
+            studio.setShot("panel");
+          }
+          setCaption(verdict);
+          setCaptionText(verdict.text);
+          const finalEffect = state.episode.beats.flatMap(beat => beat.effects).findLast(e => ["deal", "no_deal"].includes(e.type));
+          if (finalEffect) showLowerThird({ ...graphicForEffect(finalEffect), duration: 0 });
+        }
         renderProgress(state.episode.beats.length - 1);
         studio.setSpeaker(null);
         renderTransport();
@@ -570,10 +754,25 @@ async function rollCameras(mode = "test") {
     return;
   }
 
+  const body = { mode };
+  if (mode === "test") {
+    const seed = readSeed();
+    if (seed === null) {
+      showLobbyError(`Choose a whole number from 1 to ${state.config.limits.maxSeed} for the replay seed.`);
+      $("#casting").open = true;
+      elements.seedInput.focus();
+      return;
+    }
+    const { idea, pitchId } = state.selection;
+    if (idea) Object.assign(body, { idea, seed });
+    else if (pitchId !== state.config.pitches[0].id || seed !== state.config.defaults.seed) {
+      Object.assign(body, { pitchId, seed });
+    }
+  }
   state.mode = mode;
+  sound.activate();
   configureVoice(mode);
   void voice?.unlock?.().catch(() => {});
-  const body = mode === "api" ? { mode: "api" } : { mode: "test", ...state.replay };
   hideLobbyError();
   setRollLoading(true);
 
@@ -619,7 +818,8 @@ function backToLobby() {
   state.deck = null;
   state.deckCanvases = [];
   state.episode = null;
-  state.replay = null;
+  sound.clear();
+  $("#casting").open = false;
   state.playedMs = 0;
   state.clockStartedAt = null;
   syncUrl();
@@ -673,6 +873,19 @@ function handleTransportAction(action) {
       remember(action, state[action]);
       renderTransport();
       break;
+    case "fullscreen":
+      if (document.fullscreenEnabled) {
+        const transition = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+        transition.catch(() => showToast("Fullscreen is unavailable in this window."));
+      }
+      break;
+    case "score":
+      state.soundOn = !state.soundOn;
+      remember("sound", state.soundOn);
+      sound.setEnabled(state.soundOn);
+      if (state.soundOn) sound.activate();
+      renderTransport();
+      break;
     case "voice":
       if (!voice?.supported) break;
       state.voiceOn = !state.voiceOn;
@@ -695,15 +908,21 @@ function handleTransportAction(action) {
 }
 
 function bindEvents() {
+  function setSpeed(speed) {
+    state.speed = speed;
+    state.director?.setSpeed(speed);
+    studio.setPlayback(speed, state.director?.state.status);
+    renderTransport();
+  }
+  $("#compact-speed").addEventListener("change", event => setSpeed(Number(event.target.value)));
+  document.addEventListener("fullscreenchange", renderTransport);
   elements.apiButton.addEventListener("click", () => void rollCameras("api"));
   elements.testButton.addEventListener("click", () => void rollCameras("test"));
   elements.transport.addEventListener("click", (event) => {
     const speedButton = event.target.closest("[data-speed]");
 
     if (speedButton) {
-      state.speed = Number(speedButton.dataset.speed);
-      state.director?.setSpeed(state.speed);
-      renderTransport();
+      setSpeed(Number(speedButton.dataset.speed));
       return;
     }
 
@@ -717,6 +936,58 @@ function bindEvents() {
   for (const type of ["pointermove", "pointerdown", "touchstart"]) {
     window.addEventListener(type, () => state.view === "show" && revealControls(), { passive: true });
   }
+
+  elements.pitchList.addEventListener("click", (event) => {
+    const card = event.target.closest("[data-pitch]");
+
+    if (card) {
+      selectPitch(card.dataset.pitch);
+    }
+  });
+
+  elements.pitchList.addEventListener("keydown", (event) => {
+    const keys = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+
+    if (!(event.key in keys)) {
+      return;
+    }
+
+    event.preventDefault();
+    const ids = state.config.pitches.map((pitch) => pitch.id);
+    const current = Math.max(0, ids.indexOf(state.selection.pitchId));
+    selectPitch(ids[(current + keys[event.key] + ids.length) % ids.length], { focus: true });
+  });
+
+  elements.ideaInput.addEventListener("input", () => {
+    state.selection.idea = elements.ideaInput.value.trim();
+    updateCharCount();
+    renderLineup();
+    previewSelection();
+    hideLobbyError();
+  });
+
+  elements.ideaInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void rollCameras();
+    }
+  });
+
+  function randomSeed() {
+    const max = state.config.limits.maxSeed;
+    const previous = readSeed();
+    const next = 1 + Math.floor(Math.random() * max);
+    elements.seedInput.value = String(previous === next ? 1 + (next % max) : next);
+    hideLobbyError();
+  }
+  elements.seedInput.addEventListener("input", hideLobbyError);
+  elements.seedDice.addEventListener("click", randomSeed);
+  elements.shuffleButton.addEventListener("click", () => {
+    const choices = state.config.pitches.filter(pitch => pitch.id !== state.selection.pitchId);
+    const pitch = choices[Math.floor(Math.random() * choices.length)] || state.config.pitches[0];
+    randomSeed();
+    selectPitch(pitch.id);
+  });
 
   elements.verdict.addEventListener("click", (event) => {
     if (event.target === elements.verdict) {
@@ -756,6 +1027,7 @@ function bindEvents() {
       return;
     }
 
+    if (event.target.closest?.("select")) return;
     if (event.key === " " && event.target.closest?.("button, input, textarea")) {
       return;
     }
@@ -769,6 +1041,8 @@ function bindEvents() {
       handleTransportAction("finish");
     } else if (event.key === "ArrowRight") {
       handleTransportAction("next");
+    } else if (event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey) {
+      handleTransportAction("fullscreen");
     } else if (event.key.toLowerCase() === "c" && !event.metaKey && !event.ctrlKey) {
       handleTransportAction("captions");
     } else if (event.key.toLowerCase() === "r" && !event.metaKey && !event.ctrlKey) {
@@ -780,6 +1054,8 @@ function bindEvents() {
 // --- Boot --------------------------------------------------------------------------
 
 function renderStaticLabels() {
+  elements.shuffleButton.innerHTML = icon("dice") + "Surprise me";
+  elements.seedDice.innerHTML = icon("dice");
   for (const [action, name] of Object.entries({ restart: "restart", toggle: "play", next: "next", finish: "verdict", exit: "exit" })) {
     elements.transport.querySelector(`[data-action="${action}"]`).innerHTML = icon(name);
   }
@@ -798,8 +1074,9 @@ async function boot() {
   state.config = await response.json();
   // Canvas textures (the sign and product board) need the display font.
   await Promise.race([document.fonts?.ready, new Promise((resolve) => window.setTimeout(resolve, 1500))]);
-  studio = createStudio({ mount: elements.stage });
+  studio = createStudio({ mount: elements.stage, onFootfall: sound.footfall });
   studio.setSharks(state.config.sharks);
+  deviceVoice = createVoice({ sharks: state.config.sharks });
   configureVoice("test");
   renderCast();
   setRollLoading(false);
@@ -809,16 +1086,27 @@ async function boot() {
   state.voiceOn = Boolean(voice?.supported && recall("voice", true));
   state.captions = Boolean(recall("captions", false));
   state.graphics = Boolean(recall("graphics", false));
-  const knownPitch = state.config.pitches.some(pitch => pitch.id === url.pitchId);
-  // Old scripted share links remain playable. URL parameters never start paid generation.
-  if (knownPitch && url.mode !== "api") state.replay = { pitchId: url.pitchId, seed: Number.isInteger(url.seed) && url.seed >= 1 ? Math.min(url.seed, state.config.limits.maxSeed) : 1 };
+  state.soundOn = Boolean(recall("sound", true));
+  sound.setEnabled(state.soundOn);
+  // Only scripted links can restore or automatically play a selection.
+  const scripted = !url.mode || url.mode === "test";
+  const pitch = scripted && state.config.pitches.find(p => p.id === url.pitchId);
+  const { ideaMaxLength, maxSeed } = state.config.limits;
+  state.selection.pitchId = pitch?.id || state.config.pitches[0].id;
+  state.selection.idea = scripted && url.idea ? url.idea.slice(0, ideaMaxLength) : "";
+  elements.ideaInput.maxLength = ideaMaxLength;
+  elements.ideaInput.value = state.selection.idea;
+  elements.seedInput.max = String(maxSeed);
+  elements.seedInput.value = String(scripted && url.seed >= 1 ? Math.min(url.seed, maxSeed) : state.config.defaults.seed);
+  updateCharCount();
+  renderLineup();
   previewSelection();
   renderTransport();
   bindEvents();
   setView("lobby");
   elements.body.classList.add("is-ready");
 
-  if (url.autoplay && knownPitch && url.mode !== "api") {
+  if (url.autoplay && (pitch || state.selection.idea)) {
     await rollCameras();
   }
 }

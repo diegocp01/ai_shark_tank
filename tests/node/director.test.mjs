@@ -123,4 +123,29 @@ describe("director", () => {
     director.step(1);
     assert.equal(director.state.index, 1);
   });
+
+  it("releases a missing speech completion without spending its grace period while paused", () => {
+    const timeouts = [];
+    const director = createDirector({
+      beats: BEATS,
+      autoRun: false,
+      speed: 2,
+      hooks: {
+        onSpeak: (beat) => beat.id === "b1" ? new Promise(() => {}) : null,
+        onSpeechTimeout: (beat) => timeouts.push(beat.id),
+      },
+    });
+    director.play();
+    director.step(totalMs(BEATS[0]) / 2 + 1000);
+    director.pause();
+    director.step(90_000);
+    director.play();
+    director.setSpeed(40);
+    director.step(100);
+    assert.equal(director.state.index, 0);
+    assert.deepEqual(timeouts, []);
+    director.step(15_000);
+    assert.equal(director.state.status, "finished");
+    assert.deepEqual(timeouts, ["b1"]);
+  });
 });

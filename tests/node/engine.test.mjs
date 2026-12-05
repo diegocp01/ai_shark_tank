@@ -88,7 +88,7 @@ describe("scripted engine: golden episodes", () => {
     const episode = createEpisode({ pitchId: "barklight", seed: 1 });
     const lines = episode.beats.map((beat) => `${beat.speakerId}:${beat.kind}`);
 
-    assert.deepEqual(lines.slice(0, 4), ["narrator:narration", "founder:entrance", "founder:pitch", "founder:pitch"]);
+    assert.deepEqual(lines.slice(0, 4), ["narrator:narration", "founder:entrance", "founder:pitch", "founder:demo"]);
     assert.equal(episode.beats.at(-1).text, "Barklight Labs leaves the tank with $500,000 for 9.5% from Mark Cuban. That values the company at $5.26 million, 16% under the ask.");
     assert.equal(episode.beats.find((beat) => beat.kind === "counter").text.includes("Would you do $500,000 for 9.5%?"), true);
   });
@@ -152,6 +152,24 @@ describe("scripted engine: invariants", () => {
       assert.equal(questions.length, 5, episode.id);
       assert.equal(new Set(questions.map((beat) => beat.speakerId)).size, 5, episode.id);
       assert.equal(new Set(answers).size, 5, `${episode.id} repeats an answer`);
+    }
+  });
+
+  it("stages each founder's own product, demo and outcome through alternate takes", () => {
+    for (const pitch of PRESET_PITCHES) {
+      const takes = episodes.filter((episode) => episode.pitch.id === pitch.id);
+      const demonstrations = new Set();
+
+      for (const episode of takes) {
+        assert.equal(episode.pitch.prop, pitch.prop);
+        const demo = episode.beats.find((beat) => beat.kind === "demo");
+        assert.equal(demo.speakerId, "founder");
+        assert.ok(pitch.story.demo.includes(demo.text));
+        demonstrations.add(demo.text);
+        const callback = episode.result.outcome === "deal" ? pitch.story.withDeal : pitch.story.withoutDeal;
+        assert.ok(episode.beats.some((beat) => beat.speakerId === "founder" && beat.text.includes(callback)));
+      }
+      assert.ok(demonstrations.size > 1, pitch.id);
     }
   });
 

@@ -10,6 +10,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
+import { PortraitFocusPass } from "./lens.js";
 import { createCharacter } from "./character.js";
 import { hasRig } from "./skin.js";
 import { addStudioLights, createSet, FOUNDER_MARK, seatTransform } from "./set.js";
@@ -17,7 +18,7 @@ import { addStudioLights, createSet, FOUNDER_MARK, seatTransform } from "./set.j
 const HALLWAY_ENTRY = new THREE.Vector3(11.2, 0, 0);
 const HALLWAY_EXIT = new THREE.Vector3(13.5, 0, 0);
 const SEATED_HEAD_Y = 1.24;
-const LOBBY_CAMERA = { pos: [6.9, 1.85, -5.7], target: [1.1, 1.0, 0.2], fov: 37 };
+const LOBBY_CAMERA = { pos: [7.55, 1.48, -3.75], target: [1.0, 1.04, 0.72], fov: 38 };
 const STANDING_HEAD_Y = 1.66;
 
 // Each shark's resting body language.
@@ -98,11 +99,11 @@ function isSoftwareRenderer(renderer) {
   }
 }
 
-export function createStudio({ mount }) {
+export function createStudio({ mount, onFootfall }) {
   let renderer;
 
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   } catch (error) {
     console.warn("WebGL is unavailable; the studio will run without 3D.", error);
     mount.classList.add("no-webgl");
@@ -111,14 +112,14 @@ export function createStudio({ mount }) {
 
   const quality = requestedQuality() || (isSoftwareRenderer(renderer) ? "low" : "high");
   // Light mode renders at reduced resolution and frame rate, without shadows.
-  const frameInterval = quality === "high" ? 0 : 1 / 12;
+  const frameInterval = quality === "high" ? 0 : 1 / 24;
   let sinceFrame = Infinity;
   mount.dataset.quality = quality;
-  renderer.setPixelRatio(quality === "high" ? Math.min(window.devicePixelRatio || 1, 2) : 0.6);
+  renderer.setPixelRatio(quality === "high" ? Math.min(window.devicePixelRatio || 1, 2) : 0.85);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Neutral tone mapping keeps skin hue in bright key light (ACES bleaches it).
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = 0.9;
   renderer.shadowMap.enabled = quality === "high";
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   mount.append(renderer.domElement);
@@ -128,7 +129,7 @@ export function createStudio({ mount }) {
   scene.fog = new THREE.Fog("#070403", 16, 34);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.48;
+  scene.environmentIntensity = 0.32;
 
   const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.05, 80);
   const set = createSet({ quality });
@@ -137,12 +138,17 @@ export function createStudio({ mount }) {
 
   let composer = null;
   let bloom = null;
+  let focusPass = null;
 
   if (quality === "high") {
     const target = new THREE.WebGLRenderTarget(16, 16, { samples: 4, type: THREE.HalfFloatType });
+    target.depthTexture = new THREE.DepthTexture(16, 16, THREE.UnsignedIntType);
     composer = new EffectComposer(renderer, target);
     composer.addPass(new RenderPass(scene, camera));
-    bloom = new UnrealBloomPass(new THREE.Vector2(16, 16), 0.1, 0.35, 1.2);
+    focusPass = new PortraitFocusPass(camera);
+    focusPass.enabled = false;
+    composer.addPass(focusPass);
+    bloom = new UnrealBloomPass(new THREE.Vector2(16, 16), 0.18, 0.45, 1.04);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
   }
@@ -160,6 +166,14 @@ export function createStudio({ mount }) {
   let time = 0;
   const founderMotion = { mode: "offstage", from: new THREE.Vector3(), to: new THREE.Vector3(), start: 0, duration: 0, face: -Math.PI / 2, onArrive: null };
   let handshakeId = null;
+  let entranceStyle = "hop";
+  let previousFootstep = -1;
+  let previousProgress = 0;
+  let jumpHeight = 0;
+  let playbackSpeed = 1;
+  let playbackStatus = "idle";
+  let renderedTime = 0;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // --- Layout helpers --------------------------------------------------------
 
@@ -197,21 +211,23 @@ export function createStudio({ mount }) {
         return { pos: [3.1, 1.02, 5.7], target: [0.4, 1.0, -0.7], fov: 34, dolly: 0.35 };
       case "pitch-wide":
         return { pos: [-1.1, 1.64, -0.6], target: [5.95, 1.48, 1.05], fov: 43, dolly: 0.12 };
+      case "product":
+        return { pos: [4.22, 1.52, 0.82], target: [6.35, 1.23, 1.65], fov: 33, dolly: 0.12 };
       case "hallway":
         return { pos: [-0.35, 1.8, 0.7], target: [9.5, 1.32, -0.05], fov: 23, dolly: 0.3 };
       case "founder-close":
-        return { pos: [3.05, 1.66, -0.62 * side], target: [FOUNDER_MARK.x, 1.56, 0.08], fov: 29, dolly: 0.25 };
+        return { pos: [3.05, 1.62, -0.68 - 0.12 * side], target: [FOUNDER_MARK.x, 1.43, -0.1], fov: 29, dolly: 0.25 };
       case "shark-close": {
         const { position, forward } = seatOf(focusId);
         const right = rightOf(forward);
-        const pos = position.clone().addScaledVector(forward, 1.75).addScaledVector(right, 0.34 * side).setY(1.28);
+        const pos = position.clone().addScaledVector(forward, 1.75).addScaledVector(right, -0.48 - 0.14 * side).setY(1.28);
         const target = position.clone().addScaledVector(forward, 0.05).setY(1.13);
         return { pos: pos.toArray(), target: target.toArray(), fov: 28, dolly: 0.18 };
       }
       case "shark-medium": {
         const { position, forward } = seatOf(focusId);
         const right = rightOf(forward);
-        const pos = position.clone().addScaledVector(forward, 2.75).addScaledVector(right, 0.55 * side).setY(1.3);
+        const pos = position.clone().addScaledVector(forward, 2.75).addScaledVector(right, -0.56 - 0.17 * side).setY(1.3);
         const target = position.clone().setY(0.92);
         return { pos: pos.toArray(), target: target.toArray(), fov: 32, dolly: 0.25 };
       }
@@ -222,6 +238,14 @@ export function createStudio({ mount }) {
         const pos = position.clone().addScaledVector(forward, -1.15).addScaledVector(right, 0.5 * lean).setY(1.64);
         return { pos: pos.toArray(), target: [FOUNDER_MARK.x, 1.36, 0], fov: 31, dolly: 0.15 };
       }
+      case "deal-walk": {
+        const { position, forward } = seatOf(focusId);
+        const start = founder?.root.position || FOUNDER_MARK;
+        const middle = position.clone().lerp(start, 0.53).setY(0.96);
+        const side = position.z > 0 ? -1 : 1;
+        const pos = middle.clone().addScaledVector(rightOf(forward), 4.9 * side).addScaledVector(forward, 0.5).setY(1.58);
+        return { pos: pos.toArray(), target: middle.toArray(), fov: 45, dolly: 0.2 };
+      }
       case "handshake": {
         const id = focusId || handshakeId || sharkOrder[0];
         const { position, forward } = seatOf(id);
@@ -229,12 +253,12 @@ export function createStudio({ mount }) {
         const middle = position.clone().lerp(spot, 0.5);
         const right = rightOf(forward);
         const towardCenter = Math.abs(position.z) < 0.01 ? 1 : position.z > 0 ? -1 : 1;
-        const pos = spot.clone().addScaledVector(forward, 1.05).addScaledVector(right, 1.6 * towardCenter).setY(1.48);
-        return { pos: pos.toArray(), target: middle.clone().setY(1.28).toArray(), fov: 38, dolly: 0.25 };
+        const pos = spot.clone().addScaledVector(forward, 0.12).addScaledVector(right, 1.95 * towardCenter).setY(1.48);
+        return { pos: pos.toArray(), target: middle.clone().setY(1.31).toArray(), fov: 38, dolly: 0.25 };
       }
       case "establishing":
       default:
-        return { pos: [2.9, 2.2, 6.8], target: [3.1, 1.0, -0.45], fov: 47, dolly: 0.16 };
+        return { pos: [2.8, 3.05, 8.4], target: [2.4, 0.85, -0.2], fov: 38, dolly: 0.7 };
     }
   }
 
@@ -245,28 +269,52 @@ export function createStudio({ mount }) {
     shot.focus = focusId;
     shot.from.fromArray(spec.pos);
     shot.target.fromArray(spec.target);
-    shot.drift.copy(shot.target).sub(shot.from).normalize().multiplyScalar(spec.dolly * 0.5);
+    shot.drift.copy(shot.target).sub(shot.from).normalize().multiplyScalar(spec.dolly);
     shot.fov = spec.fov;
     shot.start = time;
+    set.board.setDemo(resolved === "product");
+    if (focusPass) {
+      focusPass.enabled = mood !== "lobby" && ["product", "founder-close", "shark-close", "shark-medium", "ots", "handshake"].includes(resolved);
+      focusPass.uniforms.focusMeters.value = shot.from.distanceTo(shot.target);
+    }
     mount.dataset.shot = resolved;
     updateCamera(true);
   }
 
   function updateCamera(cut = false) {
     if (mood === "lobby") {
+      if (camera.aspect < 0.85) {
+        // The title occupies the lower half on phones. Give the upper frame to the panel.
+        camera.position.set(2.5, 1.44, -3.45);
+        camera.fov = 45;
+        camera.lookAt(0.42, 0.36, -0.86);
+        camera.updateProjectionMatrix();
+        return;
+      }
       // A slow drift across the panel from the founder's side of the room.
-      const sway = Math.sin(time * 0.035);
-      camera.position.set(LOBBY_CAMERA.pos[0] + sway * 0.12, LOBBY_CAMERA.pos[1] + Math.sin(time * 0.1) * 0.01, LOBBY_CAMERA.pos[2] + sway * 0.16);
+      const sway = reducedMotion ? 0 : Math.sin(time * 0.06);
+      camera.position.set(LOBBY_CAMERA.pos[0] + sway * 0.3, LOBBY_CAMERA.pos[1] + Math.sin(time * 0.17) * 0.05, LOBBY_CAMERA.pos[2] + sway * 0.5);
       camera.fov = fitFov(LOBBY_CAMERA.fov, camera.aspect);
       camera.lookAt(LOBBY_CAMERA.target[0], LOBBY_CAMERA.target[1], LOBBY_CAMERA.target[2] + sway * 0.25);
       camera.updateProjectionMatrix();
       return;
     }
 
-    const progress = easeInOut(Math.min(1, (time - shot.start) / 9));
+    if (shot.name === "hallway" && founder) {
+      // Track from inside the aquarium tunnel to a full-body frame on the mark.
+      const x = founder.root.position.x;
+      const reveal = THREE.MathUtils.smoothstep(11.2 - x, 0.7, 5.9);
+      camera.position.set(x - 3.9, 1.22 + reveal * 0.22, -0.4 - reveal * 1.45);
+      camera.lookAt(x, 1.04, 0);
+      camera.fov = fitFov(35 - reveal * 4, camera.aspect);
+      camera.updateProjectionMatrix();
+      return;
+    }
+    const progress = reducedMotion ? 0 : easeInOut(Math.min(1, (time - shot.start) / 9));
     camera.position.copy(shot.from).addScaledVector(shot.drift, progress);
 
-    const fov = fitFov(shot.fov, camera.aspect, shot.name === "pitch-wide" ? 82 : 70);
+    const isPortrait = ["founder-close", "shark-close", "shark-medium", "product"].includes(shot.name);
+    const fov = isPortrait && camera.aspect < 0.85 ? shot.fov * 1.28 : fitFov(shot.fov, camera.aspect, shot.name === "pitch-wide" ? 82 : 70);
 
     if (cut || camera.fov !== fov) {
       camera.fov = fov;
@@ -329,6 +377,9 @@ export function createStudio({ mount }) {
     founderMotion.from.copy(founder.root.position);
     founderMotion.to.copy(to);
     founderMotion.start = time;
+    previousFootstep = -1;
+    previousProgress = 0;
+    jumpHeight = 0;
     founderMotion.duration = Math.max(0.01, durationMs / 1000);
     founderMotion.mode = mode;
     founderMotion.onArrive = onArrive;
@@ -336,27 +387,41 @@ export function createStudio({ mount }) {
     mount.dataset.founder = mode;
   }
 
-  const previousFounderPosition = new THREE.Vector3();
-
   function updateFounder(dt) {
     if (!founder || !["walking", "exit", "approach"].includes(founderMotion.mode)) {
       return;
     }
 
     const progress = Math.min(1, (time - founderMotion.start) / founderMotion.duration);
-    // Brief acceleration and deceleration, with a steady walking pace between.
-    const ramp = 0.15;
-    const travel = progress < ramp ? progress * progress / (2 * ramp * (1 - ramp))
-      : progress > 1 - ramp ? 1 - (1 - progress) ** 2 / (2 * ramp * (1 - ramp))
-      : (progress - ramp / 2) / (1 - ramp);
-    previousFounderPosition.copy(founder.root.position);
-    founder.root.position.lerpVectors(founderMotion.from, founderMotion.to, travel);
-    founder.setWalkSpeed(founder.root.position.distanceTo(previousFounderPosition) / Math.max(dt, 0.001));
+    // Short acceleration and braking ramps leave a steady walking pace in between.
+    const ramp = 0.12;
+    const rampDistance = (u) => u * u / (2 * ramp * (1 - ramp));
+    const distance = progress < ramp ? rampDistance(progress)
+      : progress > 1 - ramp ? 1 - rampDistance(1 - progress) : (progress - ramp / 2) / (1 - ramp);
+    founder.root.position.lerpVectors(founderMotion.from, founderMotion.to, distance);
+    if (founderMotion.mode === "walking") founder.setEntrance(progress, entranceStyle);
+    const hopping = founderMotion.mode === "walking" && entranceStyle === "hop";
+    const flight = THREE.MathUtils.clamp((progress - 0.42) / 0.14, 0, 1);
+    jumpHeight = hopping ? 0.18 * 4 * flight * (1 - flight) : 0;
+    const step = Math.floor(founderMotion.from.distanceTo(founder.root.position) / 0.63);
+    const landing = hopping && previousProgress < 0.56 && progress >= 0.56;
+    if (playbackSpeed <= 2 && (landing || (step > previousFootstep && !(hopping && progress >= 0.38 && progress < 0.64)))) {
+      onFootfall?.(landing);
+    }
+    previousFootstep = step;
+    previousProgress = progress;
+    if (founderMotion.mode === "approach" && handshakeId && progress >= 0.43) {
+      const shark = sharks.get(handshakeId);
+      const seat = seatOf(handshakeId);
+      shark.setPose("stand");
+      shark.root.position.copy(seat.position).addScaledVector(seat.forward, 0.42 * THREE.MathUtils.smoothstep(progress, 0.45, 0.97));
+    }
     const heading = founderMotion.to.clone().sub(founderMotion.from);
 
     if (heading.lengthSq() > 0.0001) {
       const yaw = Math.atan2(heading.x, heading.z);
-      founder.root.rotation.y += Math.atan2(Math.sin(yaw - founder.root.rotation.y), Math.cos(yaw - founder.root.rotation.y)) * (1 - Math.exp(-dt * 10));
+      const turn = yaw - founder.root.rotation.y;
+      founder.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 10));
     }
 
     if (progress >= 1) {
@@ -390,6 +455,15 @@ export function createStudio({ mount }) {
   observer?.observe(mount);
   resize();
 
+  const frustum = new THREE.Frustum();
+  const projection = new THREE.Matrix4();
+  const actorBounds = new THREE.Sphere(new THREE.Vector3(), 1.25);
+  function inFrame(character) {
+    actorBounds.center.copy(character.root.position);
+    actorBounds.center.y += 0.92;
+    return frustum.intersectsSphere(actorBounds);
+  }
+
   renderer.setAnimationLoop(() => {
     const delta = clock.getDelta();
     sinceFrame += delta;
@@ -398,24 +472,33 @@ export function createStudio({ mount }) {
       return;
     }
 
-    const dt = Math.min(0.1, sinceFrame === Infinity ? delta : sinceFrame);
+    const wallDt = Math.min(0.25, sinceFrame === Infinity ? delta : sinceFrame);
+    if (mood === "lobby" || playbackStatus === "finished") time += wallDt;
+    const dt = Math.min(0.5, time - renderedTime);
+    renderedTime = time;
     sinceFrame = 0;
-    time += dt;
-    updateFounder(dt);
 
     if (founder && founderMotion.mode === "standing" && !handshakeId) {
-      founder.root.rotation.y += Math.atan2(Math.sin(founderMotion.face - founder.root.rotation.y), Math.cos(founderMotion.face - founder.root.rotation.y)) * (1 - Math.exp(-dt * 6));
+      const turn = founderMotion.face - founder.root.rotation.y;
+      founder.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 6));
     }
 
     refreshLooks();
 
+    updateCamera();
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const character of sharks.values()) {
-      character.update(dt, time);
+      character.root.visible = inFrame(character);
+      if (character.root.visible) character.update(dt, time);
     }
 
-    founder?.update(dt, time);
-    set.update(time);
-    updateCamera();
+    if (founder) {
+      founder.root.visible = founderMotion.mode !== "offstage" && inFrame(founder);
+      if (founder.root.visible) founder.update(dt, time);
+    }
+    const location = founderMotion.mode === "offstage" ? null : founder?.root.position;
+    set.update(time, location?.x, location?.z, founderMotion.mode === "walking" ? jumpHeight : 0);
 
     if (composer) {
       composer.render(dt);
@@ -454,10 +537,22 @@ export function createStudio({ mount }) {
         }
       });
     },
-    setPitch(pitch) {
+    advance(ms) {
+      time += ms / 1000;
+      updateFounder(ms / 1000);
+    },
+    setPlayback(speed, status) {
+      playbackSpeed = speed;
+      playbackStatus = status;
+    },
+    setPitch(pitch, seed = 1) {
+      entranceStyle = reducedMotion ? "stride" : ["hop", "wave", "stride"][(seed - 1) % 3];
       const look = {
-        top: "suit",
-        suit: new THREE.Color(pitch.founder.suit).lerp(new THREE.Color("#30343a"), 0.3).getStyle(),
+        top: pitch.founder.top || ({
+          hardware: "open-collar", food: "open-collar", consumer: "blazer",
+          climate: "turtleneck", health: "turtleneck",
+        }[pitch.category] || "suit"),
+        suit: pitch.founder.suit,
         skin: pitch.founder.skin,
         hair: pitch.founder.hair,
         hairStyle: pitch.founder.hairStyle,
@@ -466,11 +561,11 @@ export function createStudio({ mount }) {
         brows: "soft",
         mouth: "smile",
       };
-      const key = JSON.stringify(look) + pitch.founder.accent;
+      const key = JSON.stringify([look, pitch.founder.name, pitch.founder.accent]);
 
       if (key !== founderLook) {
         const previous = founder;
-        founder = createCharacter({ look, color: pitch.founder.accent, seed: 9, pose: "stand" });
+        founder = createCharacter({ look, color: pitch.founder.accent, seed: Array.from(pitch.founder.name || "Founder").reduce((value, char) => value * 31 + char.charCodeAt(0) >>> 0, 0), pose: "stand" });
 
         if (previous) {
           founder.root.position.copy(previous.root.position);
@@ -527,7 +622,7 @@ export function createStudio({ mount }) {
         moveFounder(HALLWAY_EXIT, durationMs * 1.6, "exit");
       }
     },
-    handshake(sharkId, durationMs = 1800) {
+    handshake(sharkId, durationMs = 3100) {
       const shark = sharks.get(sharkId);
 
       if (!founder || !shark) {
@@ -537,17 +632,28 @@ export function createStudio({ mount }) {
       handshakeId = sharkId;
       const { position, forward } = seatOf(sharkId);
       const spot = handshakeSpot(sharkId);
-      setShot("handshake", sharkId);
-      moveFounder(spot, durationMs, "approach", () => {
+      setShot("deal-walk", sharkId);
+      const finishHandshake = () => {
+        setShot("handshake", sharkId);
         const yaw = Math.atan2(-forward.x, -forward.z);
         founder.root.rotation.y = yaw;
-        const contact = position.clone().addScaledVector(forward, 0.77).setY(1.04);
-        founder.setHandshake(true, contact);
         shark.setPose("stand");
-        shark.setHandshake(true, contact);
         const standSpot = position.clone().addScaledVector(forward, 0.42);
         shark.root.position.copy(standSpot);
-      });
+        const contact = position.clone().addScaledVector(forward, 0.77).setY(1.04);
+        founder.setHandshake(true, contact);
+        shark.setHandshake(true, contact);
+      };
+      if (durationMs === 0) {
+        founder.setWalking(false, true);
+        founder.root.position.copy(spot);
+        founderMotion.mode = "standing";
+        founderMotion.onArrive = null;
+        mount.dataset.founder = "handshake";
+        finishHandshake();
+      } else {
+        moveFounder(spot, durationMs, "approach", finishHandshake);
+      }
     },
     setSpeaker(actorId, { phase = "speaking", lookAt = null } = {}) {
       speakerId = actorId;
@@ -575,7 +681,7 @@ export function createStudio({ mount }) {
       const variant = beat.index || 0;
 
       if (beat.kind === "verdict") {
-        return beat.tone === "deal" ? { name: "handshake" } : { name: "pitch-wide" };
+        return beat.tone === "deal" ? { name: founderMotion.mode === "approach" ? "deal-walk" : "handshake", focus: handshakeId } : { name: "pitch-wide" };
       }
 
       if (beat.speakerId === "narrator") {
@@ -585,6 +691,8 @@ export function createStudio({ mount }) {
       if (beat.kind === "entrance") {
         return { name: "hallway" };
       }
+
+      if (beat.kind === "demo") return { name: "product" };
 
       if (beat.kind === "pitch") {
         return { name: "pitch-wide" };
@@ -612,6 +720,7 @@ export function createStudio({ mount }) {
     },
     setMood(next) {
       mood = next;
+      if (mood === "lobby" && focusPass) focusPass.enabled = false;
       mount.dataset.mood = next;
     },
     reset() {
@@ -632,6 +741,7 @@ export function createStudio({ mount }) {
         character.setPose(RESTING_POSE[id] || "sit");
         character.setSpeaking(false);
         character.setThinking(false);
+        character.setExpression(null);
       }
 
       founder?.setHandshake(false);
@@ -652,6 +762,8 @@ function createNullStudio(mount) {
   const noop = () => {};
   return {
     setSharks: noop,
+    setPlayback: noop,
+    advance: noop,
     setPitch(pitch) {
       mount.dataset.pitch = pitch.id || "custom";
     },
