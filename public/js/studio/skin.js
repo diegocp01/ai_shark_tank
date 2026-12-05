@@ -10,6 +10,9 @@ import { alignNeckWeights, fitRiggedFace } from "./rigged-face.js";
 import { fitTailoring } from "./rigged-tailoring.js";
 import { fitRiggedGrip } from "./rigged-grip.js";
 import { createHandshakeSolver } from "./performance.js";
+import { fitMen } from "./likeness-men.js";
+import { fitWomen } from "./likeness-women.js";
+import { fitComplexion } from "./complexion.js";
 
 // Bone -> procedural joint. Bones that share a joint keep their rest offset.
 const BONE_TO_JOINT = {
@@ -212,6 +215,13 @@ export function createRetarget(model, { root, joints, skinTone = null }) {
     }
   });
 
+  if (!model.userData.likenessFitted) {
+    fitMen(model, root, findBone);
+    fitWomen(model, root, findBone);
+    model.traverse(fitComplexion);
+    model.userData.likenessFitted = true;
+  }
+
   function setMorph(name, value) {
     for (const mesh of morphMeshes) {
       const index = mesh.morphTargetDictionary[name];
@@ -228,7 +238,7 @@ export function createRetarget(model, { root, joints, skinTone = null }) {
     root, upper.bone, forearm.bone, wrist.bone, (palmCorrection ?? wrist.correction).clone().multiply(wrist.restWorld)
   ) : null;
 
-  let mouth = 0;
+  let mouth = 0, eyelids = 0;
   const expression = { smile: 0, frown: 0, targetSmile: 0, targetFrown: 0 };
 
   return {
@@ -262,13 +272,17 @@ export function createRetarget(model, { root, joints, skinTone = null }) {
       if (gripPoint && reach > 0.001) handshakeSolve?.(gripPoint, reach, stageTime);
       if (palmCorrection) setMorph("grip", THREE.MathUtils.smoothstep(reach ?? 0, .58, 1));
 
-      const talk = speaking ? 0.25 + 0.75 * Math.abs(Math.sin(time * 10.5 + Math.sin(time * 3.3) * 2.2)) : 0;
-      mouth += (talk * 0.43 - mouth) * (1 - Math.exp(-dt * 22));
-      setMorph("mouthOpen", mouth);
-      setMorph("blink", blinking ? 1 : 0);
+      // Let the lips meet between syllables. A smile already opens the
+      // dental arch, so it needs less additional jaw travel during speech.
+      const syllable = Math.abs(Math.sin(time * 10.5 + Math.sin(time * 3.3) * 1.4));
+      const talk = speaking ? Math.max(0, syllable - 0.22) * (0.40 + 0.073 * Math.sin(time * 5.1)) : 0;
+      mouth += (talk - mouth) * (1 - Math.exp(-dt * 32));
+      eyelids += ((blinking ? 1 : 0) - eyelids) * (1 - Math.exp(-dt * (blinking ? 54 : 25)));
+      setMorph("blink", eyelids);
       const blend = 1 - Math.exp(-dt * 4);
       expression.smile += (expression.targetSmile - expression.smile) * blend;
       expression.frown += (expression.targetFrown - expression.frown) * blend;
+      setMorph("mouthOpen", mouth * (1 - 0.36 * expression.smile));
       setMorph("smile", expression.smile * 0.40);
       setMorph("frown", expression.frown * 0.48);
     },
