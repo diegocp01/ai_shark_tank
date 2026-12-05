@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { fitPanel, panelHair } from "./compact-panel.js";
 
 const faces = new Map();
 const TAU = Math.PI * 2;
@@ -207,21 +208,23 @@ function styleHair(parent, look, materials, scalp, seed) {
   parent.add(locks);
 }
 
-function makeBrows(parent, brow, material, seed) {
+function makeBrows(parent, brow, material, seed, panel) {
   const holders = [];
   for (const sign of [1, -1]) {
     const holder = new THREE.Group();
     parent.add(holder);
     holders.push(holder);
-    const vertices = [], colors = [], indices = [];
+    const vertices = [], colors = [], indices = [], uvs = [];
     for (let i=0; i<brow.length; i++) {
       const [x,y,z] = brow[i];
       const t = i/(brow.length-1);
-      const width = .00025+.0023*Math.sin(Math.PI*t)**.65*(1.1-.60*t);
+      const size = panel?.name === 'kevin' ? .0055 : panel ? .0036 : .0023;
+      const width = .00025+size*Math.sin(Math.PI*t)**.65*(1.1-.60*t);
       const grain = .88 + .12*Math.sin(seed+i*11.3);
       for (const edge of [-1,0,1]) {
         vertices.push(sign*x,y+edge*width,z + (edge===0 ? .00075 : 0));
         colors.push(grain,grain,grain);
+        if (panel) uvs.push(t,.5+.5*edge);
       }
       if (i===brow.length-1) break;
       for (let j=0; j<2; j++) {
@@ -235,6 +238,13 @@ function makeBrows(parent, brow, material, seed) {
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     const pigment=material.clone();
+    if (panel) {
+      geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+      pigment.color.set(panel.profile.brow);
+      pigment.map = panel.browMap;
+      pigment.transparent = true;
+      pigment.depthWrite = false;
+    }
     pigment.side=THREE.DoubleSide;
     pigment.vertexColors=true;
     holder.add(new THREE.Mesh(geometry,pigment));
@@ -386,9 +396,19 @@ export async function installPortrait({ head, look, materials, seed, stillNeeded
   const group = new THREE.Group();
   group.name = 'Anatomical portrait';
   const geometry = source.geometry.clone();
+  const panel = fitPanel(geometry,source.userData,look);
+  const guide = panel?.guide || source.userData;
   geometry.computeVertexNormals();
-  paintFace(geometry, look, seed, source.userData.lipRims[0]);
+  const pigment = panel ? {...look, skin:'#ffffff', lipstick:'#ffffff', beard:null} : look;
+  paintFace(geometry, pigment, seed, guide.lipRims[0]);
   const skin = skinMaterial(geometry);
+  if (panel) {
+    skin.map = panel.map;
+    skin.roughness = .57;
+    materials.eyeWhite.color.set('#c7b8ad');
+    materials.iris.color.set(panel.profile.iris);
+    materials.teeth.color.set('#d9cbbf');
+  }
   const positions = geometry.getAttribute('position');
   const indices = new Uint16Array(positions.count*4);
   const weights = new Float32Array(positions.count*4);
@@ -407,9 +427,10 @@ export async function installPortrait({ head, look, materials, seed, stillNeeded
   face.bind(new THREE.Skeleton([skull,neckBase]));
   face.morphTargetDictionary = source.morphTargetDictionary;
   group.add(face);
-  const { eyes, brow, scalp, mouth, lipRims } = source.userData;
+  const { eyes, brow, scalp, mouth, lipRims } = guide;
+  const glasses = panel?.name === 'kevin' ? null : look.glasses;
   group.add(oralLining(face,lipRims,materials.mouthInside));
-  const eyeRadius = 0.0148;
+  const eyeRadius = panel ? .0142 : .0148;
   const irisGroups = [];
   for (const center of eyes) {
     ball(group, materials.eyeWhite, center, [eyeRadius, eyeRadius, eyeRadius]);
@@ -420,8 +441,9 @@ export async function installPortrait({ head, look, materials, seed, stillNeeded
     ball(iris, materials.pupil, [0, 0, eyeRadius * 0.94], [0.00645, 0.00645, 0.0009]);
     ball(iris, materials.iris, [0, 0, eyeRadius], [0.0058, 0.0058, 0.0008]);
     ball(iris, materials.pupil, [0, 0, eyeRadius + 0.001], [0.00255, 0.00255, 0.00045]);
-    ball(iris, materials.catchlight, [0.0027, 0.0034, eyeRadius + 0.0011], [0.0011, 0.0010, 0.0005]);
-    if (look.glasses) {
+    const catchY = panel && !look.lashes ? .0011 : .0034;
+    ball(iris, materials.catchlight, [0.0027, catchY, eyeRadius + 0.0011], [0.0011, 0.0010, 0.0005]);
+    if (glasses) {
       const frame = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0016, 8, 32), materials.frame);
       frame.position.set(center[0], center[1], center[2]+0.026);
       frame.scale.set(1.18, look.glasses === 'round' ? 1 : 0.72, 1);
@@ -433,48 +455,80 @@ export async function installPortrait({ head, look, materials, seed, stillNeeded
         new THREE.Vector3(side*0.087, 0.013, -0.009)], 0.0015), materials.frame));
     }
   }
-  if (look.glasses) {
+  if (glasses) {
     group.add(new THREE.Mesh(tube([new THREE.Vector3(-0.006, 0.016, eyes[0][2]+0.026),
       new THREE.Vector3(0, 0.019, eyes[0][2]+0.028),
       new THREE.Vector3(0.006, 0.016, eyes[0][2]+0.026)], 0.0014), materials.frame));
   }
-  if (look.earrings) {
+  if (look.earrings || panel?.name === 'daymond') {
     for (const side of [-1, 1]) {
-      ball(group, materials.pearl, [side * 0.085, -0.015, 0.006], [0.006, 0.006, 0.006]);
+      const stud = panel?.name === 'daymond';
+      const p = new THREE.Vector3(side*(stud ? .080 : panel ? .073 : .085), panel ? -.024 : -.015, .006);
+      if (panel) panel.fit(p);
+      if (stud) {
+        const gem = new THREE.Mesh(new THREE.IcosahedronGeometry(.0033),
+          new THREE.MeshStandardMaterial({color:'#edf4ff', metalness:.41, roughness:.14}));
+        gem.position.copy(p);
+        group.add(gem);
+      } else {
+        ball(group, materials.pearl, p.toArray(), [.006,.006,.006]);
+      }
     }
   }
-  styleHair(group, look, materials, scalp, seed);
-  const brows = makeBrows(group, brow, materials.brow, seed);
+  if (panel) {
+    panelHair(group,panel,(theta,phi,offset) => panel.fit(makeScalp(scalp,theta,phi,offset)),hairFibres);
+  } else {
+    styleHair(group, look, materials, scalp, seed);
+  }
+  const brows = makeBrows(group, brow, materials.brow, seed, panel);
   const mouthY = mouth[1]+0.002;
-  const teethZ = mouth[2]-0.002;
+  const teethZ = mouth[2]-(panel ? .0045 : .002);
 
   const crowns = [];
   for (let i = 0; i < 8; i++) {
-    const x = (i-3.5)*0.0061;
-    const tooth = new RoundedBoxGeometry(0.0061, 0.0075, 0.0035, 2, 0.0007);
+    const x = (i-3.5)*(panel ? .0066 : .0061);
+    const tooth = new RoundedBoxGeometry(panel ? .00695 : .0061, panel ? .011 : .0075, 0.0035, 2, 0.0007);
     tooth.translate(x, mouthY, teethZ - 0.002 - 0.010*(x/0.025)**2);
+    if (panel) {
+      // Curve each crown around the same arc. This keeps the adjacent
+      // incisors together when the camera moves to a three-quarter view.
+      const { position, normal } = tooth.attributes;
+      const n = new THREE.Vector3();
+      for (let j = 0; j < position.count; j++) {
+        const side = position.getX(j);
+        position.setZ(j, position.getZ(j) + 16*(x*x - side*side));
+        n.fromBufferAttribute(normal, j);
+        n.x += 32*side*n.z;
+        n.normalize();
+        normal.setXYZ(j,n.x,n.y,n.z);
+      }
+    }
     crowns.push(tooth);
   }
   group.add(new THREE.Mesh(mergeGeometries(crowns), materials.teeth));
   crowns.forEach((part) => part.dispose());
-  const variation = Math.sin(seed*7.5+look.suit.charCodeAt(2));
+  const variation = panel ? 0 : Math.sin(seed*7.5+look.suit.charCodeAt(2));
   group.scale.set(1 + 0.035*variation, 1 - 0.025*variation, 1);
-  group.traverse((part) => { if (part.isMesh) part.castShadow = true; });
+  group.traverse((part) => { if (part.isMesh) part.castShadow = !panel || !part.material.transparent; });
   head.add(group);
   return {
     update({ yaw, pitch, mouth, round, blink, smile, frown, brow: lift }) {
       const keys = face.morphTargetDictionary;
-      face.morphTargetInfluences[keys.mouthOpen] = mouth;
+      const relaxedSmile = (panel?.profile.smile || 0)*(1-smile)*(1-frown);
+      const grin = panel ? Math.max(0, smile-.025) : 0;
+      const daymond = panel?.name === 'daymond';
+      face.morphTargetInfluences[keys.mouthOpen] = mouth - .21*relaxedSmile + (daymond ? .48 : .20)*grin*(1-mouth);
       face.morphTargetInfluences[keys.round] = round;
       // The lower neck follows the cervical pivot, blending out the additional
       // skull rotation where it slips under the shirt collar.
       neckBase.quaternion.copy(head.parent.quaternion).invert();
       neckBase.position.copy(head.position).applyQuaternion(neckBase.quaternion)
         .sub(head.position).divideScalar(head.scale.x);
-      face.morphTargetInfluences[keys.blink] = .065 + .935*blink;
-      face.morphTargetInfluences[keys.smile] = smile;
+      const lid = (panel?.profile.lid ?? .065) + (daymond ? .30 : .24)*grin;
+      face.morphTargetInfluences[keys.blink] = THREE.MathUtils.lerp(lid,1,blink);
+      face.morphTargetInfluences[keys.smile] = smile + relaxedSmile;
       face.morphTargetInfluences[keys.frown] = frown;
-      for (const eye of irisGroups) eye.rotation.set(-pitch, yaw, 0);
+      for (const eye of irisGroups) eye.rotation.set((panel ? .14 : 0)-pitch, yaw, 0);
       for (const holder of brows) holder.position.y = lift;
     },
   };

@@ -31,11 +31,13 @@ Five AI portrayals use the real Shark Tank names below; one fictional founder pr
 | --- | --- | --- |
 | Kevin O’Leary | Cash Flow & Returns | The rigged Blender model of Kevin O'Leary: bald, gray temples, black suit, crimson pocket square |
 | Lori Greiner | Consumer Products | The rigged Blender model of Lori Greiner: blonde side-parted waves, black one-shoulder top |
-| Daymond John | Brand & Distribution | Shaved head, trimmed beard, navy suit, gold tie |
+| Daymond John | Brand & Distribution | Shaved head, goatee, stud earrings, burgundy suit and patterned blue tie |
 | Barbara Corcoran | Founder & Sales | The rigged Blender model of Barbara Corcoran: blonde pixie cut, red dress, pearls |
 | Mark Cuban | Technology & Scale | The rigged Blender model of Mark Cuban: short dark hair, navy blazer, open collar, dark jeans |
 
 Kevin O’Leary, Lori Greiner, Barbara Corcoran, and Mark Cuban use `public/models/<kevin|lori|barbara|mark>/<name>-rigged.glb`. They share an 18-bone contract plus `mouthOpen`, `blink`, `smile`, and `frown` morphs (see `assets/kevin/RIGGING.md` and each model's docs). `public/js/studio/skin.js` drives them from the same procedural joint rig as Daymond John, so they sit, gesture, cross their arms when they're out, turn to whoever is talking, talk, blink, and stand for the handshake. Any shark whose look names a `model` loads `/models/<model>/<model>-rigged.glb` the same way. Daymond and the founder use compact local anatomical heads, tailored garments and hands on the shared pose rig. The other judges also use these meshes in light mode or if a full model fails to load.
+
+[Open the cast viewer](http://127.0.0.1:5050/cast.html) to turn each judge, zoom in, and switch between rest, smile and simulated speech. The viewer uses the episode rigs and makes no generation requests. Add `?quality=low` to inspect the compact cast. The high-detail faces, clothing and hair are fitted in the browser after the Blender models load. The two source studies below show the original exports.
 
 To review the Kevin asset on its own, open [http://127.0.0.1:5050/kevin.html](http://127.0.0.1:5050/kevin.html) (portrait and full-figure framing, three angles, orbit, zoom). The editable Blender sources are `assets/kevin/kevin.blend` and `assets/kevin/kevin-rigged.blend`.
 

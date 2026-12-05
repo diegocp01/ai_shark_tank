@@ -48,6 +48,49 @@ function garmentPattern() {
   return pattern;
 }
 
+// Medallions alternate by half a repeat across the pale blue silk.
+function patternedSilk() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#f1f7ff';
+  c.fillRect(0,0,128,128);
+  for (const [x,y] of [[32,32],[96,96]]) {
+    c.save();
+    c.translate(x,y);
+    c.strokeStyle = '#33598b';
+    c.lineWidth = 3;
+    for (let i=0; i<4; i++) {
+      c.beginPath();
+      c.moveTo(0,4);
+      c.bezierCurveTo(-17,16,0,16,0,26);
+      c.bezierCurveTo(0,16,17,16,0,4);
+      c.stroke();
+      c.rotate(Math.PI/2);
+    }
+    c.restore();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+function fitSilk(geometry, tie) {
+  const {position, uv} = geometry.attributes;
+  for (let i=0; i<position.count; i++) {
+    const y = position.getY(i);
+    if (tie) {
+      // Fill the space between the spread collar points with a Windsor.
+      const knot = smooth(y,.420,.467);
+      position.setX(i,position.getX(i)*(1.24+.32*knot));
+      position.setY(i,y+.018*smooth(y,.365,.420));
+      position.setZ(i,position.getZ(i)-.006*knot);
+    }
+    uv.setXY(i,position.getX(i)*54,position.getY(i)*54);
+  }
+}
+
 export async function fitUpperBody({ spine, limbs, materials, look, accent, stillNeeded }) {
   const pieces = await garmentPattern();
   if (!stillNeeded() || !pieces.length) return null;
@@ -63,6 +106,12 @@ export async function fitUpperBody({ spine, limbs, materials, look, accent, stil
   lapel.color.multiplyScalar(.83);
   lapel.roughness = .64;
   const silk = new THREE.MeshStandardMaterial({color: look.tie || accent, roughness: .48});
+  const daymond = look.portrait === "daymond";
+  if (daymond) {
+    silk.map = patternedSilk();
+    materials.cuff.color.set("#c5d7e3");
+    materials.collar.color.copy(materials.cuff.color);
+  }
   const fabric = { Wool: wool, Cotton: materials.cuff, Lapels: lapel, Square: silk, Tie: silk, Buttons: materials.shoe };
   // The band hugs the sloped nape. Build it directly to the neck's measured
   // elliptical section, including a turned lip that catches the key light.
@@ -96,6 +145,7 @@ export async function fitUpperBody({ spine, limbs, materials, look, accent, stil
     if (part.name.startsWith("Hand")) continue;
     if (part.name === 'Tie' && look.top !== 'suit') continue;
     const mesh = new THREE.SkinnedMesh(part.geometry.clone(), fabric[part.name]);
+    if (daymond && mesh.material === silk) fitSilk(mesh.geometry,part.name === 'Tie');
     mesh.name = 'Tailored ' + part.name;
     mesh.bind(skeleton, new THREE.Matrix4());
     mesh.frustumCulled = false;

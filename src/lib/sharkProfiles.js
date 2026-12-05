@@ -40,7 +40,7 @@ export const SHARK_PROFILES = [
     color: "#f5c453",
     accent: "#fff0bf",
     icon: "DJ",
-    look: { top: "suit", suit: "#1f2a44", skin: "#5e3b28", hair: "#141012", hairStyle: "shaved", brows: "flat", mouth: "neutral", beard: "full" },
+    look: { portrait: "daymond", top: "suit", suit: "#542a37", tie: "#8fbae3", skin: "#9a634e", hair: "#24191a", hairStyle: "shaved", brows: "soft", mouth: "smile", beard: "goatee" },
     voice: { pitch: 0.9, rate: 1.08 },
     weights: { unitEconomics: 0.36, margin: 0.3, traction: 0.26, risk: -0.12 },
     threshold: 0.68,
