@@ -16,7 +16,15 @@ Each model includes diffuse, normal, gloss and mask textures. Their body proport
 
 No Renderpeople mesh, texture, animation or derived stock asset is included in the application or repository. The original download is retained locally. Renderpeople’s [terms](https://renderpeople.com/general-terms-and-conditions/) apply to free models too and restrict redistribution of downloadable asset files (§§2.5, 4.2–4.3); local reference inspection does not require publishing those files.
 
-## Changes
+## Current cast
+
+Four high-detail judges use the studio’s original rigs. The fit runs once per actor, shaping the head, dental meshes and facial expressions together. Barbara and Lori have a continuous neck between matched cuts through the head and torso. Barbara’s bodice and sleeves share an armhole and the same weights as the underlying arm. A two-bone solver guides both actors toward a shared handshake point.
+
+The founder, Daymond and the light renderer use the compact local models in `public/models/cast/`. The build scripts `build_cast_faces.py` and `build_cast_jacket.py` use NumPy and the bundled [MakeHuman head and hand sources](../../assets/kevin/PROVENANCE.md). The separate Blender build for Barbara calls `fit_vera_bodice.py` on export.
+
+The Node regressions check neck boundaries during speech and a head turn, sleeve connectivity, planted feet and reach. Browser motion checks cover the articulated cast. Fingers follow an authored grip and can overlap at close range.
+
+## Earlier repair in PR #13
 
 - Preserve the original imported neck/head bind translations. The previous runtime shortening shifted the skull without updating its bind geometry.
 - Assign one continuous chest → neck → head skin-weight blend across the overlapping skin surfaces. Previously, torso and facial neck sections used different blends at the same height, allowing their surfaces to separate during head turns.
@@ -25,13 +33,13 @@ No Renderpeople mesh, texture, animation or derived stock asset is included in t
 - Bake the authored facial subdivision into every expression for Mark and Lori before GLB export. Their updated exports retain the 18-bone rig and all four expression controls. Lori’s asset budget increases from 12 MB to 13 MB for the added surface detail.
 - Clone affected geometry per actor. Runtime neck repair leaves cached geometry, normals, colors, bone lengths, clothes and hair untouched. The exported GLBs change only to retain authored surface subdivision.
 
-## Review
+## Review of PR #13
 
 `review/neck-repair/inspect.mjs` captures a six-person close-up comparison plus seated/standing motion samples against a mock server on localhost:5059. It refuses a live server. `before-*.png` records the previous behavior; `after-*.png` records the current repair. The `after` run also captures front, quarter and profile views of every imported character under `closeups/`.
 
 The browser regression checks imported neck bind lengths, finite skinned vertices across poses, weight normalization, preservation of face/chin vertices, untouched cached models and paired neck-surface distances during seated and standing head turns with speech. These checks exercise the rendered skin rather than only the bone hierarchy. This remains stylized procedural animation, not a scan-based cast or motion capture replacement.
 
-## Visual limits
+## Visual limits of PR #13
 
 These repairs do not make the cast photorealistic. The founder and Daymond still use procedural placeholder characters; the other four retain stylized likeness studies, with simplified hair, materials and tailoring. Passing rig tests is not visual acceptance of those assets.
 

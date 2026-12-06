@@ -6,10 +6,16 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { fitUpperBody, fitHands } from "./upperBody.js";
+import { suiting, tailorJacket, torsoRadius } from "./wardrobe.js";
+import { createHandshakeSolver, entranceAction, stridePose } from "./performance.js";
+import { installPortrait } from "./portrait.js";
 import { createRetarget } from "./skin.js";
 import { outfitTexture, shadeHex, surfaceTexture } from "./textures.js";
 
 const HEAD_R = 0.122;
+const STILL_ACTION = entranceAction(0, "stride");
+const STILL_GAIT = stridePose(0, 0, STILL_ACTION);
 // Hair and beard pieces are spheres of HEAD_R scaled to the sculpted head.
 const HEAD_SCALE = [0.86, 1.15, 0.97];
 const HEAD_DEPTH = 1.1;
@@ -63,73 +69,73 @@ const POSES = {
     kneeR: [0, 0, 0],
   },
   sit: {
-    pelvisY: 0.55,
+    pelvisY: 0.646,
     spine: [-0.12, 0, 0],
     neck: [0.06, 0, 0],
     shoulderL: [-0.12, 0, 0.26],
-    elbowL: [-1.32, 0.1, 0],
+    elbowL: [-1.02, -0.32, 0],
     shoulderR: [-0.12, 0, -0.26],
-    elbowR: [-1.32, -0.1, 0],
-    hipL: [-1.42, 0.06, 0],
-    kneeL: [1.42, 0, 0],
-    hipR: [-1.42, -0.06, 0],
-    kneeR: [1.42, 0, 0],
+    elbowR: [-1.02, 0.32, 0],
+    hipL: [-1.31, 0.06, 0],
+    kneeL: [1.31, 0, 0],
+    hipR: [-1.31, -0.06, 0],
+    kneeR: [1.31, 0, 0],
   },
   // Leaning in, hands together: interested.
   sitLean: {
-    pelvisY: 0.55,
+    pelvisY: 0.646,
     spine: [0.14, 0, 0],
     neck: [-0.1, 0, 0],
     shoulderL: [-0.62, 0, 0.1],
     elbowL: [-1.05, -0.6, 0],
     shoulderR: [-0.62, 0, -0.1],
     elbowR: [-1.05, 0.6, 0],
-    hipL: [-1.42, 0.09, 0],
-    kneeL: [1.42, 0, 0],
-    hipR: [-1.42, -0.09, 0],
-    kneeR: [1.42, 0, 0],
+    hipL: [-1.31, 0.09, 0],
+    kneeL: [1.31, 0, 0],
+    hipR: [-1.31, -0.09, 0],
+    kneeR: [1.31, 0, 0],
   },
   // Sitting back with arms crossed: out.
   sitCrossed: {
-    pelvisY: 0.55,
+    pelvisY: 0.646,
     spine: [-0.2, 0, 0],
     neck: [0.12, 0, 0],
     shoulderL: [-0.38, 0, 0.16],
     elbowL: [-1.7, -1.05, 0],
     shoulderR: [-0.38, 0, -0.16],
     elbowR: [-1.7, 1.05, 0],
-    hipL: [-1.42, 0.06, 0],
-    kneeL: [1.42, 0, 0],
-    hipR: [-1.42, -0.06, 0],
-    kneeR: [1.42, 0, 0],
+    hipL: [-1.31, 0.06, 0],
+    kneeL: [1.31, 0, 0],
+    hipR: [-1.31, -0.06, 0],
+    kneeR: [1.31, 0, 0],
   },
   // Slouched, legs wide: the wildcard's resting pose.
   sitSlouch: {
-    pelvisY: 0.54,
+    pelvisY: 0.638,
     spine: [-0.24, 0, 0],
     neck: [0.16, 0, 0],
     shoulderL: [-0.08, 0, 0.3],
-    elbowL: [-1.25, 0.15, 0],
+    elbowL: [-1.00, -0.25, 0],
     shoulderR: [-0.08, 0, -0.3],
-    elbowR: [-1.25, -0.15, 0],
-    hipL: [-1.36, 0.24, 0],
-    kneeL: [1.36, 0, 0],
-    hipR: [-1.36, -0.24, 0],
-    kneeR: [1.36, 0, 0],
+    elbowR: [-1.00, 0.25, 0],
+    hipL: [-1.27, 0.24, 0],
+    kneeL: [1.27, 0, 0],
+    hipR: [-1.27, -0.24, 0],
+    kneeR: [1.27, 0, 0],
   },
   // Legs crossed at the knee.
   sitCrossLegs: {
-    pelvisY: 0.56,
+    pelvisY: 0.652,
     spine: [-0.1, 0, 0],
     neck: [0.06, 0, 0],
     shoulderL: [-0.3, 0, 0.2],
-    elbowL: [-1.15, -0.45, 0],
+    elbowL: [-0.97, -0.38, 0],
     shoulderR: [-0.3, 0, -0.2],
-    elbowR: [-1.15, 0.45, 0],
+    elbowR: [-0.97, 0.38, 0],
     hipL: [-1.72, -0.36, 0],
     kneeL: [1.32, 0, 0],
-    hipR: [-1.42, 0.04, 0],
-    kneeR: [1.42, 0, 0],
+    hipR: [-1.31, 0.04, 0],
+    kneeR: [1.31, 0, 0],
   },
 };
 
@@ -166,11 +172,6 @@ function standard(color, roughness = 0.7, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, ...extra });
 }
 
-function smoothstep(edge0, edge1, value) {
-  const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
-
 // Jacket body from the hem (below the waist) up to the collar, sampled evenly
 // in height so the painted outfit texture maps without stretching.
 function torsoGeometry() {
@@ -180,32 +181,32 @@ function torsoGeometry() {
 
   for (let index = 0; index <= 30; index += 1) {
     const y = bottom + (index / 30) * (top - bottom);
-    let radius;
-
-    if (y < 0.02) {
-      radius = 0.158 + 0.016 * smoothstep(0.02, bottom, y);
-    } else if (y < 0.38) {
-      radius = 0.158 + 0.05 * smoothstep(0.02, 0.38, y);
-    } else {
-      const t = (y - 0.38) / 0.12;
-      radius = 0.208 * Math.sqrt(Math.max(0, 1 - t ** 2.4)) + 0.052 * t * t;
-    }
-
-    points.push(new THREE.Vector2(radius, y));
+    points.push(new THREE.Vector2(torsoRadius(y), y));
   }
 
   return new THREE.LatheGeometry(points, 56, Math.PI, Math.PI * 2);
 }
 
 function taperedLimb(parent, material, { top, bottom, length, joint = true }) {
-  const limb = addMesh(parent, new THREE.CylinderGeometry(top, bottom, length, 22, 1, true), material, { position: [0, -length / 2, 0] });
-
-  if (joint) {
-    addMesh(parent, new THREE.SphereGeometry(top, 22, 16), material);
+  // Elliptical sleeve/trouser sections with a turned hem and compressed
+  // cloth at the bend. The ridges disappear into the joint during flexion.
+  const profile = [[1, .87], [.984, 1.06], [.96, 1.06], [.94, .98], [.88, 1.02],
+    [.74, 1.05], [.56, 1.08], [.42, 1.04], [.18, 1.015], [.06, 1], [0, .98]];
+  const outline = profile.map(([t, ease]) =>
+    new THREE.Vector2(THREE.MathUtils.lerp(top, bottom, t) * ease, -t * length));
+  const geometry = new THREE.LatheGeometry(outline, 24);
+  const points = geometry.attributes.position;
+  for (let i = 0; i < points.count; i++) {
+    const t = -points.getY(i) / length;
+    const phi = Math.atan2(points.getX(i), points.getZ(i));
+    const folds = Math.exp(-((t-0.88)**2) / 0.06) * Math.cos(t*32 + 1.4*Math.sin(phi)) * 0.024;
+    points.setX(i, points.getX(i) * (0.96 + folds));
+    points.setZ(i, points.getZ(i) * (1.06 + folds));
   }
-
-  addMesh(parent, new THREE.SphereGeometry(bottom, 22, 16), material, { position: [0, -length, 0] });
-  return limb;
+  geometry.computeVertexNormals();
+  addMesh(parent, geometry, material);
+  if (joint) addMesh(parent, new THREE.SphereGeometry(top, 18, 12), material, { scale: [0.96, 0.89, 1.04] });
+  if (joint) addMesh(parent, new THREE.SphereGeometry(bottom, 18, 12), material, { position: [0, -length, 0], scale: [0.97, 0.78, 1.05] });
 }
 
 function seededRandom(seed) {
@@ -595,30 +596,48 @@ function buildFace(head, look, materials) {
 
 function buildHand(parent, skin, side) {
   const hand = group(parent);
-  addMesh(hand, new RoundedBoxGeometry(0.068, 0.078, 0.03, 3, 0.012), skin, { position: [0, -0.04, 0.002] });
-
-  for (let index = 0; index < 4; index += 1) {
-    addMesh(hand, new THREE.CapsuleGeometry(0.0085, 0.036, 4, 10), skin, {
-      position: [(index - 1.5) * 0.0165, -0.095, 0.006],
-      rotation: [0.28, 0, 0],
-    });
+  const proxyHand = group(hand);
+  addMesh(proxyHand, new THREE.SphereGeometry(1, 18, 14), skin, { position: [0, -0.042, 0.002], scale: [0.037, 0.046, 0.021] });
+  const fingers = [];
+  const lengths = [0.044, 0.055, 0.06, 0.054];
+  for (let i = 0; i < 4; i++) {
+    const length = lengths[i];
+    const base = group(proxyHand, [side * (i - 1.5) * 0.015, -0.069, 0.006]);
+    base.rotation.z = side * (i-1.5) * 0.035;
+    addMesh(base, new THREE.CapsuleGeometry(0.0078, length*0.46, 3, 9), skin,
+      { position: [0, -length*0.27, 0] });
+    const tip = group(base, [0, -length*0.55, 0]);
+    addMesh(tip, new THREE.CapsuleGeometry(0.0066, length*0.34, 3, 9), skin,
+      { position: [0, -length*0.22, 0] });
+    fingers.push({ base, tip });
   }
-
-  addMesh(hand, new THREE.CapsuleGeometry(0.01, 0.034, 4, 10), skin, {
-    position: [side * 0.036, -0.045, 0.014],
-    rotation: [0.5, 0, side * 0.75],
+  const thumb = addMesh(proxyHand, new THREE.CapsuleGeometry(0.0095, 0.038, 4, 10), skin, {
+    position: [side * 0.032, -0.048, 0.016], rotation: [-0.36, 0, side * 0.50],
   });
-  return hand;
+  return { hand, proxyHand, fingers, thumb };
 }
 
 function buildArm(shoulder, materials, side) {
-  addMesh(shoulder, new THREE.SphereGeometry(0.06, 24, 18), materials.sleeve, { position: [side * 0.004, -0.004, 0], scale: [1, 0.85, 1] });
-  taperedLimb(shoulder, materials.sleeve, { top: 0.058, bottom: 0.05, length: 0.27 });
+  const upperSleeve = group(shoulder);
+  addMesh(upperSleeve, new THREE.SphereGeometry(0.06, 24, 18), materials.sleeve, { position: [side * 0.004, -0.004, 0], scale: [1, 0.85, 1] });
+  taperedLimb(upperSleeve, materials.sleeve, { top: 0.058, bottom: 0.05, length: 0.27 });
   const elbow = group(shoulder, [0, -0.27, 0]);
   elbow.rotation.order = "YXZ";
-  taperedLimb(elbow, materials.sleeve, { top: 0.05, bottom: 0.044, length: 0.235, joint: false });
-  const hand = buildHand(group(elbow, [0, -0.25, 0]), materials.skin, side);
-  return { elbow, hand };
+  const lowerSleeve = group(elbow);
+  taperedLimb(lowerSleeve, materials.sleeve, { top: 0.05, bottom: 0.039, length: 0.235, joint: false });
+  addMesh(lowerSleeve, new THREE.CylinderGeometry(0.039, 0.036, 0.014, 20, 1, true), materials.cuff,
+    { position: [0, -0.240, 0], scale: [0.98, 1, 1.06] });
+  addMesh(elbow, new THREE.CylinderGeometry(0.031, 0.026, 0.055, 16), materials.skin,
+    { position: [0, -0.245, 0], scale: [1.04, 1, 0.86] });
+  const palm = buildHand(group(elbow, [0, -0.25, 0]), materials.skin, side);
+  const { hand } = palm;
+  if (side === 1) {
+    addMesh(hand, new THREE.CylinderGeometry(0.038, 0.036, 0.017, 22), materials.shoe,
+      { position: [0, -0.005, 0], scale: [0.94, 1, 0.76] });
+    addMesh(hand, new THREE.CylinderGeometry(0.014, 0.0145, 0.006, 20), materials.gold,
+      { position: [0.015, -0.005, 0.024], rotation: [Math.PI/2, 0, -0.2] });
+  }
+  return { elbow, upperSleeve, lowerSleeve, ...palm };
 }
 
 function buildLeg(hip, materials) {
@@ -672,7 +691,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     gold: new THREE.MeshStandardMaterial({ color: "#e2b54b", metalness: 1, roughness: 0.28 }),
     pearl: standard("#fbf6ee", 0.2),
     shades: new THREE.MeshStandardMaterial({ color: "#14254d", metalness: 0.4, roughness: 0.12 }),
-    jacket: new THREE.MeshStandardMaterial({ map: outfitTexture(look, color), roughness: 0.78 }),
+    jacket: ["open-collar", "suit", "blazer"].includes(look.top) ? suiting(look.suit) : new THREE.MeshStandardMaterial({ map: outfitTexture(look, color), roughness: 0.78 }),
     sleeve: standard(look.suit, 0.8),
     cuff: standard(look.top === "turtleneck" || look.top === "dress" ? look.suit : "#e9ecf0", 0.7),
     collar: standard(look.top === "turtleneck" ? shadeHex(look.suit, 0.12) : "#f1f3f6", 0.65),
@@ -683,11 +702,12 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     heel: dress,
   };
 
+  const root = new THREE.Group();
   const fabric = surfaceTexture("fabric");
   for (const name of ["jacket", "sleeve", "trousers"]) {
-    materials[name].bumpMap = fabric; materials[name].bumpScale = 0.0009;
+    materials[name].bumpMap = fabric;
+    materials[name].bumpScale = 0.0009;
   }
-  const root = new THREE.Group();
   const pelvis = group(root, [0, POSES[pose].pelvisY, 0]);
   addMesh(pelvis, new THREE.CapsuleGeometry(0.11, 0.13, 8, 18), materials.trousers, {
     position: [0, -0.02, -0.01],
@@ -696,7 +716,10 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
   });
 
   const spine = group(pelvis, [0, 0.03, 0]);
-  addMesh(spine, torsoGeometry(), materials.jacket, { scale: [1.14, 1, 0.72] });
+  const previewCoat = group(spine);
+  addMesh(previewCoat, torsoGeometry(), materials.jacket, { scale: [1.14, 1, 0.72] });
+
+  tailorJacket(previewCoat, look, color);
 
   if (look.top === "turtleneck") {
     addMesh(spine, new THREE.TorusGeometry(0.056, 0.03, 12, 28), materials.collar, {
@@ -705,21 +728,30 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       scale: [1.1, 1, 1.5],
     });
   } else if (look.top !== "open-collar" && look.top !== "dress") {
-    addMesh(spine, new THREE.CylinderGeometry(0.052, 0.066, 0.06, 24, 1, true), materials.collar, { position: [0, 0.5, 0.004] });
+    addMesh(previewCoat, new THREE.CylinderGeometry(0.052, 0.067, 0.034, 32, 1, true), materials.collar, { position: [0, 0.495, 0.004] });
   }
 
+  // Lavalier head, metal clip and a short loop of cable lie on the lapel.
+  const mic = group(spine, [0.084, 0.351, 0.136]);
+  mic.rotation.set(0.06, 0.24, -0.26);
+  addMesh(mic, new RoundedBoxGeometry(0.008, 0.022, 0.005, 2, 0.002), materials.frame);
+  addMesh(mic, new THREE.CapsuleGeometry(0.005, 0.006, 4, 10), materials.sole, { position: [0.006, 0.009, 0.003] });
+  addMesh(mic, new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(0.005, 0, 0), new THREE.Vector3(0.012, -0.03, 0.006),
+    new THREE.Vector3(-0.002, -0.036, 0)), 12, 0.001, 5, false), materials.frame);
+
   const neck = group(spine, [0, 0.47, 0]);
-  // A flared neck root seats into the shoulders; the skull pivots at its base.
   const neckProfile = [[0.064, -0.018], [0.056, 0.012], [0.047, 0.045], [0.045, 0.08], [0.05, 0.113]];
-  addMesh(neck, new THREE.LatheGeometry(neckProfile.map(([r, y]) => new THREE.Vector2(r, y)), 32), materials.skin, { scale: [1, 1, 0.88] });
+  const proxyNeck = addMesh(neck, new THREE.LatheGeometry(neckProfile.map(([r, y]) => new THREE.Vector2(r, y)), 32), materials.skin, { scale: [1, 1, 0.88] });
   const headPivot = group(neck, [0, 0.105, 0]);
-  const head = group(headPivot, [0, 0.073, 0.014]);
-  head.scale.setScalar(0.97);
-  const face = buildFace(head, look, materials);
-  buildHair(head, look, look.hairStyle === "shaved" ? materials.stubble : materials.hair);
+  const head = group(headPivot, [0, 0.055, -0.009]);
+  head.scale.setScalar(1.02);
+  const proxyHead = group(head);
+  const face = buildFace(proxyHead, look, materials);
+  buildHair(proxyHead, look, look.hairStyle === "shaved" ? materials.stubble : materials.hair);
 
   const limbs = {};
-  const feet = [];
+  const palms = [];
 
   for (const [name, side] of [["L", 1], ["R", -1]]) {
     const shoulder = group(spine, [side * 0.2, 0.42, -0.006]);
@@ -732,13 +764,38 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     const leg = buildLeg(hip, materials);
     limbs[`hip${name}`] = hip;
     limbs[`knee${name}`] = leg.knee;
-    leg.foot.name = `actor-foot${name}`;
-    feet.push(leg.foot);
+    limbs[`foot${name}`] = leg.foot;
+    limbs[`hand${name}`] = arm.hand;
+    palms.push({ ...arm, side });
   }
 
-  const joints = { spine, neck, ...limbs };
-  for (const [name, node] of Object.entries({ pelvis, head: headPivot, skull: head, ...joints })) node.name = `actor-${name}`;
+  const joints = { pelvis, spine, neck, head: headPivot, ...limbs };
+  for (const [name, node] of Object.entries({ ...joints, skull: head })) node.name = `actor-${name}`;
+  const handshakeSolve = createHandshakeSolver(root, limbs.shoulderR, limbs.elbowR, limbs.handR);
   let skin = null;
+  let upperBody = null;
+  void fitHands(palms, materials.skin, () => !skin && root.parent);
+  if (["suit", "blazer", "open-collar"].includes(look.top)) {
+    fitUpperBody({ spine, limbs, materials, look, accent: color, stillNeeded: () => !skin && root.parent }).then((garment) => {
+      if (!garment) return;
+      upperBody = garment;
+      previewCoat.visible = false;
+      for (const arm of palms) {
+        arm.upperSleeve.visible = false;
+        arm.lowerSleeve.visible = false;
+      }
+      // Match the lapel microphone to the depth of the fitted chest.
+      mic.position.set(.081, .346, .073);
+    });
+  }
+  let portrait = null;
+  installPortrait({ head, look, materials, seed, stillNeeded: () => !skin && root.parent }).then((model) => {
+    if (model) {
+      portrait = model;
+      proxyHead.visible = false;
+      proxyNeck.visible = false;
+    }
+  });
   const current = {};
   let target = POSES[pose];
 
@@ -750,12 +807,17 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     speaking: false,
     thinking: false,
     walking: false,
-    walkPhase: 0,
-    walkSpeed: 1.2,
-    walkBlend: 0,
-    speechBlend: 0,
-    thoughtBlend: 0,
-    gesture: 0.35 + random() * 0.25,
+    walkSpeed: 0,
+    distance: 0,
+    lastStep: new THREE.Vector3(),
+    strideStrength: 0,
+    entrance: { progress: 0, style: "stride" },
+    expression: null,
+    smile: 0,
+    frown: 0,
+    emphasis: 0,
+    thought: 0,
+    gesture: 0.7 + random() * 0.4,
     phase: random() * Math.PI * 2,
     nextBlink: 1 + random() * 3,
     blinkUntil: 0,
@@ -763,6 +825,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     headYaw: 0,
     headPitch: 0,
     handshake: 0,
+    contact: null,
     reach: 0,
   };
   const scratch = new THREE.Vector3();
@@ -789,19 +852,39 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     setThinking(on) {
       state.thinking = on;
     },
-    setWalking(on) {
+    setWalking(on, snap = false) {
+      if (on && !state.walking) {
+        state.lastStep.copy(root.position);
+        state.distance = 0;
+      }
       state.walking = on;
+      if (!on) {
+        state.entrance.progress = 0;
+        if (snap) state.strideStrength = 0;
+      }
     },
     setWalkSpeed(speed) {
-      state.walkSpeed = Math.max(0, Math.min(3, speed));
+      state.walkSpeed = THREE.MathUtils.clamp(speed, 0, 3);
     },
-    setHandshake(on) {
+    setEntrance(progress, style = "stride") {
+      state.entrance.progress = progress;
+      state.entrance.style = style;
+    },
+    setHandshake(on, contact = null) {
       state.handshake = on ? 1 : 0;
+      if (on) state.contact = contact?.clone() || null;
     },
     setLookTarget(vector) {
-      state.lookTarget = vector ? vector.clone() : null;
+      if (!vector) {
+        state.lookTarget = null;
+      } else if (state.lookTarget) {
+        state.lookTarget.copy(vector);
+      } else {
+        state.lookTarget = vector.clone();
+      }
     },
     setExpression(name) {
+      state.expression = name;
       skin?.setExpression(name);
     },
     // Swap the procedural body for a rigged model driven by the same joints.
@@ -810,10 +893,11 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       const procedural = [];
       root.traverse((node) => node.isMesh && procedural.push(node));
       // Bind with the joints at rest so the model's rest pose lines up.
-      const saved = Object.entries({ pelvis, head: headPivot, ...joints }).map(([name, node]) => [node, node.rotation.clone()]);
+      const saved = Object.values(joints).map((node) => [node, node.rotation.clone()]);
       saved.forEach(([node]) => node.rotation.set(0, 0, 0));
       root.add(model);
-      skin = createRetarget(model, { root, joints: { pelvis, head: headPivot, ...joints }, skinTone: look.skin });
+      skin = createRetarget(model, { root, joints, skinTone: look.skin });
+      skin.setExpression(state.expression);
       saved.forEach(([node, rotation]) => node.rotation.copy(rotation));
       procedural.forEach((mesh) => {
         mesh.visible = false;
@@ -838,56 +922,54 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
 
       state.reach += (state.handshake - state.reach) * blend;
       const t = time + state.phase;
-      state.speechBlend += ((state.speaking ? 1 : 0) - state.speechBlend) * blend;
-      state.thoughtBlend += ((state.thinking ? 1 : 0) - state.thoughtBlend) * blend;
-      state.walkBlend += ((state.walking ? 1 : 0) - state.walkBlend) * blend;
-      const talking = state.speechBlend;
-      // Short gesture phrases separated by rests, rather than continuous waving.
-      const phrase = smoothstep(-0.25, 0.65, Math.sin(t * 0.9 + Math.sin(t * 0.31)));
-      const gesture = talking * phrase * state.gesture * (0.5 + 0.5 * Math.sin(t * 2.3));
-      const gestureL = talking * (1 - phrase * 0.65) * state.gesture * (0.5 + 0.5 * Math.sin(t * 1.7 + 1.3)) * 0.6;
-      const breath = Math.sin(t * 1.35) * 0.006;
-
-      let walkHip = 0;
-      let walkKnee = 0;
-      let walkArm = 0;
-      let bob = 0;
-
-      const stride = state.walkBlend;
-      if (stride > 0.001) {
-        state.walkPhase += dt * state.walkSpeed * Math.PI * 2 / 1.15;
-        walkHip = Math.cos(state.walkPhase) * 0.36 * stride;
-        walkKnee = Math.max(0, Math.sin(state.walkPhase)) * 0.62 * stride;
-        walkArm = Math.cos(state.walkPhase) * 0.23 * stride;
-        bob = (1 - Math.cos(state.walkPhase * 2)) * 0.006 * stride;
-      }
-
-      pelvis.position.y = current.pelvisY + bob;
-      apply("spine", current.spine, [breath + stride * 0.025, Math.sin(state.walkPhase) * 0.018 * stride, Math.sin(t * 0.65) * 0.004 * (1 - stride)]);
+      state.emphasis += ((state.speaking ? 1 : 0) - state.emphasis) * blend;
+      state.thought += ((state.thinking ? 1 : 0) - state.thought) * blend;
+      const talking = state.emphasis;
+      const think = state.thought;
+      const stress = Math.max(0, Math.sin(t * 1.85 + Math.sin(t * 0.52)));
+      const gesture = talking * state.gesture * stress;
+      const gestureL = talking * state.gesture * Math.max(0, Math.sin(t * 1.4 + 1.3)) * 0.68;
+      const breath = Math.sin(t * 1.6) * 0.012;
+      const seated = target !== POSES.stand;
+      // A listening reaction: tip toward the speaker and give a quiet double nod.
+      const listening = seated ? (1 - talking) * (1 - think) : 0;
+      const reactionPhase = ((t * (0.87 + state.gesture * 0.19)) % 6.8);
+      const nodBeat = (center, width) => Math.exp(-(((reactionPhase - center) / width) ** 2));
+      const listenNod = listening * (0.068 * nodBeat(1.05, 0.18) + 0.035 * nodBeat(1.49, 0.15));
+      // Stage travel drives foot placement. The speed control also lets an
+      // actor rehearse in place when there is no translation.
+      const moved = Math.hypot(root.position.x - state.lastStep.x, root.position.z - state.lastStep.z);
+      const distance = state.walking ? moved || state.walkSpeed * dt : 0;
+      state.distance += distance;
+      state.lastStep.copy(root.position);
+      const travel = state.walking ? Math.min(1, distance / Math.max(dt * 0.54, 0.0001)) : 0;
+      state.strideStrength += (travel - state.strideStrength) * (1 - Math.exp(-dt * 10));
+      const action = state.walking ? entranceAction(state.entrance.progress, state.entrance.style) : STILL_ACTION;
+      const gait = state.walking || state.strideStrength > .001 ? stridePose(state.distance, state.strideStrength, action) : STILL_GAIT;
+      const walkArm = gait.arm;
+      pelvis.position.y = current.pelvisY + gait.y - POSES.stand.pelvisY;
+      pelvis.position.x = 0.016 * gait.sway;
+      pelvis.rotation.z = -0.022 * gait.sway;
+      apply("spine", current.spine, [breath + state.strideStrength * 0.06 + listenNod * 0.6,
+        walkArm * 0.14 + gesture * 0.048, Math.sin(t * 0.69) * 0.007 + gesture * 0.018]);
       apply("neck", current.neck);
-      apply("hipL", current.hipL, [walkHip, 0, 0]);
-      apply("kneeL", current.kneeL, [walkKnee, 0, 0]);
-      apply("hipR", current.hipR, [-walkHip, 0, 0]);
-      apply("kneeR", current.kneeR, [Math.max(0, Math.sin(state.walkPhase + Math.PI)) * 0.62 * stride, 0, 0]);
-
-      // Keep the supporting shoe on the floor instead of bouncing both feet
-      // above it. Only apply while standing; seated feet retain their pose.
-      if (stride > 0.001 && current.pelvisY > 0.85) {
-        root.updateMatrixWorld(true);
-        const lowestAnkle = Math.min(...feet.map(foot => root.worldToLocal(foot.getWorldPosition(scratch)).y));
-        const correction = Math.max(-0.08, Math.min(0.08, 0.06 - lowestAnkle));
-        pelvis.position.y += correction * stride;
+      const legBlend = seated ? 0 : Math.min(1, state.strideStrength * 2 + action.crouch * 8);
+      for (const [side, step] of [["L", gait.left], ["R", gait.right]]) {
+        apply("hip" + side, current["hip" + side], [step.thigh * legBlend, 0, 0]);
+        apply("knee" + side, current["knee" + side], [step.knee * legBlend, 0, 0]);
+        joints["foot" + side].rotation.x = step.ankle * legBlend;
       }
-
-      // Right arm: talk gestures, hand-to-chin while thinking, or a handshake reach.
-      const think = state.thoughtBlend;
+      // The right wrist opens on an emphasis, then settles against the body.
+      const seatBlend = THREE.MathUtils.smoothstep(POSES.stand.pelvisY - current.pelvisY, 0, 0.27);
+      joints.handR.rotation.set(gesture * 0.12, -0.12 - 0.62 * seatBlend + gesture * 0.43, action.greeting * Math.sin(t * 14) * 0.4);
+      joints.handL.rotation.set(-gestureL * 0.13, 0.12 + 0.56 * seatBlend - gestureL * 0.35, 0);
       const reach = state.reach;
       const right = [
-        current.shoulderR[0] - gesture * 0.42 + walkArm,
+        current.shoulderR[0] - gesture * 0.53 - walkArm - action.greeting * 1.33,
         current.shoulderR[1],
-        current.shoulderR[2],
+        current.shoulderR[2] - gesture * 0.16 - action.greeting * 0.94,
       ];
-      const rightElbow = [current.elbowR[0] - gesture * 0.5, current.elbowR[1], current.elbowR[2]];
+      const rightElbow = [current.elbowR[0] - gesture * 0.59 - action.greeting * 1.35, current.elbowR[1] + action.greeting * 0.3, current.elbowR[2]];
       const thinkShoulder = [-1.2, 0, -0.22];
       const thinkElbow = [-2.4, 0.5, 0];
       const reachShoulder = [-1.2, 0.1, -0.05];
@@ -902,8 +984,22 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
 
       joints.shoulderR.rotation.set(right[0], right[1], right[2]);
       joints.elbowR.rotation.set(rightElbow[0], rightElbow[1], rightElbow[2]);
-      apply("shoulderL", current.shoulderL, [-gestureL * 0.32 - walkArm, 0, 0]);
+      apply("shoulderL", current.shoulderL, [-gestureL * 0.32 + walkArm, 0, 0]);
       apply("elbowL", current.elbowL, [-gestureL * 0.4, 0, 0]);
+
+      for (const palm of palms) {
+        const hold = palm.side < 0 ? state.reach : 0;
+        const rest = 0.12 + 0.13 * (1 - talking);
+        if (palm.anatomical) {
+          const contact = THREE.MathUtils.smoothstep(hold, .58, 1);
+          palm.anatomical.morphTargetInfluences[0] = THREE.MathUtils.lerp(rest * .4, 1, contact);
+        }
+        palm.fingers.forEach(({ base, tip }, i) => {
+          base.rotation.x = -rest - hold * (0.54 + (3-i)*0.044);
+          tip.rotation.x = -rest * 0.9 - hold * 0.92;
+        });
+        palm.thumb.rotation.x = -0.36 - hold * 0.42;
+      }
 
       // Gaze: the head turns toward the look target, the eyes go a bit further.
       let yaw = 0;
@@ -922,12 +1018,13 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       pitch = Math.max(-0.45, Math.min(0.45, pitch));
       state.headYaw += (yaw * 0.78 - state.headYaw) * (1 - Math.exp(-dt * 5));
       state.headPitch += (pitch * 0.6 - state.headPitch) * (1 - Math.exp(-dt * 5));
-      const nod = talking * phrase * Math.sin(t * 2.8) * 0.018;
-      // Share gaze across the cervical chain. Large skull-only turns pinch the
-      // skin at the jaw and make the head appear detached from the shoulders.
+      const nod = talking * Math.sin(t * 4.1) * 0.022 - listenNod;
+      // Neck motion carries the gaze before the head turns above it. The
+      // blended base of the anatomical neck stays parked in the collar.
       neck.rotation.x -= state.headPitch * 0.35;
-      neck.rotation.y += state.headYaw * 0.6;
-      headPivot.rotation.set(-state.headPitch * 0.65 - nod - think * 0.045, state.headYaw * 0.4, think * 0.035 + Math.sin(t * 0.7) * 0.008);
+      neck.rotation.y += state.headYaw * 0.60;
+      headPivot.rotation.set(-state.headPitch * 0.65 - nod - think * 0.045,
+        state.headYaw * 0.40, think * 0.035 + Math.sin(t * 0.7) * 0.008);
 
       for (const eye of face.eyes) {
         eye.rotation.set(-(pitch - state.headPitch) * 0.7 - think * 0.35, (yaw - state.headYaw) * 0.6, 0);
@@ -945,10 +1042,8 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         lid.rotation.x += (lidAngle - lid.rotation.x) * (1 - Math.exp(-dt * (time < state.blinkUntil ? 55 : 22)));
       }
 
-      // Imported skins animate their own mouth morphs. Re-enabling this fallback
-      // mesh puts a second, floating mouth at the procedural rig's chin height.
-      face.idleMouth.visible = !skin && !state.speaking;
-      face.talkMouth.visible = !skin && state.speaking;
+      face.idleMouth.visible = !skin && !portrait && !state.speaking;
+      face.talkMouth.visible = !skin && !portrait && state.speaking;
 
       if (state.speaking) {
         face.talkMouth.scale.y = 0.12 + 0.38 * Math.abs(Math.sin(t * 10.5 + Math.sin(t * 3.3) * 2.2));
@@ -958,7 +1053,18 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         brow.position.y = brow.userData.baseY + talking * 0.0028 * Math.max(0, Math.sin(t * 4.1)) + think * 0.004;
       }
 
-      skin?.update({ time: t, dt, speaking: state.speaking, blinking: time < state.blinkUntil, procPelvisY: pelvis.position.y });
+      state.smile += ((state.expression === "smile" ? 0.62 : 0.025) - state.smile) * blend;
+      state.frown += ((state.expression === "frown" ? 0.8 : 0) - state.frown) * blend;
+      const syllable = Math.sin(t*9.3+1.2*Math.sin(t*2.4));
+      const phraseAccent = .70+.30*Math.sin(t*2.8+.6*Math.sin(t*1.1));
+      const articulation = state.speaking ? Math.max(0, Math.abs(syllable)-.14)*phraseAccent : 0;
+      const roundedVowel = state.speaking ? Math.max(0, Math.sin(t*5.2+.42))*articulation : 0;
+      if (!skin) portrait?.update({ yaw: (yaw - state.headYaw) * 0.62, pitch: pitch - state.headPitch,
+        mouth: articulation * 0.80, round: roundedVowel, blink: Math.max(0, 1 - Math.abs((time - state.blinkUntil + 0.065) / 0.075)),
+        smile: state.smile, frown: state.frown, brow: gesture * 0.0015 + think * 0.002 });
+      if (state.contact && state.reach > 0.001) handshakeSolve(state.contact, state.reach, time);
+      if (!skin) upperBody?.update();
+      skin?.update({ gripPoint:state.contact, reach:state.reach, stageTime:time, time: t, dt, speaking: state.speaking, blinking: time < state.blinkUntil, procPelvisY: pelvis.position.y });
     },
   };
 }
