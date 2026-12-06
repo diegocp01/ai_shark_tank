@@ -33,10 +33,10 @@ test.describe("title screen", () => {
     await expect(page.getByRole("heading", { name: "AI Shark Tank" })).toBeVisible();
     await expect(page.locator(".stage canvas")).toBeVisible();
     await expect(page.locator(".stage")).toHaveAttribute("data-mood", "lobby");
-    await expect(page.locator('#lobby button')).toHaveCount(2);
+    await expect(page.locator('#lobby .start-modes button')).toHaveCount(2);
     await expect(page.getByRole('button', {name:'Test', exact:true})).toBeEnabled();
     await expect(page.getByRole('button', {name:'API', exact:true})).toBeDisabled();
-    await expect(page.locator('#lobby input, #lobby textarea, #lobby select')).toHaveCount(0);
+    await expect(page.locator('#lobby input:visible, #lobby textarea:visible, #lobby select:visible')).toHaveCount(0);
     await expect(page.locator('.cast-row')).toHaveCount(6);
     await expect(page.locator('[data-actor="rex"]')).toContainText('Kevin O’Leary');
     await expect(page.locator('[data-actor="rex"]')).toContainText('GPT-6.1 Sol');
@@ -45,6 +45,8 @@ test.describe("title screen", () => {
     // No dashboard chrome: the show itself has no panels.
     await expect(page.locator(".player")).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath("title.png") });
+    await page.getByText("The API cast", { exact: true }).click();
+    await expect(page.locator('[data-actor="rex"]')).toBeVisible();
   });
 
   test("seats the rigged Kevin, Lori, Barbara, and Mark models in their chairs", async ({ page }) => {
@@ -56,6 +58,42 @@ test.describe("title screen", () => {
     await expect(page.locator(".stage")).toHaveAttribute("data-luna-model", "lori", { timeout: 120_000 });
     await expect(page.locator(".stage")).toHaveAttribute("data-vera-model", "barbara", { timeout: 120_000 });
     await expect(page.locator(".stage")).toHaveAttribute("data-wes-model", "mark", { timeout: 120_000 });
+  });
+
+  test("Surprise me and pitch selection prepare a scripted Test without starting a show", async ({ page }) => {
+    const posts = [];
+    page.on("request", request => {
+      if (request.method() === "POST") posts.push(request.postDataJSON());
+    });
+    await page.goto("/?quality=low");
+    await expect(page.locator("#tonight-title")).toContainText("Barklight Labs");
+    await page.getByRole("button", { name: "Surprise me" }).click();
+    await expect(page.locator("#tonight-title")).not.toContainText("Barklight Labs");
+    await page.getByText("Choose a Test episode", { exact: true }).click();
+    await page.getByRole("radio", { name: /LedgerLoop/ }).click();
+    await page.getByLabel("Replay seed").fill("7");
+    expect(posts).toEqual([]);
+    await enterTheTank(page);
+    expect(posts).toEqual([{ mode: "test", pitchId: "ledgerloop", seed: 7 }]);
+    await expect(page.locator("#stage")).toHaveAttribute("data-pitch", "ledgerloop");
+    await expect(page.locator("#stage")).toHaveAttribute("data-deck-slides", "4");
+  });
+
+  test("a custom idea and random seed create a reproducible scripted link", async ({ page }) => {
+    const idea = "A rental service for picnic baskets";
+    await page.goto("/?quality=low");
+    await page.getByText("Choose a Test episode", { exact: true }).click();
+    await page.getByLabel("Pitch your own idea").fill(idea);
+    await page.getByRole("button", { name: "Pick a random seed" }).click();
+    const seed = Number(await page.getByLabel("Replay seed").inputValue());
+    expect(seed).toBeGreaterThan(1);
+    const generated = page.waitForRequest(r => r.url().endsWith("/api/episodes"));
+    await page.getByLabel("Pitch your own idea").press("Enter");
+    expect((await generated).postDataJSON()).toEqual({ mode: "test", idea, seed });
+    await expect(page.locator("body")).toHaveAttribute("data-view", "show");
+    await page.reload();
+    await expect(page.locator("#tonight-detail")).toHaveText(idea);
+    await expect(page.getByLabel("Replay seed")).toHaveValue(String(seed));
   });
 
   test("API URLs cannot start paid generation automatically", async ({ page }) => {
@@ -131,7 +169,7 @@ test.describe("full episode", () => {
     const dialog=await waitForVerdict(page);
     await dialog.getByRole('button',{name:'Next pitch'}).click();
     await expect(page.locator('body')).toHaveAttribute('data-view','lobby');
-    await expect(page.locator('#lobby button')).toHaveCount(2);
+    await expect(page.locator('#lobby .start-modes button')).toHaveCount(2);
   });
 });
 
@@ -154,6 +192,8 @@ test.describe("playback", () => {
     await expect(page.locator(".sub-name")).toHaveText("Theo · Founder");
     await expect(page.locator(".stage")).toHaveAttribute("data-shot", /founder-close|pitch-wide/);
 
+    await page.getByRole("button", { name: "Mute studio sound" }).click();
+    await expect(page.getByRole("button", { name: "Enable studio sound" })).toHaveAttribute("aria-pressed", "false");
     await page.getByRole("button", { name: "2×" }).click();
     await expect(page.getByRole("button", { name: "2×" })).toHaveAttribute("aria-pressed", "true");
 
@@ -212,11 +252,13 @@ test.describe("playback", () => {
   test("the lobby button leaves the show", async ({ page }) => {
     await page.goto("/?pitch=tidetrack&seed=1");
     await enterTheTank(page);
-    await page.mouse.move(20, 20);
+    // Move onto the bar so hover keeps it open while the high-quality models load.
+    const bar = await page.locator("#transport").boundingBox();
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
     await page.getByRole("button", { name: "Lobby" }).click();
 
     await expect(page.locator("body")).toHaveAttribute("data-view", "lobby");
-    await expect(page.locator("#lobby button")).toHaveCount(2);
+    await expect(page.locator("#lobby .start-modes button")).toHaveCount(2);
     await expect(page.getByRole("button", { name: "Test", exact: true })).toBeEnabled();
   });
 });

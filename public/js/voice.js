@@ -11,6 +11,7 @@ export function createVoice({ sharks = [] } = {}) {
   const supported = Boolean(synth && typeof window.SpeechSynthesisUtterance === "function");
   const styles = { ...SPEAKER_STYLE };
   let voices = [];
+  let currentLine = null;
 
   for (const shark of sharks) {
     styles[shark.id] = shark.voice || { pitch: 1, rate: 1 };
@@ -22,8 +23,9 @@ export function createVoice({ sharks = [] } = {}) {
     }
 
     const local = synth.getVoices().filter((voice) => voice.localService === true);
-    const english = local.filter((voice) => /^en(-|_|$)/i.test(voice.lang));
-    voices = english.length ? english : local;
+    const speechVoices = local.filter(voice => !/^(bad news|good news|bells|boing|bubbles|cellos|whisper|wobble|trinoids|zarvox|pipe organ|hysterical|jester|superstar|organ|bahh)$/i.test(voice.name));
+    const english = speechVoices.filter((voice) => /^en(-|_|$)/i.test(voice.lang));
+    voices = english.length ? english : speechVoices;
   }
 
   if (supported) {
@@ -38,15 +40,21 @@ export function createVoice({ sharks = [] } = {}) {
 
     const order = ["narrator", "founder", ...sharks.map((shark) => shark.id)];
     const index = Math.max(0, order.indexOf(speakerId));
-    return voices[index % voices.length];
+    const preferred = {
+      narrator: /daniel|alex|guy/i, founder: /samantha|aria|karen/i,
+      rex: /fred|george|david/i, luna: /moira|serena|ava/i,
+      max: /evan|tom|aaron/i, vera: /karen|victoria|susan/i,
+      wes: /nathan|reed|alex/i,
+    };
+    return voices.find(voice => preferred[speakerId]?.test(voice.name)) || voices[index % voices.length];
   }
 
   return {
     supported,
     get available() { loadVoices(); return voices.length > 0; },
-    speak(speakerId, text, speed = 1) {
+    speak(speakerId, text, speed = 1, onWord) {
       loadVoices();
-      if (!supported || !voices.length || !text) {
+      if (!supported || !text || !voices.length) {
         return Promise.resolve();
       }
 
@@ -61,24 +69,61 @@ export function createVoice({ sharks = [] } = {}) {
 
         utterance.pitch = style.pitch;
         utterance.rate = Math.min(2, Math.max(0.6, style.rate * Math.min(speed, 2)));
-        utterance.onend = () => resolve();
-        utterance.onerror = () => resolve();
+        // Some system engines accept a request but never start it.
+        // A missing voice must not hold the episode on one line indefinitely.
+        let startTimeout;
+        let started = false;
+        function finish() {
+          clearTimeout(startTimeout);
+          if (currentLine === line) currentLine = null;
+          resolve();
+        }
+        const line = {
+          finish,
+          suspend() {
+            clearTimeout(startTimeout);
+          },
+          expectStart() {
+            clearTimeout(startTimeout);
+            if (!started) {
+              startTimeout = setTimeout(() => {
+                if (currentLine === line) synth.cancel();
+                finish();
+              }, 2500);
+            }
+          },
+        };
+        currentLine = line;
+        utterance.onstart = () => {
+          started = true;
+          line.suspend();
+        };
+        utterance.onboundary = (event) => {
+          if (currentLine === line && event.name === "word") onWord?.(event.charIndex);
+        };
+        utterance.onend = finish;
+        utterance.onerror = finish;
+        line.expectStart();
+        if (synth.paused) synth.resume();
         synth.speak(utterance);
       });
     },
     pause() {
       if (supported) {
+        currentLine?.suspend();
         synth.pause();
       }
     },
     resume() {
       if (supported) {
+        currentLine?.expectStart();
         synth.resume();
       }
     },
     cancel() {
       if (supported) {
         synth.cancel();
+        currentLine?.finish();
       }
     },
   };

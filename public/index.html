@@ -27,26 +27,47 @@
 
       <section class="title-screen" id="lobby" aria-labelledby="show-title">
         <div class="title-card">
-          <p class="eyebrow">Inside the studio</p>
-          <h1 id="show-title"><b>AI</b> Shark Tank</h1>
-          <p class="title-tagline">The models pitch. The sharks decide. You watch.</p>
-
+          <p class="eyebrow"><i aria-hidden="true"></i> Tonight in the tank</p>
+          <h1 id="show-title" aria-label="AI Shark Tank"><span class="title-ai">AI</span> Shark <em>Tank</em></h1>
+          <div id="test-options">
+            <div class="pitch-header">
+              <span>Test pitch</span>
+              <button class="shuffle" type="button" id="shuffle-button" disabled>Surprise me</button>
+            </div>
+            <div class="tonight" aria-live="polite">
+              <strong id="tonight-title"></strong>
+              <span id="tonight-detail"></span>
+            </div>
+            <details class="casting" id="casting">
+              <summary>Choose a Test episode</summary>
+              <div class="lineup" id="pitch-list" role="radiogroup" aria-label="Scripted pitches"></div>
+              <div class="idea-field">
+                <label for="idea-input">Pitch your own idea</label>
+                <span class="char-count" id="char-count">0/140</span>
+                <textarea id="idea-input" rows="2" maxlength="140" placeholder="A subscription box of snacks for houseplants" autocomplete="off"></textarea>
+              </div>
+              <div class="seed">
+                <label for="seed-input">Replay seed</label>
+                <input id="seed-input" type="number" inputmode="numeric" min="1" max="999999" step="1" value="1" />
+                <button type="button" id="seed-dice" aria-label="Pick a random seed"></button>
+              </div>
+            </details>
+          </div>
+          <p class="form-error" id="lobby-error" role="alert" hidden></p>
           <div class="start-modes" aria-label="Start a show">
-            <button class="mode-button mode-api" type="button" id="api-button" aria-label="API" aria-describedby="api-description" disabled>
-              <strong>API</strong><span id="api-description">A new idea. A live AI cast.</span>
-            </button>
             <button class="mode-button mode-test" type="button" id="test-button" aria-label="Test" aria-describedby="test-description" disabled>
-              <strong>Test</strong><span id="test-description">Scripted show. No API calls.</span>
+              <strong>Test</strong><span id="test-description">Play this pitch. No API calls.</span>
+            </button>
+            <button class="mode-button mode-api" type="button" id="api-button" aria-label="API" aria-describedby="api-description" disabled>
+              <strong>API</strong><span id="api-description">New AI pitch. Uses paid APIs.</span>
             </button>
           </div>
           <p class="start-status" id="start-status" role="status" aria-live="polite">Preparing the studio…</p>
-          <section class="cast-roster" aria-labelledby="cast-heading">
-            <h2 id="cast-heading">The API cast</h2>
+          <details class="cast-roster">
+            <summary>The API cast</summary>
             <dl id="cast-models"></dl>
-            <p class="cast-note">They invent the idea, build the deck, and make the deal.</p>
-          </section>
+          </details>
           <p class="production-note" id="production-note">AI portrayals and synthetic voices. No real statements or endorsements.</p>
-          <p class="form-error" id="lobby-error" role="alert" hidden></p>
         </div>
       </section>
 
@@ -69,9 +90,12 @@
           <i id="progress-fill"></i>
         </div>
         <div class="player-speed" id="speed" role="group" aria-label="Playback speed"></div>
+        <select class="compact-speed" id="compact-speed" aria-label="Playback speed"></select>
+        <button type="button" data-action="score" aria-pressed="true" aria-label="Mute studio sound" title="Studio sound"></button>
         <button type="button" data-action="voice" aria-pressed="false" aria-label="Turn voices on" title="OpenAI voices" hidden></button>
         <button type="button" data-action="captions" aria-label="Show captions" aria-pressed="false" title="Captions (C)">CC</button>
         <button type="button" data-action="graphics" aria-label="Show offer graphics" aria-pressed="false" title="Offer graphics">Info</button>
+        <button type="button" data-action="fullscreen" aria-label="Enter fullscreen" title="Fullscreen (F)" hidden></button>
         <button type="button" data-action="exit" aria-label="Lobby" title="Back to the lobby"></button>
       </div>
     </main>

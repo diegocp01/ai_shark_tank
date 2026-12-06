@@ -11,7 +11,7 @@ export function beatTiming(beat) {
   let preMs = 260;
 
   if (beat.kind === "entrance") {
-    preMs = 3400;
+    preMs = 4250;
   } else if (THINKING_KINDS.has(beat.kind)) {
     preMs = beat.kind === "offer" || beat.kind === "out" ? 1100 : 700;
   } else if (beat.kind === "verdict") {
@@ -45,6 +45,7 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
   const scheduler = clock || defaultClock();
   let timer = null;
   let lastNow = null;
+  let speechGraceMs = 0;
 
   function call(name, ...args) {
     return hooks[name]?.(...args);
@@ -112,6 +113,11 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
 
     if (result && typeof result.then === "function") {
       state.speechDone = false;
+      // Extra real time after captions finish. System voices may speak more
+      // slowly than the text reveal, and cannot run faster than roughly 2x.
+      const words = beat.text.trim().split(/\s+/).length;
+      const speechRate = Math.min(2, Math.max(0.6, state.speed));
+      speechGraceMs = hooks.onSpeechTimeout ? 4000 + (words * 650) / speechRate : Infinity;
       const token = state.index;
       result.then(
         () => {
@@ -136,6 +142,12 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
 
     let budget = dtMs * state.speed;
 
+    // Advance blocking and camera moves on the same clock as the dialogue.
+    function spend(ms) {
+      budget -= ms;
+      if (ms > 0) call("onAdvance", ms);
+    }
+
     // Loop so a large dt (tests, background tabs) can cross several stages.
     for (let guard = 0; guard < 1000 && state.status === "playing"; guard += 1) {
       const beat = currentBeat();
@@ -146,10 +158,11 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
 
         if (budget < remaining) {
           state.elapsed += budget;
+          spend(budget);
           return;
         }
 
-        budget -= remaining;
+        spend(remaining);
         state.stage = "typing";
         state.elapsed = 0;
         call("onTypingStart", beat);
@@ -162,26 +175,36 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
 
         if (budget < remaining) {
           state.elapsed += budget;
+          spend(budget);
           const visible = Math.floor((state.elapsed / 1000) * CHARS_PER_SECOND);
           call("onType", beat, (beat.text || "").slice(0, visible));
           return;
         }
 
-        budget -= Math.max(0, remaining);
+        spend(Math.max(0, remaining));
         land();
         state.stage = "holding";
         state.elapsed = 0;
         continue;
       }
 
-      const remaining = timing.holdMs - state.elapsed;
-
-      if (budget < remaining || !state.speechDone) {
-        state.elapsed = Math.min(timing.holdMs, state.elapsed + budget);
+      const hold = Math.min(budget, timing.holdMs - state.elapsed);
+      state.elapsed += hold;
+      spend(hold);
+      if (state.elapsed < timing.holdMs) {
         return;
       }
 
-      budget -= remaining;
+      if (!state.speechDone) {
+        // Charge only the time that actually played, including a change of
+        // playback speed mid-line. A paused director never spends this budget.
+        const grace = Math.min(speechGraceMs * state.speed, budget);
+        speechGraceMs -= grace / state.speed;
+        spend(grace);
+        if (speechGraceMs > 0.001) return;
+        state.speechDone = true;
+        call("onSpeechTimeout", beat);
+      }
       endBeat();
     }
   }

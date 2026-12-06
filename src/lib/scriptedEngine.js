@@ -203,10 +203,10 @@ function questionLines(profile, topic, ctx) {
     rex: {
       traction: hasRevenue
         ? [
-            `You want ${askVal} for a company doing ${revenue} a year. Convince me that isn't a fantasy.`,
+            `You put a ${askVal} price tag on a company doing ${revenue} a year. Walk me through that.`,
             `${revenue} in sales, and you want a ${askVal} valuation? Walk me through that math.`,
           ]
-        : [`You have no sales, and you want ${askVal}? Why should I believe anyone will pay for this?`],
+        : [`No sales and a ${askVal} valuation. Who has actually offered to pay for this?`],
       defensibility: [
         "What stops a company with a hundred times your money from copying this by Christmas?",
         "Say a giant shows up tomorrow with the same thing at half the price. What happens to you?",
@@ -272,16 +272,19 @@ function answerLine(topic, ctx, pitch) {
 }
 
 function wildcardExchange(ctx, rng) {
+  if (ctx.story.challenge) {
+    return { question: ctx.story.challenge, answer: ctx.story.reply };
+  }
   const { startup, product, customers, ask } = ctx;
 
   return rng.pick([
     {
       question: `Forget the numbers. If ${startup} were a dinosaur, which dinosaur would it be?`,
-      answer: `A velociraptor, Wes. Small, fast, and it hunts in packs, just like our ${customers}.`,
+      answer: `A velociraptor, Mark. Small, fast, and it hunts in packs, just like our ${customers}.`,
     },
     {
       question: `Can ${product} be made louder? Like, a lot louder?`,
-      answer: "Anything can be louder, Wes. Right now it's exactly loud enough to sell out.",
+      answer: "Anything can be louder, Mark. Right now it's exactly loud enough to sell out.",
     },
     {
       question: "Would you sell me the whole company right now for a jet ski and a handshake?",
@@ -387,7 +390,7 @@ function buildKicker(profile, pitch, rng) {
 
   if (profile.id === "wes" && rng.chance(0.35)) {
     return {
-      label: "plus a cameo for Wes in the first commercial",
+      label: "plus a cameo for Mark in the first commercial",
       short: "cameo",
       spoken: ", and I get a cameo in your first commercial",
     };
@@ -413,7 +416,7 @@ function offerLine(profile, offer, ctx, strongest, rng) {
       `I can make ${ctx.product} iconic. ${cash} for ${eq}, and I build the brand with you.`,
       `I see a brand people will wear like a badge. ${cash} for ${eq}.`,
     ],
-    wes: [`I'm feeling dangerous. ${cash} for ${eq}${kicker}!`, `Nobody else gets it, but I do. ${cash} for ${eq}${kicker}!`],
+    wes: [`I'm feeling dangerous. ${cash} for ${eq}${kicker}!`, `Okay, I want in. ${cash} for ${eq}${kicker}!`],
   };
 
   return rng.pick(lines[profile.id]);
@@ -470,10 +473,8 @@ function runNegotiation({ script, pitch, ctx, offers, rng }) {
 
   if (offers.length === 0) {
     say(
-      "founder",
-      "decline",
-      "negotiation",
-      rng.pick([
+      "founder", "decline", "negotiation",
+      ctx.story.withoutDeal || rng.pick([
         `Thank you, Sharks. You haven't heard the last of ${ctx.startup}.`,
         "I appreciate your time, Sharks. Watch this space.",
       ]),
@@ -585,7 +586,7 @@ function runNegotiation({ script, pitch, ctx, offers, rng }) {
       "founder",
       "accept",
       "negotiation",
-      isTeam ? `${leadLabel}: you've got a deal!` : rng.pick([`${leadLabel}, you've got a deal!`, `Deal! Thank you, ${leadLabel}!`]),
+      [`${leadLabel}, you've got a deal!`, ctx.story.withDeal].filter(Boolean).join(" "),
       {
         effects: [{ type: "deal", sharkIds: leadIds, offer }],
         targetId: leadIds[0],
@@ -594,11 +595,7 @@ function runNegotiation({ script, pitch, ctx, offers, rng }) {
     );
 
   if (lead.offer.equityPct <= askEq + 0.5) {
-    say("founder", "accept", "negotiation", `${leadLabel}, that's basically my ask. You've got a deal!`, {
-      effects: [{ type: "deal", sharkIds: leadIds, offer: lead.offer }],
-      targetId: leadIds[0],
-      tone: "deal",
-    });
+    dealLine(lead.offer);
     return { outcome: "deal", lead: { ...lead, offer: lead.offer }, declinedOffer: null };
   }
 
@@ -680,10 +677,10 @@ function runNegotiation({ script, pitch, ctx, offers, rng }) {
     "founder",
     "decline",
     "negotiation",
-    rng.pick([
+    [rng.pick([
       `I believe in ${ctx.startup} too much to give up ${formatPercent(finalEq)}. I have to say no.`,
       `With respect, ${formatPercent(finalEq)} is too much. I'm going to walk.`,
-    ]),
+    ]), ctx.story.withoutDeal].filter(Boolean).join(" "),
     { effects: [{ type: "no_deal" }], targetId: leadIds[0], tone: "no-deal" },
   );
   return { outcome: "no_deal", lead, declinedOffer: finalOffer };
@@ -781,17 +778,16 @@ export function createEpisodeFromPitch(pitch, seed = DEFAULT_SEED) {
     "narrator",
     "narration",
     "intro",
-    lineRng.pick([
-      `Tonight in the tank: ${lowerFirst(pitch.tagline)} Five AI sharks are waiting.`,
-      `Coming up: an AI founder wants ${ctx.ask} for ${ctx.askEq} of ${ctx.startup}. The water is getting choppy.`,
-      `Next into the tank: ${ctx.startup}. Will the sharks bite, or circle and swim away?`,
-    ]),
+    ctx.story.coldOpen || `Next in the tank, ${ctx.founder} wants ${ctx.ask} to build ${lowerFirst(pitch.tagline)}`,
   );
-  say("founder", "entrance", "intro", `Hi, Sharks. I'm ${ctx.founder}, and I'm the founder of ${ctx.startup}.`);
+  say("founder", "entrance", "intro", `Hi, Sharks. I'm ${ctx.founder} from ${ctx.startup}. ${ctx.story.problem}`);
 
   // 2. Pitch
-  say("founder", "pitch", "pitch", `I'm seeking ${ctx.ask} in exchange for ${ctx.askEq} of my company. ${ctx.story.problem} ${ctx.story.howItWorks}`);
-  say("founder", "pitch", "pitch", `${ctx.story.proofPoint} So, Sharks: who's ready to ${ctx.story.cta}?`);
+  say("founder", "pitch", "pitch", `I'm asking for ${ctx.ask} for ${ctx.askEq}. ${ctx.story.proofPoint}`);
+  const demonstration = ctx.story.demo
+    ? rng.fork("demonstration").pick(ctx.story.demo)
+    : ctx.story.howItWorks;
+  say("founder", "demo", "pitch", demonstration);
 
   // 3. Q&A, in a seeded order
   const usedTopics = new Set();
@@ -875,6 +871,9 @@ export function createEpisodeFromPitch(pitch, seed = DEFAULT_SEED) {
       category: pitch.category,
       categoryLabel: CATEGORY_LABELS[pitch.category],
       icon: pitch.icon,
+      prop: pitch.prop || "concept",
+      howItWorks: ctx.story.howItWorks,
+      proofPoint: ctx.story.proofPoint,
       askUsd: pitch.askUsd,
       equityPct: pitch.equityPct,
       valuationUsd: ctx.askValuationUsd,

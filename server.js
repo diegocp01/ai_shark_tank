@@ -57,6 +57,7 @@ function summarizePitch(pitch) {
     category: pitch.category,
     categoryLabel: CATEGORY_LABELS[pitch.category],
     icon: pitch.icon,
+    prop: pitch.prop,
     askUsd: pitch.askUsd,
     equityPct: pitch.equityPct,
     valuationUsd: impliedValuation(pitch.askUsd, pitch.equityPct),
@@ -169,7 +170,11 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
         const generated = await generateIdea();
         request = readEpisodeRequest({ idea: generated.idea, seed: DEFAULT_SEED });
       } else if (mode === "test") {
-        request = readEpisodeRequest({ pitchId: req.body.pitchId || PRESET_PITCHES[0].id, seed: req.body.seed ?? DEFAULT_SEED });
+        request = readEpisodeRequest({
+          pitchId: req.body.pitchId || PRESET_PITCHES[0].id,
+          idea: req.body.idea,
+          seed: req.body.seed,
+        });
       } else request = readEpisodeRequest(req.body); // Older programmatic clients.
       const testMode = mode === "test";
       const episode = await (testMode ? getEpisodeProvider() : provider).createEpisode(request);

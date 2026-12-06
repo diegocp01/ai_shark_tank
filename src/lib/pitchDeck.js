@@ -25,15 +25,18 @@ export const mockDeckProvider = {
   id: "mock-html", label: "Mock HTML deck", live: false,
   async generateDeck({ episode }) {
     const { pitch, beats } = episode;
-    const pitchBeats = beats.filter((beat) => beat.kind === "pitch");
+    const [opening, followUp] = beats.filter((beat) => beat.kind === "pitch" || beat.kind === "demo");
+    const demonstration = followUp.kind === "demo";
+    const opportunity = demonstration ? pitch.howItWorks : opening.text.replace(/^I'm seeking[^.]*\.\s*/, "");
+    const traction = demonstration ? pitch.proofPoint : followUp.text;
     const negotiation = beats.find((beat) => beat.phase === "negotiation") || beats.at(-1);
     const metric = (value, label) => `<div style="flex:1;padding:26px;background-color:#20353e;border-radius:12px"><strong style="display:block;font-size:52px;color:#d5b780">${escape(value)}</strong><p style="font-size:23px;margin:14px 0 0">${escape(label)}</p></div>`;
     return {
       title: `${pitch.startupName} — founder deck`,
       slides: [
         { title: pitch.startupName, beatId: beats[0].id, html: frame(pitch.startupName, "01 / THE COMPANY", heading(pitch.productName) + paragraph(pitch.tagline)) },
-        { title: "The opportunity", beatId: pitchBeats[0].id, html: frame(pitch.startupName, "02 / THE OPPORTUNITY", heading(pitch.tagline) + paragraph(pitchBeats[0].text.replace(/^I'm seeking[^.]*\.\s*/, ""))) },
-        { title: "Traction", beatId: pitchBeats[1].id, html: frame(pitch.startupName, "03 / TRACTION", heading("The business, today.") + `<div style="display:flex;gap:22px;margin-bottom:28px">${metric(money(pitch.metrics.revenueTtmUsd), "Trailing annual revenue")}${metric(`${pitch.metrics.growthMoMPct}%`, "Monthly growth")}${metric(pitch.metrics.customers.toLocaleString("en-US"), pitch.metrics.customerNoun || "Customers")}</div>` + paragraph(pitchBeats[1].text)) },
+        { title: "The opportunity", beatId: opening.id, html: frame(pitch.startupName, "02 / THE OPPORTUNITY", heading(pitch.tagline) + paragraph(opportunity)) },
+        { title: "Traction", beatId: followUp.id, html: frame(pitch.startupName, "03 / TRACTION", heading("The business, today.") + `<div style="display:flex;gap:22px;margin-bottom:28px">${metric(money(pitch.metrics.revenueTtmUsd), "Trailing annual revenue")}${metric(`${pitch.metrics.growthMoMPct}%`, "Monthly growth")}${metric(pitch.metrics.customers.toLocaleString("en-US"), pitch.metrics.customerNoun || "Customers")}</div>` + paragraph(traction)) },
         { title: "The ask", beatId: negotiation.id, html: frame(pitch.startupName, "04 / THE ASK", heading(`${money(pitch.askUsd)} for ${pitch.equityPct}%`) + paragraph(`Building ${pitch.startupName} with the right partner.`) + `<p style="font-size:28px;color:#d5b780;margin-top:32px">${money(pitch.valuationUsd)} implied valuation</p>`) },
       ],
     };

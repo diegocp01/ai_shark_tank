@@ -34,7 +34,8 @@ describe("GET /api/health and /api/config", () => {
 
     assert.deepEqual(body.provider, { id: "scripted", label: "Scripted engine", live: false });
     assert.equal(body.sharks.length, 5);
-    assert.equal(body.pitches.length, 6);
+    assert.equal(body.pitches.length, 10);
+    assert.ok(body.pitches.every((pitch) => pitch.prop));
     assert.equal(body.phases.length, 6);
     assert.equal(body.pitches[0].id, "barklight");
     assert.equal(body.pitches[0].valuationUsd, 6_250_000);
@@ -178,6 +179,12 @@ it('Test bypasses every paid provider even when the server is configured live', 
   assert.equal(body.episode.provider,'scripted');
   assert.equal(body.deck.provider.id,'mock-html');
   assert.equal(body.speech,null);
+  const idea = "A book exchange for boat passengers";
+  const custom = await request(live).post('/api/episodes').send({mode:'test', idea, seed:7}).expect(200);
+  assert.equal(custom.body.episode.pitch.idea, idea);
+  assert.equal(custom.body.episode.seed, 7);
+  assert.equal(custom.body.episode.pitch.prop, 'concept');
+  assert.equal(custom.body.speech, null);
   assert.equal(calls,0);
 });
 

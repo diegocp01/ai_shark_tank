@@ -13,8 +13,11 @@ test("mock HTML decks are deterministic, personalized and scheduled to real beat
     assert.deepEqual(deck, await createPitchDeck(run));
     assert.equal(deck.provider.live, false);
     assert.equal(deck.slides.length, 4);
-    assert.ok(deck.slides[0].html.includes(run.pitch.startupName));
+    assert.ok(deck.slides[0].html.includes(sanitizeSlide(run.pitch.startupName)));
+    assert.ok(deck.slides[1].html.includes(sanitizeSlide(run.pitch.howItWorks)));
+    assert.ok(deck.slides[2].html.includes(sanitizeSlide(run.pitch.proofPoint)));
     assert.equal(run.beats[deck.slides[1].beatIndex].kind, "pitch");
+    assert.equal(run.beats[deck.slides[2].beatIndex].kind, "demo");
     assert.match(deck.download.content, /Content-Security-Policy/);
     assert.match(deck.download.fileName, /\.html$/);
     assert.equal(deckSlideAtBeat(deck, 0), 0);
