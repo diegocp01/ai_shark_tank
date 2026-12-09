@@ -6,7 +6,7 @@
 
 `AI Shark Tank` is a Shark Tank episode you watch in the browser, filmed like the TV show: a 3D studio with the five AI sharks in their lounge chairs, an AI founder who walks in down the hallway, and every question, offer, counter, and handshake cut together from show-style camera angles. It plays full screen like a TV show, with the HUD hidden by default.
 
-Live mode uses **OpenAI + Anthropic**: GPT-6.1 Sol (medium reasoning, Ultrafast) generates startup ideas, businesses, HTML decks and the founder’s dialogue. Five named AI shark portrayals use GPT or Claude for their questions, offers and negotiation decisions. GPT-4o mini TTS supplies seven distinct synthetic voices. Businesses, numbers and portrayals are simulated, not real statements or endorsements. Tests and mock mode are fully scripted and offline.
+Live mode uses **OpenAI + Anthropic**: GPT-6.2 Astra invents the startup idea. GPT-6.2 Sol Ultrafast develops the business, creates the HTML deck and plays the founder. Five named AI shark portrayals use GPT or Claude for their questions, offers and negotiation decisions. GPT-4o mini TTS supplies seven distinct synthetic voices. Businesses, numbers and portrayals are simulated, not real statements or endorsements. Tests and mock mode are fully scripted and offline.
 
 ## Demo
 
@@ -21,9 +21,9 @@ npm start
 
 Open [http://127.0.0.1:5050](http://127.0.0.1:5050). The server loads ignored `.env.local` and `.env` files; a configured `OPENAI_API_KEY` selects live mode automatically. Live episodes require both `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in the server environment. Missing Anthropic configuration is reported before any episode-generation spending. Credentials stay server-side. `AI_SHARK_TANK_MODE=mock npm start` runs the complete offline demo; `AI_SHARK_TANK_MODE=live` enables both providers (`openai` remains a compatibility alias). The server binds to loopback only.
 
-**Budget test** uses the selected pitch, GPT-6 Luna for the founder, Mark, Kevin and Barbara, and Claude Haiku 5.5 for Lori and Daymond. It uses low reasoning effort, standard OpenAI processing, a local deck and device voices. Both keys are required. The **Test** button is always free.
+**Budget test** asks GPT-6.2 Sol to invent a fresh pitch. It uses GPT-6 Luna for the founder, Mark, Kevin and Barbara, and Claude Haiku 5.5 for Lori and Daymond. It uses low reasoning effort, standard OpenAI processing, a local deck and device voices. Both keys are required. The **Test** button is always free.
 
-Full API mode’s OpenAI generation requests use exactly `model: "gpt-6.1-sol"`, `reasoning: { effort: "medium" }`, and `service_tier: "ultrafast"`. Returned metadata records the actual served tier. Errors are displayed rather than silently switching models or falling back to mock generation. See [live model documentation](https://developers.openai.com/api/docs/guides/latest-model) and [Ultrafast mode](https://developers.openai.com/api/docs/guides/ultrafast-mode).
+After Astra invents the idea, full API mode’s OpenAI cast and deck requests use exactly `model: "gpt-6.2-sol"`, `reasoning: { effort: "medium" }`, and `service_tier: "ultrafast"`. Returned metadata records the actual served tier. Errors are displayed rather than silently switching models or falling back to mock generation. See [live model documentation](https://developers.openai.com/api/docs/guides/latest-model) and [Ultrafast mode](https://developers.openai.com/api/docs/guides/ultrafast-mode).
 
 ### The cast
 
@@ -52,7 +52,7 @@ Barbara Corcoran’s reference-guided study is at [http://127.0.0.1:5050/barbara
   <img src="static/pitch.jpg" alt="Mark Cuban and Avery shake hands on the Barklight deal" width="440" />
 </p>
 
-1. **Choose API or Test.** Test plays the pitch shown on the start screen. Open **Choose a Test episode** to select one of ten founders, enter your own idea or set a replay seed. **Surprise me** previews a different pitch and seed. Expand **The API cast** to see each actor’s provider and model.
+1. **Choose API, Budget test or Test.** Both paid buttons invent a new pitch with one click. Test plays the pitch shown on the start screen. Open **Choose a Test episode** to select one of ten founders, enter your own idea or set a replay seed. **Surprise me** previews a different pitch and seed. Expand **The API cast** to see each actor’s provider and model.
 2. **API invents the show.** One click asks GPT to invent a fresh idea, develop its business and HTML pitch deck, then run the founder and five GPT/Claude judges through questions, offers and negotiation. API mode requires both server-side keys and uses generated OpenAI speech. Production can take several minutes; the start buttons stay disabled while it runs.
 3. **Test stays offline.** The default pitch is Barklight Labs. Each preset has a product demo, an investor challenge, deterministic HTML slides and local browser voices. This bypasses all model, generated-deck and TTS services even on a server with both keys configured. Existing scripted share links can replay other fixtures.
 4. **Watch like TV.** The camera follows the pitch, questions, offers, negotiation and verdict. Captions and offer graphics are optional and off by default. Controls fade away; the cast roster appears only on the start screen.
@@ -87,11 +87,11 @@ The 3D studio renders with WebGL 2: aquarium doors, a city skyline, upholstered 
 &quality=low                           light renderer
 ```
 
-API sends `{ "mode": "api" }` and generates a fresh idea on the server. Test sends `{ "mode": "test" }` for the default demo. A selected pitch or custom idea adds `pitchId` or `idea` and `seed` to the Test request.
+API and Budget test send only `{ "mode": "api" }` or `{ "mode": "budget" }` and generate a fresh idea on the server. Test sends `{ "mode": "test" }` for the default demo. A selected pitch or custom idea adds `pitchId` or `idea` and `seed` to the Test request.
 
 ## Episode format
 
-`POST /api/episodes` with `{ "mode": "api" }` or `{ "mode": "test" }` returns `{ episode, deck, speech, download, allTime }`. Older programmatic pitch/idea requests remain compatible. The episode is a self-contained script:
+`POST /api/episodes` with mode `api`, `budget` or `test` returns `{ episode, deck, speech, download, allTime }`. Older programmatic pitch/idea requests remain compatible. The episode is a self-contained script:
 
 | Field | What it holds |
 | --- | --- |
@@ -115,15 +115,15 @@ Other endpoints: `GET /api/config` (sharks, lineup, phases, limits), `GET /api/h
 
 | Character | Generation provider | Model | OpenAI TTS voice |
 | --- | --- | --- | --- |
-| Founder / presenter | OpenAI | `gpt-6.1-sol` | coral |
-| Kevin O’Leary | OpenAI | `gpt-6.1-sol` | onyx |
-| Lori Greiner | Anthropic | `claude-sonnet-5-5` | marin |
-| Daymond John | Anthropic | `claude-sonnet-5-5` | ash |
-| Barbara Corcoran | OpenAI | `gpt-6.1-sol` | sage |
-| Mark Cuban | OpenAI | `gpt-6.1-sol` | echo |
+| Founder / presenter | OpenAI | `gpt-6.2-sol` | coral |
+| Kevin O’Leary | OpenAI | `gpt-6.2-sol` | onyx |
+| Lori Greiner | Anthropic | `claude-opus-5-5` | marin |
+| Daymond John | Anthropic | `claude-opus-5-5` | ash |
+| Barbara Corcoran | OpenAI | `gpt-6.2-sol` | sage |
+| Mark Cuban | OpenAI | `gpt-6.2-sol` | echo |
 | Narrator (off-screen) | Scripted | — | cedar |
 
-GPT uses medium reasoning and Ultrafast processing. Claude uses medium effort through Anthropic’s direct Messages API; schemas are validated locally, including constraints omitted from its wire schema. Model IDs are fixed, not silently upgraded. See [Claude Sonnet 5.5](https://platform.claude.com/docs/en/models/sonnet-5-5/overview) and [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). All voices use `gpt-4o-mini-tts` in live mode.
+GPT uses medium reasoning and Ultrafast processing. Claude Opus uses fast inference and medium effort through Anthropic’s direct Messages API; schemas are validated locally, including constraints omitted from its wire schema. Model IDs are fixed, not silently upgraded. See [Claude fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) and [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). All voices use `gpt-4o-mini-tts` in live mode.
 
 These are original synthetic voices, not cloned panel voices. The lobby discloses AI-generated audio. See [OpenAI TTS documentation](https://developers.openai.com/api/docs/guides/text-to-speech).
 

@@ -13,12 +13,12 @@ test('OpenAI idea flow, disclosure and server audio play without exposing creden
   const Original=window.AudioContext;window.__audioStarts=0;
   window.AudioContext=class extends Original{createBufferSource(){const source=super.createBufferSource();const start=source.start.bind(source);source.start=(...args)=>{window.__audioStarts++;return start(...args);};return source;}};
  });
- await page.route('**/api/config',async route=>{const response=await route.fetch();const config=await response.json();await route.fulfill({json:{...config,modes:{api:{available:true,reason:null},test:{available:true}},generation:{model:'gpt-6.1-sol',reasoning:'medium',serviceTier:'ultrafast'},speech:{provider:'openai'}}});});
+ await page.route('**/api/config',async route=>{const response=await route.fetch();const config=await response.json();await route.fulfill({json:{...config,modes:{api:{available:true,reason:null},test:{available:true}},generation:{model:'gpt-6.2-sol',reasoning:'medium',serviceTier:'ultrafast'},speech:{provider:'openai'}}});});
  await page.route('**/api/episodes',async route=>{expect(route.request().postDataJSON()).toEqual({mode:'api'});const response=await route.fetch({postData:JSON.stringify({mode:'test'})});const payload=await response.json();await route.fulfill({json:{...payload,speech:{token:'local-test-session'}}});});
  await page.route('**/api/speech',route=>{requests.push(route.request().postDataJSON());return route.fulfill({contentType:'audio/wav',body:wav()});});
  await page.goto('/?quality=low');
- await expect(page.locator('#cast-models')).toContainText('GPT-6.1 Sol');
- await expect(page.locator('#cast-models')).toContainText('Claude Sonnet 5.5');
+ await expect(page.locator('#cast-models')).toContainText('GPT-6.2 Sol');
+ await expect(page.locator('#cast-models')).toContainText('Claude Opus 5.5');
  await expect(page.locator('#lobby input:visible, #lobby textarea:visible')).toHaveCount(0);
  await page.getByText('Choose a Test episode', {exact:true}).click();
  await page.getByLabel('Pitch your own idea').fill('A Test-only idea');
@@ -51,7 +51,7 @@ test('Test uses browser voices and stays scripted even when API is available',as
  });
  await page.route('**/api/config',async route=>{
   const config=await(await route.fetch()).json();
-  await route.fulfill({json:{...config,modes:{api:{available:true},test:{available:true}},speech:{provider:'openai'},generation:{model:'gpt-6.1-sol'}}});
+  await route.fulfill({json:{...config,modes:{api:{available:true},test:{available:true}},speech:{provider:'openai'},generation:{model:'gpt-6.2-sol'}}});
  });
  page.on('request',r=>{if(r.method()==='POST')posts.push({url:r.url(),body:r.postDataJSON()});});
  await page.goto('/?quality=low');
@@ -93,7 +93,7 @@ test('OpenAI speech failure mutes the show without browser voice fallback', asyn
  expect(await page.evaluate(()=>window.__browserSpeechCalls)).toBe(0);
 });
 
-test("Budget test restores the pitch and waits for a click before requesting model turns", async ({page}) => {
+test("Budget test ignores saved pitch inputs and invents only after a click", async ({page}) => {
   const requests = [];
   await page.route("**/api/config", async route => {
     const config = await (await route.fetch()).json();
@@ -110,5 +110,27 @@ test("Budget test restores the pitch and waits for a click before requesting mod
   expect(requests).toEqual([]);
   await button.click();
   await expect(page.getByRole("alert")).toHaveText("Budget fixture reached");
-  expect(requests).toEqual([{mode: "budget", pitchId: "sproutsy", seed: 3}]);
+  expect(requests).toEqual([{mode: "budget"}]);
+});
+
+test("Surprise me changes the free pitch while the 3D module is still loading", async ({page}) => {
+  let release;
+  const delay = new Promise(resolve => { release = resolve; });
+  await page.route("**/js/studio/studio.js", async route => {
+    await delay;
+    await route.continue();
+  });
+  await page.goto("/", {waitUntil: "domcontentloaded"});
+  const title = page.locator("#tonight-title");
+  const shuffle = page.getByRole("button", {name: "Surprise me"});
+  try {
+    await expect(shuffle).toBeEnabled();
+    const previous = await title.innerText();
+    await shuffle.click();
+    await expect(title).not.toHaveText(previous);
+    await expect(page.locator("#test-button")).toBeDisabled();
+  } finally { release(); }
+  const selected = await title.innerText();
+  await expect(page.locator("#test-button")).toBeEnabled();
+  await expect(title).toHaveText(selected);
 });

@@ -57,10 +57,10 @@ test('missing Anthropic fails before any paid OpenAI pitch request', async () =>
 });
 test('Claude uses direct Anthropic Messages with schema constraints validated locally',async()=>{
  let sent;
- const client=createAnthropicClient({apiKey:'test-only-secret',fetchImpl:async(url,options)=>{sent={url,...options};return new Response(JSON.stringify({model:'claude-sonnet-5-5',stop_reason:'end_turn',content:[{type:'thinking',thinking:'ignored'},{type:'text',text:JSON.stringify({idea:'Local fixture'})}]}));}});
+ const client=createAnthropicClient({apiKey:'test-only-secret',fetchImpl:async(url,options)=>{sent={url,...options};return new Response(JSON.stringify({model:'claude-opus-5-5',stop_reason:'end_turn',content:[{type:'thinking',thinking:'ignored'},{type:'text',text:JSON.stringify({idea:'Local fixture'})}]}));}});
  const result=await client.json({schema:IDEA_SCHEMA,system:'invent',input:{theme:'products'}});
  const body=JSON.parse(sent.body);
- assert.equal(sent.url,'https://api.anthropic.com/v1/messages');assert.equal(body.model,'claude-sonnet-5-5');
+ assert.equal(sent.url,'https://api.anthropic.com/v1/messages');assert.equal(body.model,'claude-opus-5-5');assert.equal(body.speed,'fast');
  assert.equal(body.output_config.effort,'medium');assert.equal(body.output_config.format.type,'json_schema');
  assert.equal(body.output_config.format.schema.properties.idea.maxLength,undefined);
  assert.match(body.output_config.format.schema.properties.idea.description,/maxLength: 140/);
@@ -75,4 +75,17 @@ test('Claude rejects refusals, truncation, invalid schemas and provider failures
 test('test process blocks real external model requests',()=>{
  assert.throws(()=>fetch('https://api.openai.com/v1/responses'),/Offline tests prohibit/);
  assert.throws(()=>fetch('https://api.anthropic.com/v1/messages'),/Offline tests prohibit/);
+});
+
+test("budget Haiku uses standard processing", async () => {
+  const client = createAnthropicClient({ apiKey: "fixture", model: "claude-haiku-5-5", effort: "low",
+    async fetchImpl(url, options) {
+      const body = JSON.parse(options.body);
+      assert.equal(body.model, "claude-haiku-5-5");
+      assert.equal(body.output_config.effort, "low");
+      assert.equal(body.speed, undefined);
+      return Response.json({model: body.model, stop_reason: "end_turn", content: [{type: "text", text: '{"idea":"Fixture"}'}]});
+    },
+  });
+  await client.json({schema: IDEA_SCHEMA, system: "Fixture", input: {}});
 });

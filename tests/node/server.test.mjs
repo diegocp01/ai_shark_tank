@@ -5,6 +5,8 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import request from "supertest";
 
+import { createLiveProviders, PITCH_SCHEMA } from "../../src/lib/openai/providers.js";
+import { resolvePitch } from "../../src/lib/scriptedEngine.js";
 import { scriptedClients } from "../fixtures/liveCast.mjs";
 import { createApp } from "../../server.js";
 
@@ -174,7 +176,7 @@ it('Test bypasses every paid provider even when the server is configured live', 
     episodeProvider: { id: 'multi-model', live: true, createEpisode: forbidden },
     deckProvider: { id: 'live-html', live: true, generateDeck: forbidden },
     generateIdea: forbidden, speechService: { register: forbidden, describe: () => ({provider:'openai'}) },
-    aiSettings: { model:'gpt-6.1-sol' },
+    aiSettings: { model:'gpt-6.2-sol' },
   });
   const {body} = await request(live).post('/api/episodes').send({mode:'test'}).expect(200);
   assert.equal(body.episode.provider,'scripted');
@@ -208,19 +210,37 @@ it('API is unavailable without configured providers and never silently falls bac
   assert.equal(body.modes.api.available,false);
   assert.equal(body.modes.test.available,true);
   assert.equal(Object.keys(body.cast).length,6);
-  assert.equal(body.cast.luna.model,'claude-sonnet-5-5');
+  assert.equal(body.cast.luna.model,'claude-opus-5-5');
 });
 
-it("Budget test runs the selected pitch with the budget cast and local deck and voices", async () => {
+it("Budget test invents its own pitch with the budget cast and local deck and voices", async () => {
   const clients = scriptedClients();
   clients.openai.settings.model = "gpt-6-luna";
   clients.anthropic.settings.model = "claude-haiku-5-5";
-  const studio = createApp({ budgetClients: clients });
+  const idea = "A refill station for bike commuters";
+  const pitch = resolvePitch({pitchId: "barklight"});
+  const data = Object.fromEntries(Object.keys(PITCH_SCHEMA.properties).map(key => [key, pitch[key]]));
+  const founder = { ...clients.openai, async json(request) {
+    if (request.name !== "founder_pitch") return clients.openai.json(request);
+    assert.deepEqual(request.input, {idea, seed: 1});
+    return {data, metadata: {model: this.settings.model}};
+  }};
+  let ideas = 0;
+  const inventor = { async json(request) {
+    ideas++;
+    assert.equal(request.name, "startup_idea");
+    assert.equal(request.input.theme, "");
+    return {data: {idea}, metadata: {model: "gpt-6.2-sol"}};
+  }};
+  const studio = createApp({ budgetProviders: createLiveProviders(founder, clients.anthropic, inventor) });
   await request(app).post("/api/episodes").send({ mode: "budget" }).expect(503);
   await request(studio).post("/api/episodes").send({ mode: "test" }).expect(200);
   assert.equal(clients.calls.length, 0);
   const { body } = await request(studio).post("/api/episodes").send({ mode: "budget", pitchId: "sproutsy", seed: 3 }).expect(200);
-  assert.equal(body.episode.pitch.id, "sproutsy");
+  assert.equal(ideas, 1);
+  assert.equal(body.episode.pitch.idea, idea);
+  assert.equal(body.episode.generation.idea.model, "gpt-6.2-sol");
+  assert.equal(body.episode.generation.pitch.model, "gpt-6-luna");
   assert.equal(body.episode.cast.wes.model, "gpt-6-luna");
   assert.equal(body.episode.cast.luna.model, "claude-haiku-5-5");
   assert.equal(body.deck.provider.live, false);

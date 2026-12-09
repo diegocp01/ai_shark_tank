@@ -39,8 +39,8 @@ test.describe("title screen", () => {
     await expect(page.locator('#lobby input:visible, #lobby textarea:visible, #lobby select:visible')).toHaveCount(0);
     await expect(page.locator('.cast-row')).toHaveCount(6);
     await expect(page.locator('[data-actor="rex"]')).toContainText('Kevin O’Leary');
-    await expect(page.locator('[data-actor="rex"]')).toContainText('GPT-6.1 Sol');
-    await expect(page.locator('[data-actor="luna"]')).toContainText('Claude Sonnet 5.5');
+    await expect(page.locator('[data-actor="rex"]')).toContainText('GPT-6.2 Sol');
+    await expect(page.locator('[data-actor="luna"]')).toContainText('Claude Opus 5.5');
 
     // No dashboard chrome: the show itself has no panels.
     await expect(page.locator(".player")).toBeHidden();

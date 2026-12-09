@@ -5,7 +5,7 @@ export class AIError extends Error {
   constructor(message, status = 502) { super(message); this.status = status; }
 }
 
-export function createOpenAIClient({ apiKey, fetchImpl = fetch, model = "gpt-6.1-sol", effort = "medium", tier = "ultrafast" } = {}) {
+export function createOpenAIClient({ apiKey, fetchImpl = fetch, model = "gpt-6.2-sol", effort = "medium", tier = "ultrafast" } = {}) {
   if (!apiKey) throw new AIError("OpenAI is not configured on the server.", 503);
   async function request(path, body, timeout = 120000) {
     let response;

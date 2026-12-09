@@ -7,7 +7,6 @@ import { formatMoneyFull, formatMoneyShort, formatOfferFull, formatPercent } fro
 import { createDirector } from "./director.js";
 import { icon } from "./icons.js";
 import { createStudioSound } from "./studio/sound.js";
-import { createStudio } from "./studio/studio.js";
 
 const SPEEDS = [1, 1.5, 2, 3];
 const CUSTOM_FOUNDER = { name: "Founder", suit: "#2a3550", accent: "#39e0c8", skin: "#c98e63", hair: "#2a1e18", hairStyle: "short" };
@@ -177,7 +176,7 @@ function shareUrl() {
   const params = new URLSearchParams();
   const { pitch, seed } = state.episode;
   params.set("mode", state.mode);
-  if (state.mode !== "api") {
+  if (state.mode === "test") {
     if (pitch.custom) params.set("idea", pitch.idea);
     else params.set("pitch", pitch.id);
     params.set("seed", String(seed));
@@ -227,6 +226,8 @@ function renderTonight() {
 }
 
 function previewSelection() {
+  renderTonight();
+  if (!studio) return;
   const pitch = selectedPitch();
 
   if (state.selection.idea || !pitch) {
@@ -245,7 +246,6 @@ function previewSelection() {
   }
 
   studio.placeFounder("mark");
-  renderTonight();
 }
 
 function renderLineup() {
@@ -292,7 +292,7 @@ function renderCast() {
   const actors = [{ id: "founder", displayName: "Founder / presenter" }, ...state.config.sharks];
   elements.castModels.innerHTML = actors.map(actor => {
     const model = state.config.cast[actor.id];
-    const label = model.model === "gpt-6.1-sol" ? "GPT-6.1 Sol" : model.model === "claude-sonnet-5-5" ? "Claude Sonnet 5.5" : model.model;
+    const label = model.model === "gpt-6.2-sol" ? "GPT-6.2 Sol" : model.model === "claude-opus-5-5" ? "Claude Opus 5.5" : model.model;
     return `<div class="cast-row" data-actor="${actor.id}"><dt>${escapeHtml(actor.displayName)}</dt><dd><span class="model-provider ${model.provider}">${model.provider === "openai" ? "OpenAI" : "Anthropic"}</span>${escapeHtml(label)}</dd></div>`;
   }).join("");
 }
@@ -319,13 +319,13 @@ function setRollLoading(loading) {
   state.loading = loading;
   $("#test-options").inert = loading || !state.config;
   elements.shuffleButton.disabled = loading || !state.config;
-  elements.apiButton.disabled = loading || !state.config?.modes.api.available;
-  elements.budgetButton.disabled = loading || !state.config?.modes.budget?.available;
+  elements.apiButton.disabled = loading || !studio || !state.config?.modes.api.available;
+  elements.budgetButton.disabled = loading || !studio || !state.config?.modes.budget?.available;
   elements.budgetButton.setAttribute("aria-busy", String(loading && state.mode === "budget"));
-  elements.testButton.disabled = loading || !state.config;
+  elements.testButton.disabled = loading || !studio || !state.config;
   elements.apiButton.setAttribute("aria-busy", String(loading && state.mode === "api"));
   elements.testButton.setAttribute("aria-busy", String(loading && state.mode === "test"));
-  elements.startStatus.textContent = loading ? (state.mode === "api" ? "Inventing an idea, building the deck, and preparing the cast. This can take a few minutes…" : state.mode === "budget" ? "Luna and Haiku are preparing this pitch…" : "Preparing the scripted show…") : state.config?.modes.api.reason || "";
+  elements.startStatus.textContent = loading ? (state.mode === "api" ? "Inventing an idea, building the deck, and preparing the cast. This can take a few minutes…" : state.mode === "budget" ? "Sol is inventing a pitch. Luna and Haiku will play the cast…" : "Preparing the scripted show…") : !studio ? "Loading the studio…" : state.config?.modes.api.reason || "";
 }
 
 // --- Broadcast graphics -------------------------------------------------------------
@@ -797,12 +797,12 @@ function playEpisode() {
 }
 
 async function rollCameras(mode = "test") {
-  if (state.loading) {
+  if (!studio || state.loading) {
     return;
   }
 
   const body = { mode };
-  if (mode === "test" || mode === "budget") {
+  if (mode === "test") {
     const seed = readSeed();
     if (seed === null) {
       showLobbyError(`Choose a whole number from 1 to ${state.config.limits.maxSeed} for the replay seed.`);
@@ -1120,14 +1120,9 @@ async function boot() {
   }
 
   state.config = await response.json();
-  // Canvas textures (the sign and product board) need the display font.
-  await Promise.race([document.fonts?.ready, new Promise((resolve) => window.setTimeout(resolve, 1500))]);
-  studio = createStudio({ mount: elements.stage, onFootfall: sound.footfall });
-  studio.setSharks(state.config.sharks);
   deviceVoice = createVoice({ sharks: state.config.sharks });
   configureVoice("test");
   renderCast();
-  setRollLoading(false);
 
   const url = readUrl();
   state.speed = url.speed ?? 1;
@@ -1136,22 +1131,29 @@ async function boot() {
   state.graphics = Boolean(recall("graphics", false));
   state.soundOn = Boolean(recall("sound", true));
   sound.setEnabled(state.soundOn);
-  // A budget link restores the pitch. Paid generation always requires a click.
   const scripted = !url.mode || url.mode === "test";
-  const restorePitch = scripted || url.mode === "budget";
-  const pitch = restorePitch && state.config.pitches.find(p => p.id === url.pitchId);
+  const pitch = scripted && state.config.pitches.find(p => p.id === url.pitchId);
   const { ideaMaxLength, maxSeed } = state.config.limits;
   state.selection.pitchId = pitch?.id || state.config.pitches[0].id;
-  state.selection.idea = restorePitch && url.idea ? url.idea.slice(0, ideaMaxLength) : "";
+  state.selection.idea = scripted && url.idea ? url.idea.slice(0, ideaMaxLength) : "";
   elements.ideaInput.maxLength = ideaMaxLength;
   elements.ideaInput.value = state.selection.idea;
   elements.seedInput.max = String(maxSeed);
-  elements.seedInput.value = String(restorePitch && url.seed >= 1 ? Math.min(url.seed, maxSeed) : state.config.defaults.seed);
+  elements.seedInput.value = String(scripted && url.seed >= 1 ? Math.min(url.seed, maxSeed) : state.config.defaults.seed);
   updateCharCount();
   renderLineup();
   previewSelection();
   renderTransport();
   bindEvents();
+  setRollLoading(false);
+  const [{ createStudio }] = await Promise.all([
+    import("./studio/studio.js"),
+    Promise.race([document.fonts?.ready, new Promise(resolve => window.setTimeout(resolve, 1500))]),
+  ]);
+  studio = createStudio({ mount: elements.stage, onFootfall: sound.footfall });
+  studio.setSharks(state.config.sharks);
+  previewSelection();
+  setRollLoading(false);
   setView("lobby");
   elements.body.classList.add("is-ready");
 
@@ -1162,5 +1164,6 @@ async function boot() {
 
 boot().catch((error) => {
   console.error(error);
-  showLobbyError("The studio is offline. Is the server running?");
+  elements.startStatus.textContent = "";
+  showLobbyError(state.config ? "The 3D studio could not load. Reload the page to try again." : "The studio is offline. Check that the server is running, then reload.");
 });

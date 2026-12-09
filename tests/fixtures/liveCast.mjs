@@ -3,7 +3,7 @@ export function scriptedClients({ decision = 'offer', choice = 'accept', respons
   const calls = [];
   let choices = 0;
   function client(provider) {
-    return { settings: { model: provider === 'openai' ? 'gpt-6.1-sol' : 'claude-sonnet-5-5' },
+    return { settings: { model: provider === 'openai' ? 'gpt-6.2-sol' : 'claude-opus-5-5' },
       async json(request) {
         const { name, input } = request;
         calls.push({ provider, ...structuredClone(request) });

@@ -20,7 +20,7 @@ export const TURN_SCHEMAS = {
   response: object({ action: enumeration(["accept", "revise", "out"]), reason: text, offer: nullableOffer }),
 };
 export function describeCast(clients = {}) {
-  const defaults = { openai: { model: "gpt-6.1-sol", reasoning: "medium", serviceTier: "ultrafast" }, anthropic: { model: "claude-sonnet-5-5", reasoning: "medium" } };
+  const defaults = { openai: { model: "gpt-6.2-sol", reasoning: "medium", serviceTier: "ultrafast" }, anthropic: { model: "claude-opus-5-5", reasoning: "medium", speed: "fast" } };
   return Object.fromEntries(Object.entries(ACTOR_PROVIDERS).map(([id, provider]) => [id, { provider, ...(clients[provider]?.settings || defaults[provider]) }]));
 }
 export function assertLiveConfigured(clients) {
