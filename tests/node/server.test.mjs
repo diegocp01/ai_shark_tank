@@ -5,6 +5,7 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import request from "supertest";
 
+import { scriptedClients } from "../fixtures/liveCast.mjs";
 import { createApp } from "../../server.js";
 
 let tempDir;
@@ -208,4 +209,22 @@ it('API is unavailable without configured providers and never silently falls bac
   assert.equal(body.modes.test.available,true);
   assert.equal(Object.keys(body.cast).length,6);
   assert.equal(body.cast.luna.model,'claude-sonnet-5-5');
+});
+
+it("Budget test runs the selected pitch with the budget cast and local deck and voices", async () => {
+  const clients = scriptedClients();
+  clients.openai.settings.model = "gpt-6-luna";
+  clients.anthropic.settings.model = "claude-haiku-5-5";
+  const studio = createApp({ budgetClients: clients });
+  await request(app).post("/api/episodes").send({ mode: "budget" }).expect(503);
+  await request(studio).post("/api/episodes").send({ mode: "test" }).expect(200);
+  assert.equal(clients.calls.length, 0);
+  const { body } = await request(studio).post("/api/episodes").send({ mode: "budget", pitchId: "sproutsy", seed: 3 }).expect(200);
+  assert.equal(body.episode.pitch.id, "sproutsy");
+  assert.equal(body.episode.cast.wes.model, "gpt-6-luna");
+  assert.equal(body.episode.cast.luna.model, "claude-haiku-5-5");
+  assert.equal(body.deck.provider.live, false);
+  assert.equal(body.speech, null);
+  assert.match(body.download.content, /device voices/);
+  assert.ok(clients.calls.some(call => call.provider === "anthropic"));
 });

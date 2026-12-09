@@ -1,5 +1,5 @@
 import { createAnthropicClient } from "./src/lib/anthropic/client.js";
-import { describeCast } from "./src/lib/liveEpisode.js";
+import { createLiveEpisode, describeCast } from "./src/lib/liveEpisode.js";
 import express from "express";
 import dotenv from "dotenv";
 import { AIError, createOpenAIClient } from "./src/lib/openai/client.js";
@@ -20,7 +20,7 @@ import { buildFeasibilityMarkdown, buildFeasibilityReport, buildReportFileName }
 import { createIdeaPitch, IDEA_MAX_LENGTH } from "./src/lib/ideaPitch.js";
 import { CATEGORY_LABELS, PRESET_PITCHES } from "./src/lib/pitchCatalog.js";
 import { describeProvider, getEpisodeProvider } from "./src/lib/providers/index.js";
-import { DEFAULT_SEED, MAX_SEED, normalizeSeed, PHASES } from "./src/lib/scriptedEngine.js";
+import { DEFAULT_SEED, MAX_SEED, normalizeSeed, PHASES, resolvePitch } from "./src/lib/scriptedEngine.js";
 import { SHARK_PROFILES, toPublicShark } from "./src/lib/sharkProfiles.js";
 import { impliedValuation } from "./src/shared/format.js";
 
@@ -93,7 +93,7 @@ function sendError(res, error, fallbackMessage) {
   return res.status(500).json({ detail: fallbackMessage });
 }
 
-export function createApp({ deckProvider = mockDeckProvider, episodeProvider = getEpisodeProvider(), speechService = null, generateIdea = null, aiSettings = null } = {}) {
+export function createApp({ deckProvider = mockDeckProvider, episodeProvider = getEpisodeProvider(), speechService = null, generateIdea = null, aiSettings = null, budgetClients = null } = {}) {
   const app = express();
   const provider = episodeProvider;
   let generating = 0;
@@ -128,7 +128,7 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
       speech: speechService?.describe() || { provider: "device" },
       generation: aiSettings,
       cast: aiSettings?.cast || describeCast(),
-      modes: { api: apiAvailability(), test: { available: true } },
+      modes: { api: apiAvailability(), test: { available: true }, budget: { available: Boolean(budgetClients) } },
       sharks: SHARK_PROFILES.map(toPublicShark),
       pitches: PRESET_PITCHES.map(summarizePitch),
       phases: PHASES,
@@ -160,7 +160,7 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
     generating++;
     try {
       const mode = req.body?.mode;
-      if (mode !== undefined && !["api", "test"].includes(mode)) throw new RequestError("Choose API or Test.");
+      if (mode !== undefined && !["api", "test", "budget"].includes(mode)) throw new RequestError("Choose API, Budget test or Test.");
       let request;
       if (mode === "api") {
         const availability = apiAvailability();
@@ -169,7 +169,7 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
         // supplies no theme, idea, preset or seed for an API show.
         const generated = await generateIdea();
         request = readEpisodeRequest({ idea: generated.idea, seed: DEFAULT_SEED });
-      } else if (mode === "test") {
+      } else if (mode === "test" || mode === "budget") {
         request = readEpisodeRequest({
           pitchId: req.body.pitchId || PRESET_PITCHES[0].id,
           idea: req.body.idea,
@@ -177,15 +177,20 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
         });
       } else request = readEpisodeRequest(req.body); // Older programmatic clients.
       const testMode = mode === "test";
-      const episode = await (testMode ? getEpisodeProvider() : provider).createEpisode(request);
-      const deck = await createPitchDeck(episode, testMode ? mockDeckProvider : deckProvider);
+      const budgetMode = mode === "budget";
+      if (budgetMode && !budgetClients) throw new AIError("Budget test needs both API keys on the server.", 503);
+      const episode = budgetMode
+        ? await createLiveEpisode(resolvePitch(request), request.seed, budgetClients)
+        : await (testMode ? getEpisodeProvider() : provider).createEpisode(request);
+      if (budgetMode) episode.generation.mode = "budget";
+      const deck = await createPitchDeck(episode, testMode || budgetMode ? mockDeckProvider : deckProvider);
       const archive = await recordEpisode(episode);
       const footer = archive ? formatAllTimeStatsForReport(archive) : "";
 
       res.json({
         episode,
         deck,
-        speech: !testMode ? speechService?.register(episode) || null : null,
+        speech: !testMode && !budgetMode ? speechService?.register(episode) || null : null,
         allTime: archive ? summarizeAllTimeStats(archive) : null,
         download: {
           fileName: buildReportFileName(episode.pitch.startupName),
@@ -262,7 +267,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (mode !== "mock") {
     const client = createOpenAIClient({ apiKey: process.env.OPENAI_API_KEY });
     const anthropic = createAnthropicClient({ apiKey: process.env.ANTHROPIC_API_KEY });
-    options = { ...createLiveProviders(client, anthropic), speechService: createSpeechService(client), aiSettings: { ...client.settings, cast: describeCast({ openai: client, anthropic }) } };
+    const budgetClients = process.env.ANTHROPIC_API_KEY ? {
+      openai: createOpenAIClient({ apiKey: process.env.OPENAI_API_KEY, model: "gpt-6-luna", effort: "low", tier: "default" }),
+      anthropic: createAnthropicClient({ apiKey: process.env.ANTHROPIC_API_KEY, model: "claude-haiku-5-5", effort: "low" }),
+    } : null;
+    options = { budgetClients, ...createLiveProviders(client, anthropic), speechService: createSpeechService(client), aiSettings: { ...client.settings, cast: describeCast({ openai: client, anthropic }) } };
   }
   createApp(options).listen(port, "127.0.0.1", () => {
     console.log(`AI Shark Tank studio running at http://127.0.0.1:${port}`);

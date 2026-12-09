@@ -92,3 +92,23 @@ test('OpenAI speech failure mutes the show without browser voice fallback', asyn
  await expect(page.locator('[data-action="voice"]')).toHaveAttribute('aria-pressed','false');
  expect(await page.evaluate(()=>window.__browserSpeechCalls)).toBe(0);
 });
+
+test("Budget test restores the pitch and waits for a click before requesting model turns", async ({page}) => {
+  const requests = [];
+  await page.route("**/api/config", async route => {
+    const config = await (await route.fetch()).json();
+    config.modes.budget.available = true;
+    await route.fulfill({json: config});
+  });
+  await page.route("**/api/episodes", async route => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({status: 503, json: {detail: "Budget fixture reached"}});
+  });
+  await page.goto("/?mode=budget&pitch=sproutsy&seed=3&autoplay=1");
+  const button = page.getByRole("button", {name: "Budget test", exact: true});
+  await expect(button).toBeEnabled();
+  expect(requests).toEqual([]);
+  await button.click();
+  await expect(page.getByRole("alert")).toHaveText("Budget fixture reached");
+  expect(requests).toEqual([{mode: "budget", pitchId: "sproutsy", seed: 3}]);
+});

@@ -18,6 +18,7 @@ const elements = {
   stage: $("#stage"),
   timecode: $("#timecode"),
   apiButton: $("#api-button"),
+  budgetButton: $("#budget-button"),
   testButton: $("#test-button"),
   castModels: $("#cast-models"),
   startStatus: $("#start-status"),
@@ -176,7 +177,7 @@ function shareUrl() {
   const params = new URLSearchParams();
   const { pitch, seed } = state.episode;
   params.set("mode", state.mode);
-  if (state.mode === "test") {
+  if (state.mode !== "api") {
     if (pitch.custom) params.set("idea", pitch.idea);
     else params.set("pitch", pitch.id);
     params.set("seed", String(seed));
@@ -319,10 +320,12 @@ function setRollLoading(loading) {
   $("#test-options").inert = loading || !state.config;
   elements.shuffleButton.disabled = loading || !state.config;
   elements.apiButton.disabled = loading || !state.config?.modes.api.available;
+  elements.budgetButton.disabled = loading || !state.config?.modes.budget?.available;
+  elements.budgetButton.setAttribute("aria-busy", String(loading && state.mode === "budget"));
   elements.testButton.disabled = loading || !state.config;
   elements.apiButton.setAttribute("aria-busy", String(loading && state.mode === "api"));
   elements.testButton.setAttribute("aria-busy", String(loading && state.mode === "test"));
-  elements.startStatus.textContent = loading ? (state.mode === "api" ? "Inventing an idea, building the deck, and preparing the cast. This can take a few minutes…" : "Preparing the scripted show…") : state.config?.modes.api.reason || "";
+  elements.startStatus.textContent = loading ? (state.mode === "api" ? "Inventing an idea, building the deck, and preparing the cast. This can take a few minutes…" : state.mode === "budget" ? "Luna and Haiku are preparing this pitch…" : "Preparing the scripted show…") : state.config?.modes.api.reason || "";
 }
 
 // --- Broadcast graphics -------------------------------------------------------------
@@ -799,7 +802,7 @@ async function rollCameras(mode = "test") {
   }
 
   const body = { mode };
-  if (mode === "test") {
+  if (mode === "test" || mode === "budget") {
     const seed = readSeed();
     if (seed === null) {
       showLobbyError(`Choose a whole number from 1 to ${state.config.limits.maxSeed} for the replay seed.`);
@@ -961,6 +964,7 @@ function bindEvents() {
   $("#compact-speed").addEventListener("change", event => setSpeed(Number(event.target.value)));
   document.addEventListener("fullscreenchange", renderTransport);
   elements.apiButton.addEventListener("click", () => void rollCameras("api"));
+  elements.budgetButton.addEventListener("click", () => void rollCameras("budget"));
   elements.testButton.addEventListener("click", () => void rollCameras("test"));
   elements.transport.addEventListener("click", (event) => {
     const speedButton = event.target.closest("[data-speed]");
@@ -1132,16 +1136,17 @@ async function boot() {
   state.graphics = Boolean(recall("graphics", false));
   state.soundOn = Boolean(recall("sound", true));
   sound.setEnabled(state.soundOn);
-  // Only scripted links can restore or automatically play a selection.
+  // A budget link restores the pitch. Paid generation always requires a click.
   const scripted = !url.mode || url.mode === "test";
-  const pitch = scripted && state.config.pitches.find(p => p.id === url.pitchId);
+  const restorePitch = scripted || url.mode === "budget";
+  const pitch = restorePitch && state.config.pitches.find(p => p.id === url.pitchId);
   const { ideaMaxLength, maxSeed } = state.config.limits;
   state.selection.pitchId = pitch?.id || state.config.pitches[0].id;
-  state.selection.idea = scripted && url.idea ? url.idea.slice(0, ideaMaxLength) : "";
+  state.selection.idea = restorePitch && url.idea ? url.idea.slice(0, ideaMaxLength) : "";
   elements.ideaInput.maxLength = ideaMaxLength;
   elements.ideaInput.value = state.selection.idea;
   elements.seedInput.max = String(maxSeed);
-  elements.seedInput.value = String(scripted && url.seed >= 1 ? Math.min(url.seed, maxSeed) : state.config.defaults.seed);
+  elements.seedInput.value = String(restorePitch && url.seed >= 1 ? Math.min(url.seed, maxSeed) : state.config.defaults.seed);
   updateCharCount();
   renderLineup();
   previewSelection();
@@ -1150,7 +1155,7 @@ async function boot() {
   setView("lobby");
   elements.body.classList.add("is-ready");
 
-  if (url.autoplay && (pitch || state.selection.idea)) {
+  if (scripted && url.autoplay && (pitch || state.selection.idea)) {
     await rollCameras();
   }
 }

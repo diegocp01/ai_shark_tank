@@ -21,7 +21,9 @@ npm start
 
 Open [http://127.0.0.1:5050](http://127.0.0.1:5050). The server loads ignored `.env.local` and `.env` files; a configured `OPENAI_API_KEY` selects live mode automatically. Live episodes require both `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in the server environment. Missing Anthropic configuration is reported before any episode-generation spending. Credentials stay server-side. `AI_SHARK_TANK_MODE=mock npm start` runs the complete offline demo; `AI_SHARK_TANK_MODE=live` enables both providers (`openai` remains a compatibility alias). The server binds to loopback only.
 
-The OpenAI generation requests use exactly `model: "gpt-6.1-sol"`, `reasoning: { effort: "medium" }`, and `service_tier: "ultrafast"`. Returned metadata records the actual served tier. Errors are displayed rather than silently switching models or falling back to mock generation. See [live model documentation](https://developers.openai.com/api/docs/guides/latest-model) and [Ultrafast mode](https://developers.openai.com/api/docs/guides/ultrafast-mode).
+**Budget test** uses the selected pitch, GPT-6 Luna for the founder, Mark, Kevin and Barbara, and Claude Haiku 5.5 for Lori and Daymond. It uses low reasoning effort, standard OpenAI processing, a local deck and device voices. Both keys are required. The **Test** button is always free.
+
+Full API mode’s OpenAI generation requests use exactly `model: "gpt-6.1-sol"`, `reasoning: { effort: "medium" }`, and `service_tier: "ultrafast"`. Returned metadata records the actual served tier. Errors are displayed rather than silently switching models or falling back to mock generation. See [live model documentation](https://developers.openai.com/api/docs/guides/latest-model) and [Ultrafast mode](https://developers.openai.com/api/docs/guides/ultrafast-mode).
 
 ### The cast
 
@@ -51,7 +53,7 @@ Barbara Corcoran’s reference-guided study is at [http://127.0.0.1:5050/barbara
 </p>
 
 1. **Choose API or Test.** Test plays the pitch shown on the start screen. Open **Choose a Test episode** to select one of ten founders, enter your own idea or set a replay seed. **Surprise me** previews a different pitch and seed. Expand **The API cast** to see each actor’s provider and model.
-2. **API invents the show.** One click asks GPT to invent a fresh idea, develop its business and HTML pitch deck, then run the founder and five GPT/Claude judges through questions, offers and negotiation. API mode requires both server-side keys and uses generated OpenAI speech. Production can take several minutes; both start buttons stay disabled while it runs.
+2. **API invents the show.** One click asks GPT to invent a fresh idea, develop its business and HTML pitch deck, then run the founder and five GPT/Claude judges through questions, offers and negotiation. API mode requires both server-side keys and uses generated OpenAI speech. Production can take several minutes; the start buttons stay disabled while it runs.
 3. **Test stays offline.** The default pitch is Barklight Labs. Each preset has a product demo, an investor challenge, deterministic HTML slides and local browser voices. This bypasses all model, generated-deck and TTS services even on a server with both keys configured. Existing scripted share links can replay other fixtures.
 4. **Watch like TV.** The camera follows the pitch, questions, offers, negotiation and verdict. Captions and offer graphics are optional and off by default. Controls fade away; the cast roster appears only on the start screen.
 5. **Replay or download.** Show verdict opens the final terms and feasibility report, with replay, Markdown report and HTML deck downloads. Watch again reuses the loaded show. Next pitch returns to API / Test; choosing API again invents a new idea. API links reopen the start screen and never automatically spend credits.

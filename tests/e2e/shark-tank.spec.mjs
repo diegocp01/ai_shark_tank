@@ -33,7 +33,7 @@ test.describe("title screen", () => {
     await expect(page.getByRole("heading", { name: "AI Shark Tank" })).toBeVisible();
     await expect(page.locator(".stage canvas")).toBeVisible();
     await expect(page.locator(".stage")).toHaveAttribute("data-mood", "lobby");
-    await expect(page.locator('#lobby .start-modes button')).toHaveCount(2);
+    await expect(page.locator('#lobby .start-modes button')).toHaveCount(3);
     await expect(page.getByRole('button', {name:'Test', exact:true})).toBeEnabled();
     await expect(page.getByRole('button', {name:'API', exact:true})).toBeDisabled();
     await expect(page.locator('#lobby input:visible, #lobby textarea:visible, #lobby select:visible')).toHaveCount(0);
@@ -160,7 +160,7 @@ test.describe("full episode", () => {
     await expect(page.locator(".stage")).toHaveAttribute("data-founder", /exit|offstage/);
   });
 
-  test("Test starts with one click and returns to the two choices", async ({ page }) => {
+  test("Test starts with one click and returns to the start options", async ({ page }) => {
     await page.goto(`/?${FAST}`);
     const generated=page.waitForRequest(r=>r.url().endsWith('/api/episodes'));
     await enterTheTank(page);
@@ -169,7 +169,7 @@ test.describe("full episode", () => {
     const dialog=await waitForVerdict(page);
     await dialog.getByRole('button',{name:'Next pitch'}).click();
     await expect(page.locator('body')).toHaveAttribute('data-view','lobby');
-    await expect(page.locator('#lobby .start-modes button')).toHaveCount(2);
+    await expect(page.locator('#lobby .start-modes button')).toHaveCount(3);
   });
 });
 
@@ -258,7 +258,7 @@ test.describe("playback", () => {
     await page.getByRole("button", { name: "Lobby" }).click();
 
     await expect(page.locator("body")).toHaveAttribute("data-view", "lobby");
-    await expect(page.locator("#lobby .start-modes button")).toHaveCount(2);
+    await expect(page.locator("#lobby .start-modes button")).toHaveCount(3);
     await expect(page.getByRole("button", { name: "Test", exact: true })).toBeEnabled();
   });
 });

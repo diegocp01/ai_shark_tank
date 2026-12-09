@@ -741,7 +741,7 @@ body.controls-visible .subtitles { bottom: 88px; }
 .seed input { width: 112px; margin-left: auto; }
 .seed button { height: 40px; }
 
-.start-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.start-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .mode-button {
   display: flex;
   flex-direction: column;
@@ -753,6 +753,7 @@ body.controls-visible .subtitles { bottom: 88px; }
   text-align: left;
   transition: background .18s, border-color .18s;
 }
+@media (max-width: 480px) { .start-modes { grid-template-columns: 1fr; gap: 5px; } .start-modes .mode-button { flex-direction: row; align-items: center; justify-content: space-between; } }
 .mode-button strong { font-size: 19px; font-weight: 650; letter-spacing: -.02em; }
 .mode-button span { font-size: 11px; line-height: 1.4; }
 .mode-test { background: #f4d8a2; color: #231d14; border-color: #f4d8a2; }
