@@ -805,6 +805,10 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
 
   const state = {
     speaking: false,
+    wordAt: -Infinity,
+    wordDuration: 0.25,
+    vowel: 0.5,
+    rounded: false,
     thinking: false,
     walking: false,
     walkSpeed: 0,
@@ -848,6 +852,12 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     },
     setSpeaking(on) {
       state.speaking = on;
+    },
+    sayWord(word, time) {
+      state.wordAt = time;
+      state.wordDuration = Math.min(0.65, 0.12 + word.length * 0.04);
+      state.vowel = /[ae]/i.test(word) ? 0.8 : 0.5;
+      state.rounded = /[ouw]/i.test(word);
     },
     setThinking(on) {
       state.thinking = on;
@@ -1045,26 +1055,24 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       face.idleMouth.visible = !skin && !portrait && !state.speaking;
       face.talkMouth.visible = !skin && !portrait && state.speaking;
 
-      if (state.speaking) {
-        face.talkMouth.scale.y = 0.12 + 0.38 * Math.abs(Math.sin(t * 10.5 + Math.sin(t * 3.3) * 2.2));
-      }
-
+      const wordPhase = (time - state.wordAt) / state.wordDuration;
+      const articulation = state.speaking && wordPhase >= 0 && wordPhase < 1
+        ? Math.sin(Math.PI * wordPhase) * state.vowel : 0;
+      const roundedVowel = state.rounded ? articulation : 0;
+      face.talkMouth.scale.y = 0.09 + articulation * 0.5;
+      face.talkMouth.scale.x = 1 - roundedVowel * 0.25;
       for (const brow of face.brows) {
         brow.position.y = brow.userData.baseY + talking * 0.0028 * Math.max(0, Math.sin(t * 4.1)) + think * 0.004;
       }
-
-      state.smile += ((state.expression === "smile" ? 0.62 : 0.025) - state.smile) * blend;
+      const smile = state.expression === "smile" ? 0.23 + 0.10 * Math.sin(t * 1.1) : 0.025;
+      state.smile += (smile - state.smile) * blend;
       state.frown += ((state.expression === "frown" ? 0.8 : 0) - state.frown) * blend;
-      const syllable = Math.sin(t*9.3+1.2*Math.sin(t*2.4));
-      const phraseAccent = .70+.30*Math.sin(t*2.8+.6*Math.sin(t*1.1));
-      const articulation = state.speaking ? Math.max(0, Math.abs(syllable)-.14)*phraseAccent : 0;
-      const roundedVowel = state.speaking ? Math.max(0, Math.sin(t*5.2+.42))*articulation : 0;
       if (!skin) portrait?.update({ yaw: (yaw - state.headYaw) * 0.62, pitch: pitch - state.headPitch,
         mouth: articulation * 0.80, round: roundedVowel, blink: Math.max(0, 1 - Math.abs((time - state.blinkUntil + 0.065) / 0.075)),
         smile: state.smile, frown: state.frown, brow: gesture * 0.0015 + think * 0.002 });
       if (state.contact && state.reach > 0.001) handshakeSolve(state.contact, state.reach, time);
       if (!skin) upperBody?.update();
-      skin?.update({ gripPoint:state.contact, reach:state.reach, stageTime:time, time: t, dt, speaking: state.speaking, blinking: time < state.blinkUntil, procPelvisY: pelvis.position.y });
+      skin?.update({ gripPoint:state.contact, reach:state.reach, stageTime:time, time: t, dt, articulation, blinking: time < state.blinkUntil, procPelvisY: pelvis.position.y });
     },
   };
 }

@@ -452,6 +452,8 @@ body[data-view="show"] .title-screen {
   color: #ffb4b4;
 }
 
+.slate-risk { margin: 16px auto; max-width: 52ch; font-size: 15px; line-height: 1.45; }
+
 .slate-note {
   margin: 8px 0 0;
   color: var(--text-dim);

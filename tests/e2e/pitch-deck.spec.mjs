@@ -12,7 +12,7 @@ test("HTML deck is generated, rendered in the set, synced, downloadable and rese
   const { deck } = await (await response).json();
   await expect(page.locator("body")).toHaveAttribute("data-view", "show");
   await page.keyboard.press("Space");
-  await expect(page.locator("#stage")).toHaveAttribute("data-deck-slides", "4");
+  await expect(page.locator("#stage")).toHaveAttribute("data-deck-slides", String(deck.slides.length));
   await expect(page.locator("#stage")).toHaveAttribute("data-deck-slide", "0");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
@@ -32,13 +32,13 @@ test("HTML deck is generated, rendered in the set, synced, downloadable and rese
     });
   }, deck);
   expect(pixels.every(p => p.bright > 5000)).toBe(true);
-  expect(new Set(pixels.map(p => p.png)).size).toBe(4);
+  expect(new Set(pixels.map(p => p.png)).size).toBe(deck.slides.length);
   await page.locator("body").click({ position: { x: 1100, y: 10 } });
   await expect(page.locator("#transport")).toHaveCSS("opacity", "0", { timeout: 6000 });
   await expect(page.locator("#caption")).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath("html-deck-in-studio.png") });
   await page.getByRole("button", { name: "Skip to verdict" }).press("Enter");
-  await expect(page.locator("#stage")).toHaveAttribute("data-deck-slide", "3");
+  await expect(page.locator("#stage")).toHaveAttribute("data-deck-slide", String(deck.slides.length - 1));
   const downloaded = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download HTML deck" }).click();
   const download = await downloaded;
@@ -51,7 +51,7 @@ test("HTML deck is generated, rendered in the set, synced, downloadable and rese
   await page.getByRole("button", { name: "Next pitch", exact: true }).click();
   await expect(page.locator("#stage")).toHaveAttribute("data-deck-slides", "0");
   await page.getByRole("button", { name: "Test", exact: true }).click();
-  await expect(page.locator("#stage")).toHaveAttribute("data-deck-slides", "4");
+  await expect(page.locator("#stage")).toHaveAttribute("data-deck-slides", String(deck.slides.length));
   await expect(page.locator("#stage")).toHaveAttribute("data-pitch", "barklight");
   expect(errors).toEqual([]);
   expect(external).toEqual([]);

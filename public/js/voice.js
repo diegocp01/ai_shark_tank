@@ -89,7 +89,7 @@ export function createVoice({ sharks = [] } = {}) {
               startTimeout = setTimeout(() => {
                 if (currentLine === line) synth.cancel();
                 finish();
-              }, 2500);
+              }, 8000);
             }
           },
         };

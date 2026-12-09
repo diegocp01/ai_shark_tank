@@ -166,6 +166,15 @@ export function createStudio({ mount, onFootfall }) {
   let time = 0;
   const founderMotion = { mode: "offstage", from: new THREE.Vector3(), to: new THREE.Vector3(), start: 0, duration: 0, face: -Math.PI / 2, onArrive: null };
   let handshakeId = null;
+  let releaseAt = Infinity;
+  function releaseHandshake() {
+    if (!handshakeId) return;
+    founder?.setHandshake(false);
+    sharks.get(handshakeId)?.setHandshake(false);
+    releaseAt = Infinity;
+    mount.dataset.founder = "standing";
+    setShot("profile");
+  }
   let entranceStyle = "hop";
   let previousFootstep = -1;
   let previousProgress = 0;
@@ -211,12 +220,14 @@ export function createStudio({ mount, onFootfall }) {
         return { pos: [3.1, 1.02, 5.7], target: [0.4, 1.0, -0.7], fov: 34, dolly: 0.35 };
       case "pitch-wide":
         return { pos: [-1.1, 1.64, -0.6], target: [5.95, 1.48, 1.05], fov: 43, dolly: 0.12 };
+      case "deck":
+        return { pos: [2.1, 1.95, 0.18], target: [6.5, 1.95, 2.2], fov: 34, dolly: 0 };
       case "product":
         return { pos: [4.22, 1.52, 0.82], target: [6.35, 1.23, 1.65], fov: 33, dolly: 0.12 };
       case "hallway":
         return { pos: [-0.35, 1.8, 0.7], target: [9.5, 1.32, -0.05], fov: 23, dolly: 0.3 };
       case "founder-close":
-        return { pos: [3.05, 1.62, -0.68 - 0.12 * side], target: [FOUNDER_MARK.x, 1.43, -0.1], fov: 29, dolly: 0.25 };
+        return { pos: [3.38, 1.58, 0.84 + 0.12 * side], target: [FOUNDER_MARK.x, 1.47, 0], fov: 29, dolly: 0.25 };
       case "shark-close": {
         const { position, forward } = seatOf(focusId);
         const right = rightOf(forward);
@@ -314,7 +325,7 @@ export function createStudio({ mount, onFootfall }) {
     camera.position.copy(shot.from).addScaledVector(shot.drift, progress);
 
     const isPortrait = ["founder-close", "shark-close", "shark-medium", "product"].includes(shot.name);
-    const fov = isPortrait && camera.aspect < 0.85 ? shot.fov * 1.28 : fitFov(shot.fov, camera.aspect, shot.name === "pitch-wide" ? 82 : 70);
+    const fov = shot.name === "deck" ? fitFov(34, camera.aspect, 130) : isPortrait && camera.aspect < 0.85 ? shot.fov * 1.28 : fitFov(shot.fov, camera.aspect, shot.name === "pitch-wide" ? 82 : 70);
 
     if (cut || camera.fov !== fov) {
       camera.fov = fov;
@@ -330,7 +341,7 @@ export function createStudio({ mount, onFootfall }) {
     const status = statuses.get(id) || "waiting";
 
     if (status === "out") {
-      return "sitCrossed";
+      return "sit";
     }
 
     if (["offer", "team", "countered"].includes(status)) {
@@ -540,6 +551,7 @@ export function createStudio({ mount, onFootfall }) {
     advance(ms) {
       time += ms / 1000;
       updateFounder(ms / 1000);
+      if (time >= releaseAt) releaseHandshake();
     },
     setPlayback(speed, status) {
       playbackSpeed = speed;
@@ -643,6 +655,7 @@ export function createStudio({ mount, onFootfall }) {
         const contact = position.clone().addScaledVector(forward, 0.77).setY(1.04);
         founder.setHandshake(true, contact);
         shark.setHandshake(true, contact);
+        releaseAt = time + 1.65;
       };
       if (durationMs === 0) {
         founder.setWalking(false, true);
@@ -655,6 +668,11 @@ export function createStudio({ mount, onFootfall }) {
         moveFounder(spot, durationMs, "approach", finishHandshake);
       }
     },
+    releaseHandshake,
+    sayWord(id, word) {
+      (id === "founder" ? founder : sharks.get(id))?.sayWord(word, time);
+    },
+    demoCue(cue) { set.board.demoCue(cue); },
     setSpeaker(actorId, { phase = "speaking", lookAt = null } = {}) {
       speakerId = actorId;
       speakerLookAt = lookAt;
@@ -681,11 +699,11 @@ export function createStudio({ mount, onFootfall }) {
       const variant = beat.index || 0;
 
       if (beat.kind === "verdict") {
-        return beat.tone === "deal" ? { name: founderMotion.mode === "approach" ? "deal-walk" : "handshake", focus: handshakeId } : { name: "pitch-wide" };
+        return beat.tone === "deal" ? { name: founderMotion.mode === "approach" ? "deal-walk" : releaseAt === Infinity ? "profile" : "handshake", focus: handshakeId } : { name: "pitch-wide" };
       }
 
       if (beat.speakerId === "narrator") {
-        return { name: "establishing" };
+        return { name: "panel" };
       }
 
       if (beat.kind === "entrance") {
@@ -703,7 +721,7 @@ export function createStudio({ mount, onFootfall }) {
       }
 
       if (beat.kind === "answer") {
-        return { name: "ots", focus: beat.targetId, variant };
+        return { name: variant % 3 === 0 ? "profile" : "founder-close", focus: "founder", variant };
       }
 
       if (beat.kind === "offer" || beat.kind === "out") {
@@ -736,6 +754,7 @@ export function createStudio({ mount, onFootfall }) {
       }
 
       handshakeId = null;
+      releaseAt = Infinity;
 
       for (const [id, character] of sharks) {
         character.setPose(RESTING_POSE[id] || "sit");
@@ -781,6 +800,9 @@ function createNullStudio(mount) {
     handshake() {
       mount.dataset.founder = "handshake";
     },
+    releaseHandshake() { mount.dataset.founder = "standing"; mount.dataset.shot = "profile"; },
+    demoCue: noop,
+    sayWord: noop,
     setSpeaker: noop,
     setSharkStatus: noop,
     setShot(name) {

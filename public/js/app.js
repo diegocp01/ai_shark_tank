@@ -408,6 +408,15 @@ function splitCaptions(line) {
     }
   }
   if (words.length) chunks.push({ start, text: words.join(" ") });
+  if (chunks.length > 1 && !chunks.at(-1).text.includes(" ")) {
+    const tail = chunks.pop();
+    const previous = chunks.at(-1);
+    const split = previous.text.lastIndexOf(" ", previous.text.length - 14);
+    if (split > 0) {
+      chunks.push({ start: previous.start + split + 1, text: previous.text.slice(split + 1) + " " + tail.text });
+      previous.text = previous.text.slice(0, split);
+    } else previous.text += " " + tail.text;
+  }
   return chunks;
 }
 
@@ -504,6 +513,7 @@ function renderVerdict() {
         <li>Difficulty <b>${DIFFICULTY[report.difficulty]}</b></li>
         <li>To start <b>${formatMoneyShort(report.minimumInitialInvestmentUsd)}</b></li>
       </ul>
+      <p class="slate-risk">${escapeHtml(report.summary)} ${escapeHtml(report.firstSaleNote || report.biggestRisk)}</p>
       <div class="slate-actions">
         <button class="primary" type="button" data-action="replay">${icon("restart")}Watch again</button>
         <button type="button" data-action="new-pitch">${icon("next")}Next pitch</button>
@@ -569,6 +579,22 @@ function buildDirector() {
   state.director?.destroy();
   let pitchIntroShown = false;
   let voiceCaptionBeat = null;
+  let lastWord = -1;
+  let revealOffset = -1;
+
+  function trackWords(beat, offset, spoken) {
+    const start = beat.text.lastIndexOf(" ", Math.max(0, offset - 1)) + 1;
+    if (start !== lastWord) {
+      lastWord = start;
+      const word = beat.text.slice(start).split(/\s/, 1)[0];
+      studio.sayWord(beat.speakerId, word);
+    }
+    if (beat.kind === "demo") {
+      const cue = /mail truck|treat drawer/i.exec(beat.text);
+      if (cue && offset >= cue.index) studio.demoCue(cue[0]);
+    }
+    if (spoken && revealOffset >= 0 && offset >= revealOffset) state.director.reveal(beat);
+  }
   let jumpedToEnd = false;
 
   state.director = createDirector({
@@ -576,6 +602,7 @@ function buildDirector() {
     speed: state.speed,
     hooks: {
       onAdvance(ms) {
+        voice?.tick?.();
         studio.advance(ms);
       },
       onStatus(status) {
@@ -585,6 +612,10 @@ function buildDirector() {
       },
       onBeatStart(beat, { index, timing, silent }) {
         voiceCaptionBeat = null;
+        lastWord = -1;
+        const effect = beat.effects?.[0];
+        const term = effect?.offer ? formatPercent(effect.offer.equityPct) : null;
+        revealOffset = term ? beat.text.lastIndexOf(term) : effect?.type === "out" ? beat.text.toLowerCase().lastIndexOf("out") : -1;
         renderProgress(index - 1);
         studio.showDeckSlide(deckSlideAtBeat(state.deck, index));
 
@@ -598,7 +629,9 @@ function buildDirector() {
         }
 
         if (index === 0) sound.cue("opening");
-        const shot = studio.shotForBeat(beat);
+        const slide = state.deck?.slides[deckSlideAtBeat(state.deck, index)];
+        const shot = beat.kind === "answer" && slide?.beatId === beat.id
+          ? { name: "deck" } : studio.shotForBeat(beat);
         studio.setShot(shot.name, shot.focus, shot.variant);
         setCaption(beat);
 
@@ -649,7 +682,10 @@ function buildDirector() {
         studio.setSpeaker(beat.speakerId, { phase: voice?.live && state.voiceOn ? "waiting" : "speaking", lookAt: beat.targetId });
       },
       onType(beat, text) {
-        if (voiceCaptionBeat !== beat) setCaptionText(text);
+        if (voiceCaptionBeat !== beat) {
+          trackWords(beat, text.length, false);
+          setCaptionText(text);
+        }
       },
       onLanded(beat, { silent }) {
         const previous = state.board;
@@ -689,15 +725,22 @@ function buildDirector() {
       },
       onSpeak(beat, speed) {
         if (!state.voiceOn) return null;
-        if (voice.live) return voice.speak(beat.speakerId, beat.text, speed, beat.id);
+        if (!voice.available) return null;
+        voiceCaptionBeat = beat;
         const director = state.director;
-        return voice?.speak(beat.speakerId, beat.text, speed, offset => {
+        const onWord = offset => {
           if (state.director !== director || director.state.beat !== beat) return;
           voiceCaptionBeat = beat;
+          if (!voice.live) director.speechProgress(beat);
+          trackWords(beat, offset, !voice.live);
           setCaptionText(beat.text.slice(0, offset));
-        }).then(() => {
+        };
+        const speech = voice.live ? voice.speak(beat.speakerId, beat.text, speed, beat.id, onWord)
+          : voice.speak(beat.speakerId, beat.text, speed, onWord);
+        return speech.then(() => {
           if (state.director === director && director.state.beat === beat && voiceCaptionBeat === beat) {
             setCaptionText(beat.text);
+            trackWords(beat, beat.text.length, false);
             studio.setSpeaker(null);
           }
         });
@@ -722,6 +765,7 @@ function buildDirector() {
           const winner = state.episode.result.sharkIds?.[0];
           if (deal && winner) {
             studio.handshake(winner, 0);
+            studio.releaseHandshake();
           } else {
             studio.placeFounder("offstage");
             studio.setShot("panel");

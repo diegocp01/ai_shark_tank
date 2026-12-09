@@ -42,6 +42,7 @@ export const PRESET_PITCHES = [
         "See the ring on the collar? This is my dog waiting at the window. Blue. Now he hears the treat drawer. That flash on the ring? Every lamp in my apartment just did that.",
         "Here's a recording from my dog's collar. The ring stays blue until the mail truck pulls up. Then every lamp at home changes color. His tail is practically running my apartment.",
       ],
+      investmentCase: "The lights make a good demo. What I’d invest in is the record of how the dog behaves when the owner is away.",
       challenge: "Isn't your biggest competitor a dog with a tail?",
       reply: "My dog's tail can't tell me he spent three hours pacing while I was at work. The collar saves the pattern so I can see what I missed.",
       withDeal: "Wait until the dog sees the lights tonight.",

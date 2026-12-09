@@ -84,6 +84,7 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
 
     const beat = currentBeat();
     state.landed = true;
+    if (state.stage === "holding" && beat.effects?.length) state.elapsed = 0;
     call("onType", beat, beat.text || "");
     call("onLanded", beat, { silent });
   }
@@ -182,12 +183,13 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
         }
 
         spend(Math.max(0, remaining));
-        land();
+        if (state.speechDone) land();
         state.stage = "holding";
         state.elapsed = 0;
         continue;
       }
 
+      if (state.speechDone && !state.landed) land();
       const hold = Math.min(budget, timing.holdMs - state.elapsed);
       state.elapsed += hold;
       spend(hold);
@@ -204,6 +206,10 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
         if (speechGraceMs > 0.001) return;
         state.speechDone = true;
         call("onSpeechTimeout", beat);
+      }
+      if (!state.landed) {
+        land();
+        if (beat.effects?.length) continue;
       }
       endBeat();
     }
@@ -244,6 +250,12 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
       return { ...state, beat: currentBeat() };
     },
     step,
+    speechProgress(beat) {
+      if (currentBeat() === beat && !state.speechDone) speechGraceMs = Math.max(speechGraceMs, 12000);
+    },
+    reveal(beat) {
+      if (currentBeat() === beat && state.status === "playing") land();
+    },
     play() {
       if (state.status === "finished") {
         return;

@@ -71,7 +71,9 @@ export function buildFeasibilityReport(pitch) {
 
   let timeToFirstRevenue = "1 month";
 
-  if (difficulty === "hard" || ["hardware", "climate", "health"].includes(pitch.category)) {
+  if (pitch.metrics.revenueTtmUsd > 0) {
+    timeToFirstRevenue = "Already generating revenue";
+  } else if (difficulty === "hard" || ["hardware", "climate", "health"].includes(pitch.category)) {
     timeToFirstRevenue = "more than 1 month";
   } else if (difficulty === "easy" || ["software", "consumer"].includes(pitch.category)) {
     timeToFirstRevenue = "2 weeks";
@@ -88,6 +90,11 @@ export function buildFeasibilityReport(pitch) {
   const weaknesses = ranked.slice(-2).reverse();
   const isGoodBusiness = feasibilityPercent >= 58 ? "yes" : "no";
 
+  const firstSale = pitch.metrics.priceUsd - pitch.metrics.unitCostUsd - pitch.metrics.cacUsd;
+  const firstSaleNote = firstSale >= 0
+    ? `A first sale leaves ${formatMoneyFull(firstSale)} before overhead after unit cost and customer acquisition.`
+    : `After unit cost and customer acquisition, a first sale loses ${formatMoneyFull(-firstSale)} before overhead.`;
+
   return {
     feasibilityPercent,
     isGoodBusiness,
@@ -98,6 +105,7 @@ export function buildFeasibilityReport(pitch) {
       isGoodBusiness === "yes"
         ? `${pitch.startupName} has a credible path, led by ${STRENGTH_PHRASES[strengths[0].id]} and ${STRENGTH_PHRASES[strengths[1].id]}. ${capitalize(WEAKNESS_PHRASES[weaknesses[0].id])}, and that will decide how big it gets.`
         : `${pitch.startupName} is a tough business as pitched: ${WEAKNESS_PHRASES[weaknesses[0].id]} and ${WEAKNESS_PHRASES[weaknesses[1].id]}.`,
+    firstSaleNote,
     biggestRisk: `${pitch.story.weakness}.`,
     strengths,
     weaknesses,
@@ -147,9 +155,9 @@ export function buildFeasibilityMarkdown(pitch, report, { episode = null, footer
     `| Good business idea | ${report.isGoodBusiness} |`,
     `| Minimum initial investment | ${formatMoneyFull(report.minimumInitialInvestmentUsd)} |`,
     `| Difficulty | ${report.difficulty} |`,
-    `| Time to first money if done right | ${report.timeToFirstRevenue} |`,
+    `| Revenue status | ${report.timeToFirstRevenue} |`,
     "",
-    `**Summary:** ${report.summary}`,
+    `**Summary:** ${report.summary} ${report.firstSaleNote || ""}`.trimEnd(),
     "",
     `**Biggest risk:** ${report.biggestRisk}`,
     "",

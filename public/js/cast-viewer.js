@@ -102,9 +102,16 @@ async function start() {
   actors.forEach(b => b.onclick = () => select(b));
   modes.forEach(b => b.onclick = () => express(b.dataset.mode));
   select(actors.find(b => "#" + b.dataset.actor === location.hash) ?? actors[0]);
+  const previewWords = ["Welcome", "to", "the", "tank"];
+  let previousWord = -1;
   renderer.setAnimationLoop(() => {
     const dt = Math.min(0.05, clock.getDelta());
     const time = reducedMotion.matches && mode !== "talk" ? 1.2 : clock.elapsedTime;
+    const word = Math.floor(time * 3);
+    if (mode === "talk" && word !== previousWord) {
+      current?.sayWord(previewWords[word % previewWords.length], time);
+      previousWord = word;
+    }
     current?.update(dt, time);
     renderer.render(scene, camera);
   });

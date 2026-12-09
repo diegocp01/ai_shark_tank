@@ -52,10 +52,17 @@ export function createOpenAIVoice({ onError = () => {}, onActivity = () => {} } 
       session = speech;
     },
     prefetch(beat) { if (session && beat && !paused) void load(beat.id).catch(() => {}); },
-    speak(speakerId, text, speed = 1, beatId) {
+    // TTS provides audio without word timings. Estimate caption position from
+    // the decoded clip, and let its real end signal release investment decisions.
+    tick() {
+      if (!source || !active?.onWord || paused) return;
+      const elapsed = active.offset + (context.currentTime - active.startedAt) * active.speed;
+      active.onWord(Math.min(active.length, Math.floor(active.length * elapsed / active.buffer.duration)));
+    },
+    speak(speakerId, text, speed = 1, beatId, onWord) {
       complete(); const turn = ++serial;
       return new Promise(resolve => {
-        active = { resolve, speakerId, speed: Math.min(2, Math.max(.6, speed)), offset: 0, buffer: null };
+        active = { resolve, speakerId, length: text.length, onWord, speed: Math.min(2, Math.max(.6, speed)), offset: 0, buffer: null };
         const task = active;
         void (async () => {
           try {

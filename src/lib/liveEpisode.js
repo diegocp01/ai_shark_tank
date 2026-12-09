@@ -5,7 +5,7 @@ import { SHARK_PROFILES } from "./sharkProfiles.js";
 import { AIError } from "./openai/client.js";
 import { formatOfferFull, impliedValuation } from "../shared/format.js";
 
-export const ACTOR_PROVIDERS = Object.freeze({ founder: "openai", rex: "openai", luna: "anthropic", max: "anthropic", vera: "openai", wes: "anthropic" });
+export const ACTOR_PROVIDERS = Object.freeze({ founder: "openai", rex: "openai", luna: "anthropic", max: "anthropic", vera: "openai", wes: "openai" });
 const ajv = new Ajv();
 const object = properties => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 const text = { type: "string", minLength: 1, maxLength: 500 };
@@ -68,7 +68,7 @@ export async function createLiveEpisode(pitch, seed, clients) {
   const sameOffer = (a, b) => a && b && a.cashUsd === b.cashUsd && a.equityPct === b.equityPct;
   const invalid = () => { throw new AIError("The generated negotiation contained inconsistent terms. No episode was published."); };
   say("narrator", "narration", "intro", `Tonight in the tank: ${pitch.startupName}. Five AI investors are ready.`);
-  say("founder", "entrance", "intro", `Hi, Sharks. I'm ${pitch.founder.name}, founder of ${pitch.startupName}.`);
+  say("founder", "entrance", "intro", `Hi, Sharks. I'm ${pitch.founder.name}, founder of ${pitch.startupName}. We make ${pitch.productName}.`);
   const opening = await turn("founder", "opening", TURN_SCHEMAS.opening);
   say("founder", "pitch", "pitch", `I'm seeking ${formatOfferFull({ cashUsd: pitch.askUsd, equityPct: pitch.equityPct })}. ${opening.problem}`);
   say("founder", "pitch", "pitch", opening.traction);
@@ -80,7 +80,7 @@ export async function createLiveEpisode(pitch, seed, clients) {
   }
   const offers = {};
   for (const profile of SHARK_PROFILES) {
-    const decision = await turn(profile.id, "decision", TURN_SCHEMAS.decision, { instruction: "Independently decide whether to invest. Set offer to null if out; otherwise choose cashUsd and equityPct." });
+    const decision = await turn(profile.id, "decision", TURN_SCHEMAS.decision, { instruction: "Independently decide whether to invest. Explain what specific business evidence led to your decision. Set offer to null if out; otherwise choose cashUsd and equityPct." });
     if ((decision.action === "offer") !== Boolean(decision.offer)) invalid();
     if (decision.offer) {
       offers[profile.id] = terms(decision.offer);
@@ -100,7 +100,7 @@ export async function createLiveEpisode(pitch, seed, clients) {
   if (choice.action === "counter") {
     const id = choice.sharkId, counter = terms(choice.offer);
     say("founder", "counter", "negotiation", `${choice.reason} ${profiles[id].displayName}, would you do ${formatOfferFull(counter)}?`, [{ type: "counter", sharkId: id, offer: counter }], id);
-    const reply = await turn(id, "response", TURN_SCHEMAS.response, { counter, currentOffer: offers[id], instruction: "Accept the exact counter, revise with new terms, or go out with null offer." });
+    const reply = await turn(id, "response", TURN_SCHEMAS.response, { counter, currentOffer: offers[id], instruction: "Explain your decision with a specific fact from the pitch. Accept the exact counter, revise with new terms, or go out with null offer." });
     if (reply.action === "out") {
       if (reply.offer !== null) invalid();
       delete offers[id];

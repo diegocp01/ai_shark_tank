@@ -30,6 +30,8 @@ export const mockDeckProvider = {
     const opportunity = demonstration ? pitch.howItWorks : opening.text.replace(/^I'm seeking[^.]*\.\s*/, "");
     const traction = demonstration ? pitch.proofPoint : followUp.text;
     const negotiation = beats.find((beat) => beat.phase === "negotiation") || beats.at(-1);
+    const marginAnswer = beats.find(beat => beat.kind === "answer" && /gross margin/i.test(beat.text));
+    const m = pitch.metrics;
     const metric = (value, label) => `<div style="flex:1;padding:26px;background-color:#20353e;border-radius:12px"><strong style="display:block;font-size:52px;color:#d5b780">${escape(value)}</strong><p style="font-size:23px;margin:14px 0 0">${escape(label)}</p></div>`;
     return {
       title: `${pitch.startupName} — founder deck`,
@@ -37,7 +39,13 @@ export const mockDeckProvider = {
         { title: pitch.startupName, beatId: beats[0].id, html: frame(pitch.startupName, "01 / THE COMPANY", heading(pitch.productName) + paragraph(pitch.tagline)) },
         { title: "The opportunity", beatId: opening.id, html: frame(pitch.startupName, "02 / THE OPPORTUNITY", heading(pitch.tagline) + paragraph(opportunity)) },
         { title: "Traction", beatId: followUp.id, html: frame(pitch.startupName, "03 / TRACTION", heading("The business, today.") + `<div style="display:flex;gap:22px;margin-bottom:28px">${metric(money(pitch.metrics.revenueTtmUsd), "Trailing annual revenue")}${metric(`${pitch.metrics.growthMoMPct}%`, "Monthly growth")}${metric(pitch.metrics.customers.toLocaleString("en-US"), pitch.metrics.customerNoun || "Customers")}</div>` + paragraph(traction)) },
-        { title: "The ask", beatId: negotiation.id, html: frame(pitch.startupName, "04 / THE ASK", heading(`${money(pitch.askUsd)} for ${pitch.equityPct}%`) + paragraph(`Building ${pitch.startupName} with the right partner.`) + `<p style="font-size:28px;color:#d5b780;margin-top:32px">${money(pitch.valuationUsd)} implied valuation</p>`) },
+        ...(marginAnswer ? [{
+          title: "Unit economics", beatId: marginAnswer.id,
+          html: frame(pitch.startupName, "UNIT ECONOMICS", heading("Inside one sale") +
+            `<div style="display:flex;gap:22px;margin-bottom:28px">${metric(money(m.priceUsd), "Sale price")}${metric(money(m.unitCostUsd), "Unit cost")}${metric(money(m.cacUsd), "Customer acquisition")}</div>` +
+            paragraph(`${money(m.priceUsd - m.unitCostUsd - m.cacUsd)} left on the first sale before overhead.`)),
+        }] : []),
+        { title: "The ask", beatId: negotiation.id, html: frame(pitch.startupName, "THE ASK", heading(`${money(pitch.askUsd)} for ${pitch.equityPct}%`) + paragraph(`Building ${pitch.startupName} with the right partner.`) + `<p style="font-size:28px;color:#d5b780;margin-top:32px">${money(pitch.valuationUsd)} implied valuation</p>`) },
       ],
     };
   },
