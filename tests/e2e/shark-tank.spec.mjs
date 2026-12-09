@@ -27,20 +27,20 @@ async function waitForVerdict(page) {
 }
 
 test.describe("title screen", () => {
-  test("shows the lineup over the live 3D studio", async ({ page }, testInfo) => {
+  test("shows the lineup without allocating the 3D studio", async ({ page }, testInfo) => {
     await page.goto("/");
 
     await expect(page.getByRole("heading", { name: "AI Shark Tank" })).toBeVisible();
-    await expect(page.locator(".stage canvas")).toBeVisible();
+    await expect(page.locator(".stage canvas")).toHaveCount(0);
     await expect(page.locator(".stage")).toHaveAttribute("data-mood", "lobby");
-    await expect(page.locator('#lobby .start-modes button')).toHaveCount(2);
+    await expect(page.locator('#lobby .start-modes button')).toHaveCount(3);
     await expect(page.getByRole('button', {name:'Test', exact:true})).toBeEnabled();
     await expect(page.getByRole('button', {name:'API', exact:true})).toBeDisabled();
     await expect(page.locator('#lobby input:visible, #lobby textarea:visible, #lobby select:visible')).toHaveCount(0);
     await expect(page.locator('.cast-row')).toHaveCount(6);
     await expect(page.locator('[data-actor="rex"]')).toContainText('Kevin O’Leary');
-    await expect(page.locator('[data-actor="rex"]')).toContainText('GPT-6.1 Sol');
-    await expect(page.locator('[data-actor="luna"]')).toContainText('Claude Sonnet 5.5');
+    await expect(page.locator('[data-actor="rex"]')).toContainText('GPT-6.2 Sol');
+    await expect(page.locator('[data-actor="luna"]')).toContainText('Claude Opus 5.5');
 
     // No dashboard chrome: the show itself has no panels.
     await expect(page.locator(".player")).toBeHidden();
@@ -49,15 +49,15 @@ test.describe("title screen", () => {
     await expect(page.locator('[data-actor="rex"]')).toBeVisible();
   });
 
-  test("seats the rigged Kevin, Lori, Barbara, and Mark models in their chairs", async ({ page }) => {
-    // Full quality loads rigged models; software WebGL is slow, so allow extra time.
-    test.setTimeout(150_000);
+  test("full quality uses the same compact cast during playback", async ({page}) => {
+    const assets = [];
+    page.on("request", request => { if (request.url().includes("/models/")) assets.push(request.url()); });
     await page.goto("/?quality=high");
-    await expect(page.locator(".stage")).toHaveAttribute("data-quality", "high");
-    await expect(page.locator(".stage")).toHaveAttribute("data-rex-model", "kevin", { timeout: 120_000 });
-    await expect(page.locator(".stage")).toHaveAttribute("data-luna-model", "lori", { timeout: 120_000 });
-    await expect(page.locator(".stage")).toHaveAttribute("data-vera-model", "barbara", { timeout: 120_000 });
-    await expect(page.locator(".stage")).toHaveAttribute("data-wes-model", "mark", { timeout: 120_000 });
+    await page.locator("#test-button").click();
+    await expect(page.locator("#stage")).toHaveAttribute("data-quality","high");
+    await expect(page.locator("#stage canvas")).toBeVisible();
+    await expect.poll(() => assets.some(url => url.endsWith("broad.glb"))).toBe(true);
+    expect(assets.some(url => url.endsWith("-rigged.glb"))).toBe(false);
   });
 
   test("Surprise me and pitch selection prepare a scripted Test without starting a show", async ({ page }) => {
@@ -160,7 +160,7 @@ test.describe("full episode", () => {
     await expect(page.locator(".stage")).toHaveAttribute("data-founder", /exit|offstage/);
   });
 
-  test("Test starts with one click and returns to the two choices", async ({ page }) => {
+  test("Test starts with one click and returns to the start options", async ({ page }) => {
     await page.goto(`/?${FAST}`);
     const generated=page.waitForRequest(r=>r.url().endsWith('/api/episodes'));
     await enterTheTank(page);
@@ -169,7 +169,7 @@ test.describe("full episode", () => {
     const dialog=await waitForVerdict(page);
     await dialog.getByRole('button',{name:'Next pitch'}).click();
     await expect(page.locator('body')).toHaveAttribute('data-view','lobby');
-    await expect(page.locator('#lobby .start-modes button')).toHaveCount(2);
+    await expect(page.locator('#lobby .start-modes button')).toHaveCount(3);
   });
 });
 
@@ -220,7 +220,7 @@ test.describe("playback", () => {
       Object.defineProperty(window, "speechSynthesis", {
         configurable: true,
         value: {
-          getVoices: () => [{ name: "Test Voice", lang: "en-US", localService: true }],
+          getVoices: () => ["Daniel","Samantha"].map(name => ({name, lang: "en-US", localService: true})),
           addEventListener() {},
           speak(utterance) {
             window.__spoken.push(utterance.text);
@@ -258,7 +258,7 @@ test.describe("playback", () => {
     await page.getByRole("button", { name: "Lobby" }).click();
 
     await expect(page.locator("body")).toHaveAttribute("data-view", "lobby");
-    await expect(page.locator("#lobby .start-modes button")).toHaveCount(2);
+    await expect(page.locator("#lobby .start-modes button")).toHaveCount(3);
     await expect(page.getByRole("button", { name: "Test", exact: true })).toBeEnabled();
   });
 });

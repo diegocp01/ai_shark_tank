@@ -56,17 +56,17 @@ export function createModelDeckProvider({ generate }) {
   if (typeof generate !== "function") throw new TypeError("A generate callback is required.");
   return {
     id: "model-html", label: "Model HTML deck", live: true,
-    async generateDeck({ episode }) {
+    async generateDeck({ episode, signal }) {
       return generate({
         system: "Create a 1280x720 HTML pitch deck. Return a JSON object with title and 1–8 slides, each with title, beatId and html. Use only inline CSS, semantic HTML and no scripts, external assets, links or images. The first slide must start at the first beat; use distinct beatIds in chronological order. Use only supplied business facts; these are simulated, not verified claims. Keep each slide concise and readable on a television.",
-        episode,
+        episode, signal,
       });
     },
   };
 }
 
-export async function createPitchDeck(episode, provider = mockDeckProvider) {
-  const raw = await provider.generateDeck({ episode });
+export async function createPitchDeck(episode, provider = mockDeckProvider, signal) {
+  const raw = await provider.generateDeck({ episode, signal });
   if (!raw || typeof raw.title !== "string" || !Array.isArray(raw.slides) || raw.slides.length < 1 || raw.slides.length > 8) throw new Error("Invalid deck structure.");
   let previous = -1;
   const slides = raw.slides.map((slide, index) => {

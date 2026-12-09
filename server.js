@@ -93,7 +93,7 @@ function sendError(res, error, fallbackMessage) {
   return res.status(500).json({ detail: fallbackMessage });
 }
 
-export function createApp({ deckProvider = mockDeckProvider, episodeProvider = getEpisodeProvider(), speechService = null, generateIdea = null, aiSettings = null } = {}) {
+export function createApp({ deckProvider = mockDeckProvider, episodeProvider = getEpisodeProvider(), speechService = null, generateIdea = null, aiSettings = null, budgetProviders = null } = {}) {
   const app = express();
   const provider = episodeProvider;
   let generating = 0;
@@ -115,9 +115,9 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
     res.json({ status: "ok", provider: provider.id });
   });
 
-  function apiAvailability() {
-    if (!provider.live || !generateIdea) return { available: false, reason: "API mode is not configured on this server." };
-    try { provider.assertConfigured?.(); return { available: true, reason: null }; }
+  function apiAvailability(cast = provider, invent = generateIdea) {
+    if (!cast?.live || !invent) return { available: false, reason: "API mode is not configured on this server." };
+    try { cast.assertConfigured?.(); return { available: true, reason: null }; }
     catch (error) { return { available: false, reason: error instanceof AIError ? error.message : "API mode is not configured." }; }
   }
 
@@ -128,7 +128,7 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
       speech: speechService?.describe() || { provider: "device" },
       generation: aiSettings,
       cast: aiSettings?.cast || describeCast(),
-      modes: { api: apiAvailability(), test: { available: true } },
+      modes: { api: apiAvailability(), test: { available: true }, budget: apiAvailability(budgetProviders?.episodeProvider ?? null, budgetProviders?.generateIdea ?? null) },
       sharks: SHARK_PROFILES.map(toPublicShark),
       pitches: PRESET_PITCHES.map(summarizePitch),
       phases: PHASES,
@@ -158,43 +158,67 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
   app.post("/api/episodes", async (req, res) => {
     if (generating >= 2) return res.status(429).json({ detail: "The studio is already preparing a show. Please wait." });
     generating++;
+    const controller = new AbortController();
+    res.on("close", () => { if (!res.writableEnded) controller.abort(); });
+    const streaming = ["budget", "api"].includes(req.body?.mode) && req.get("accept") === "application/x-ndjson";
+    const emit = event => res.write(JSON.stringify(event) + "\n");
+    const progress = message => {
+      controller.signal.throwIfAborted();
+      if (streaming) emit({type: "progress", message});
+    };
     try {
       const mode = req.body?.mode;
-      if (mode !== undefined && !["api", "test"].includes(mode)) throw new RequestError("Choose API or Test.");
+      if (mode !== undefined && !["api", "test", "budget"].includes(mode)) throw new RequestError("Choose API, Budget test or Test.");
       let request;
-      if (mode === "api") {
-        const availability = apiAvailability();
+      const testMode = mode === "test";
+      const budgetMode = mode === "budget";
+      const cast = budgetMode ? budgetProviders?.episodeProvider : testMode ? getEpisodeProvider() : provider;
+      let generated;
+      if (mode === "api" || budgetMode) {
+        const invent = budgetMode ? budgetProviders?.generateIdea : generateIdea;
+        const availability = apiAvailability(cast ?? null, invent ?? null);
         if (!availability.available) throw new AIError(availability.reason, 503);
-        // The model invents the idea inside the production request. The browser
-        // supplies no theme, idea, preset or seed for an API show.
-        const generated = await generateIdea();
+        if (streaming) res.type("application/x-ndjson").set("Cache-Control", "no-store");
+        progress("Inventing a startup idea…");
+        generated = await invent(undefined, controller.signal);
+        progress("Developing the founder’s pitch…");
         request = readEpisodeRequest({ idea: generated.idea, seed: DEFAULT_SEED });
-      } else if (mode === "test") {
+      } else if (testMode) {
         request = readEpisodeRequest({
           pitchId: req.body.pitchId || PRESET_PITCHES[0].id,
           idea: req.body.idea,
           seed: req.body.seed,
         });
       } else request = readEpisodeRequest(req.body); // Older programmatic clients.
-      const testMode = mode === "test";
-      const episode = await (testMode ? getEpisodeProvider() : provider).createEpisode(request);
-      const deck = await createPitchDeck(episode, testMode ? mockDeckProvider : deckProvider);
+      const episode = await cast.createEpisode(request, {signal: controller.signal, progress, independentDecisions: budgetMode});
+      if (generated) episode.generation = { ...episode.generation, mode, idea: generated.generation };
+      progress("Preparing the pitch deck…");
+      const deck = await createPitchDeck(episode, testMode || budgetMode ? mockDeckProvider : deckProvider, controller.signal);
+      controller.signal.throwIfAborted();
       const archive = await recordEpisode(episode);
       const footer = archive ? formatAllTimeStatsForReport(archive) : "";
 
-      res.json({
+      const payload = {
         episode,
         deck,
-        speech: !testMode ? speechService?.register(episode) || null : null,
+        speech: !testMode && !budgetMode ? speechService?.register(episode) || null : null,
         allTime: archive ? summarizeAllTimeStats(archive) : null,
         download: {
           fileName: buildReportFileName(episode.pitch.startupName),
           mimeType: MARKDOWN_MIME,
           content: buildFeasibilityMarkdown(episode.pitch, episode.report, { episode, footer }),
         },
-      });
+      };
+      if (streaming) { emit({type: "episode", payload}); res.end(); }
+      else res.json(payload);
     } catch (error) {
-      sendError(res, error, "Something went wrong while producing the episode.");
+      if (controller.signal.aborted) return;
+      controller.abort();
+      if (res.headersSent) {
+        const message = error instanceof AIError ? error.message : "Could not finish producing this episode. Please try again.";
+        emit({type: "error", message});
+        res.end();
+      } else sendError(res, error, "Something went wrong while producing the episode.");
     } finally { generating--; }
   });
 
@@ -262,7 +286,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (mode !== "mock") {
     const client = createOpenAIClient({ apiKey: process.env.OPENAI_API_KEY });
     const anthropic = createAnthropicClient({ apiKey: process.env.ANTHROPIC_API_KEY });
-    options = { ...createLiveProviders(client, anthropic), speechService: createSpeechService(client), aiSettings: { ...client.settings, cast: describeCast({ openai: client, anthropic }) } };
+    const astra = createOpenAIClient({ apiKey: process.env.OPENAI_API_KEY, model: "gpt-6.2-astra", tier: "default" });
+    const sol = createOpenAIClient({ apiKey: process.env.OPENAI_API_KEY, model: "gpt-6.2-sol", effort: "low", tier: "default" });
+    const luna = createOpenAIClient({ apiKey: process.env.OPENAI_API_KEY, model: "gpt-6-luna", effort: "low", tier: "default" });
+    const haiku = createAnthropicClient({ apiKey: process.env.ANTHROPIC_API_KEY, model: "claude-haiku-5-5", effort: "low" });
+    options = {
+      ...createLiveProviders(client, anthropic, astra),
+      budgetProviders: createLiveProviders(luna, haiku, sol),
+      speechService: createSpeechService(client),
+      aiSettings: { ...client.settings, idea: astra.settings, cast: describeCast({ openai: client, anthropic }),
+        budget: { idea: sol.settings, cast: describeCast({ openai: luna, anthropic: haiku }) } },
+    };
   }
   createApp(options).listen(port, "127.0.0.1", () => {
     console.log(`AI Shark Tank studio running at http://127.0.0.1:${port}`);

@@ -391,13 +391,24 @@ function oralLining(face, rims, material) {
 }
 
 export async function installPortrait({ head, look, materials, seed, stillNeeded }) {
-  const source = await load(look.lashes || look.top === 'dress' || look.top === 'blazer' ? 'oval' : 'broad');
+  const source = await load(look.faceShape || (look.lashes || look.top === 'dress' || look.top === 'blazer' ? 'oval' : 'broad'));
   if (!source || !stillNeeded()) return null;
   const group = new THREE.Group();
   group.name = 'Anatomical portrait';
   const geometry = source.geometry.clone();
   const panel = fitPanel(geometry,source.userData,look);
   const guide = panel?.guide || source.userData;
+  // Lift the skull off the shirt and taper the mandible toward the chin.
+  // Lengthen only the exposed neck; the lowest skin ring stays inside the collar.
+  const points = geometry.attributes.position;
+  const lift = .014;
+  group.position.y = lift;
+  for (let i = 0; i < points.count; i++) {
+    const x = points.getX(i), y = points.getY(i), z = points.getZ(i);
+    const base = 1 - THREE.MathUtils.smoothstep(y,-.160,-.079);
+    const jaw = Math.exp(-(((y+.071)/.033)**2)) * THREE.MathUtils.smoothstep(z,-.025,.045);
+    points.setXYZ(i,x*(1-.10*jaw-.12*base), y-lift*base, z*(1-.13*base)-.004*base);
+  }
   geometry.computeVertexNormals();
   const pigment = panel ? {...look, skin:'#ffffff', lipstick:'#ffffff', beard:null} : look;
   paintFace(geometry, pigment, seed, guide.lipRims[0]);
@@ -415,7 +426,7 @@ export async function installPortrait({ head, look, materials, seed, stillNeeded
   for (let i = 0; i < positions.count; i++) {
     const y = positions.getY(i), z = positions.getZ(i);
     const jaw = THREE.MathUtils.smoothstep(z,.005,.064);
-    const anchor = 1-THREE.MathUtils.smoothstep(y,-.150,-.064-.045*jaw);
+    const anchor = 1-THREE.MathUtils.smoothstep(y,-.147-lift,-.064-.045*jaw);
     indices[i*4+1] = 1;
     weights[i*4] = 1-anchor; weights[i*4+1] = anchor;
   }
@@ -505,25 +516,33 @@ export async function installPortrait({ head, look, materials, seed, stillNeeded
     }
     crowns.push(tooth);
   }
-  group.add(new THREE.Mesh(mergeGeometries(crowns), materials.teeth));
+  const teeth = new THREE.Mesh(mergeGeometries(crowns), materials.teeth);
+  teeth.scale.x = panel?.profile.lipWidth || 1;
+  group.add(teeth);
   crowns.forEach((part) => part.dispose());
   const variation = panel ? 0 : Math.sin(seed*7.5+look.suit.charCodeAt(2));
   group.scale.set(1 + 0.035*variation, 1 - 0.025*variation, 1);
   group.traverse((part) => { if (part.isMesh) part.castShadow = !panel || !part.material.transparent; });
   head.add(group);
+  const pivot = head.parent, neck = pivot.parent, spine = neck.parent;
+  const bindPosition = new THREE.Vector3().copy(neck.position).add(pivot.position).add(head.position)
+    .addScaledVector(group.position,head.scale.y);
+  const bindFrame = new THREE.Matrix4().compose(bindPosition,new THREE.Quaternion(),
+    new THREE.Vector3().multiplyVectors(head.scale,group.scale));
+  neckBase.matrixAutoUpdate = false;
   return {
     update({ yaw, pitch, mouth, round, blink, smile, frown, brow: lift }) {
       const keys = face.morphTargetDictionary;
       const relaxedSmile = (panel?.profile.smile || 0)*(1-smile)*(1-frown);
       const grin = panel ? Math.max(0, smile-.025) : 0;
       const daymond = panel?.name === 'daymond';
-      face.morphTargetInfluences[keys.mouthOpen] = mouth - .21*relaxedSmile + (daymond ? .48 : .20)*grin*(1-mouth);
+      face.morphTargetInfluences[keys.mouthOpen] = mouth*(panel?.profile.jawTravel || (.94+.08*variation)) - .21*relaxedSmile + (daymond ? .48 : .20)*grin*(1-mouth);
+      teeth.visible = mouth > .085 || grin > .12;
       face.morphTargetInfluences[keys.round] = round;
-      // The lower neck follows the cervical pivot, blending out the additional
-      // skull rotation where it slips under the shirt collar.
-      neckBase.quaternion.copy(head.parent.quaternion).invert();
-      neckBase.position.copy(head.position).applyQuaternion(neckBase.quaternion)
-        .sub(head.position).divideScalar(head.scale.x);
+      // The clavicle end stays in chest space even as both neck joints rotate.
+      face.updateWorldMatrix(true,false);
+      neckBase.matrix.copy(face.matrixWorld).invert().multiply(spine.matrixWorld).multiply(bindFrame);
+      neckBase.matrixWorldNeedsUpdate = true;
       const lid = (panel?.profile.lid ?? .065) + (daymond ? .30 : .24)*grin;
       face.morphTargetInfluences[keys.blink] = THREE.MathUtils.lerp(lid,1,blink);
       face.morphTargetInfluences[keys.smile] = smile + relaxedSmile;

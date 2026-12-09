@@ -8,11 +8,8 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { PortraitFocusPass } from "./lens.js";
 import { createCharacter } from "./character.js";
-import { hasRig } from "./skin.js";
 import { addStudioLights, createSet, FOUNDER_MARK, seatTransform } from "./set.js";
 
 const HALLWAY_ENTRY = new THREE.Vector3(11.2, 0, 0);
@@ -45,25 +42,6 @@ function fitFov(fov, aspect, maxFov = 70) {
   return Math.min(maxFov, Math.max(fov, THREE.MathUtils.radToDeg(fitted)));
 }
 
-// Rigged character models, loaded once. A missing or unrigged file just
-// leaves that shark on its procedural look.
-const modelCache = new Map();
-
-function loadRiggedModel(name) {
-  if (!modelCache.has(name)) {
-    const url = `/models/${name}/${name}-rigged.glb`;
-    modelCache.set(
-      name,
-      new GLTFLoader()
-        .loadAsync(url)
-        .then((gltf) => (hasRig(gltf.scene) ? gltf.scene : null))
-        .catch(() => null),
-    );
-  }
-
-  return modelCache.get(name);
-}
-
 function easeInOut(t) {
   return t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
 }
@@ -87,18 +65,6 @@ function requestedQuality() {
   return requested === "low" || requested === "high" ? requested : null;
 }
 
-// Software WebGL (no GPU acceleration) gets the light mode automatically.
-function isSoftwareRenderer(renderer) {
-  try {
-    const gl = renderer.getContext();
-    const info = gl.getExtension("WEBGL_debug_renderer_info");
-    const name = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-    return /swiftshader|llvmpipe|software|basic render/i.test(String(name));
-  } catch {
-    return false;
-  }
-}
-
 export function createStudio({ mount, onFootfall }) {
   let renderer;
 
@@ -110,9 +76,9 @@ export function createStudio({ mount, onFootfall }) {
     return createNullStudio(mount);
   }
 
-  const quality = requestedQuality() || (isSoftwareRenderer(renderer) ? "low" : "high");
+  const quality = requestedQuality() || "low";
   // Light mode renders at reduced resolution and frame rate, without shadows.
-  const frameInterval = quality === "high" ? 0 : 1 / 24;
+  const frameInterval = quality === "high" ? 1 / 48 : 1 / 24;
   let sinceFrame = Infinity;
   mount.dataset.quality = quality;
   renderer.setPixelRatio(quality === "high" ? Math.min(window.devicePixelRatio || 1, 2) : 0.85);
@@ -127,8 +93,13 @@ export function createStudio({ mount, onFootfall }) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#050302");
   scene.fog = new THREE.Fog("#070403", 16, 34);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  if (quality === "high") {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    scene.environment = pmrem.fromScene(room, 0.04).texture;
+    room.dispose();
+    pmrem.dispose();
+  }
   scene.environmentIntensity = 0.32;
 
   const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.05, 80);
@@ -475,8 +446,9 @@ export function createStudio({ mount, onFootfall }) {
     return frustum.intersectsSphere(actorBounds);
   }
 
-  renderer.setAnimationLoop(() => {
+  function drawFrame() {
     const delta = clock.getDelta();
+    if (mood === "lobby" || document.hidden) return;
     sinceFrame += delta;
 
     if (sinceFrame < frameInterval) {
@@ -516,7 +488,7 @@ export function createStudio({ mount, onFootfall }) {
     } else {
       renderer.render(scene, camera);
     }
-  });
+  }
 
   return {
     setSharks(list) {
@@ -537,15 +509,6 @@ export function createStudio({ mount, onFootfall }) {
         scene.add(character.root);
         sharks.set(shark.id, character);
 
-        // Rigged models are heavy (hundreds of thousands of triangles); light mode keeps the procedural look.
-        if (shark.look?.model && quality === "high") {
-          void loadRiggedModel(shark.look.model).then((model) => {
-            if (model && sharks.get(shark.id) === character) {
-              character.attachSkin(cloneSkinned(model));
-              mount.dataset[`${shark.id}Model`] = shark.look.model;
-            }
-          });
-        }
       });
     },
     advance(ms) {
@@ -570,6 +533,7 @@ export function createStudio({ mount, onFootfall }) {
         hairStyle: pitch.founder.hairStyle,
         beard: pitch.founder.beard,
         lashes: pitch.founder.lashes,
+        faceShape: pitch.founder.voiceRegister === "higher" ? "oval" : "broad",
         brows: "soft",
         mouth: "smile",
       };
@@ -738,6 +702,7 @@ export function createStudio({ mount, onFootfall }) {
     },
     setMood(next) {
       mood = next;
+      renderer.setAnimationLoop(mood === "show" ? drawFrame : null);
       if (mood === "lobby" && focusPass) focusPass.enabled = false;
       mount.dataset.mood = next;
     },

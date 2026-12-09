@@ -5,14 +5,14 @@ export class AIError extends Error {
   constructor(message, status = 502) { super(message); this.status = status; }
 }
 
-export function createOpenAIClient({ apiKey, fetchImpl = fetch, model = "gpt-6.1-sol", effort = "medium", tier = "ultrafast" } = {}) {
+export function createOpenAIClient({ apiKey, fetchImpl = fetch, model = "gpt-6.2-sol", effort = "medium", tier = "ultrafast" } = {}) {
   if (!apiKey) throw new AIError("OpenAI is not configured on the server.", 503);
-  async function request(path, body, timeout = 120000) {
+  async function request(path, body, timeout = 120000, signal) {
     let response;
     try {
       response = await fetchImpl(`https://api.openai.com/v1/${path}`, {
         method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(timeout),
+        body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
       });
     } catch { throw new AIError("OpenAI could not be reached. Please try again."); }
     if (!response.ok) {
@@ -26,12 +26,12 @@ export function createOpenAIClient({ apiKey, fetchImpl = fetch, model = "gpt-6.1
   }
   return {
     settings: { model, reasoning: effort, serviceTier: tier },
-    async json({ name, schema, system, input, maxTokens = 12000 }) {
+    async json({ name, schema, system, input, signal, maxTokens = 12000 }) {
       const response = await request("responses", {
         model, reasoning: { effort }, service_tier: tier, store: false,
         instructions: system, input: JSON.stringify(input), max_output_tokens: maxTokens,
         text: { format: { type: "json_schema", name, strict: true, schema } },
-      });
+      }, 120000, signal);
       const result = await response.json();
       if (result.status !== "completed") throw new AIError("OpenAI did not complete the generation. Please try again.");
       const content = (result.output || []).flatMap(item => item.content || []);

@@ -60,7 +60,7 @@ export const PRESET_PITCHES = [
       weakness: "Hardware strapped to a dog's neck is a returns nightmare waiting to happen",
       cta: "light up the room with me",
     },
-    founder: { name: "Avery", style: "balanced", suit: "#24324f", accent: "#7ce8c8", skin: "#f1c6a5", hair: "#6a4a33", hairStyle: "short" },
+    founder: { name: "Avery", voiceRegister: "lower", style: "balanced", suit: "#24324f", accent: "#7ce8c8", skin: "#f1c6a5", hair: "#6a4a33", hairStyle: "short" },
   },
   {
     id: "ledgerloop",
@@ -109,7 +109,7 @@ export const PRESET_PITCHES = [
       weakness: "Bookkeeping is a crowded category, and the big players could bundle this in a weekend",
       cta: "keep the line moving",
     },
-    founder: { name: "Priya", style: "stubborn", suit: "#31564c", accent: "#f5c453", skin: "#b37b53", hair: "#1c1719", hairStyle: "bun", lashes: true },
+    founder: { name: "Priya", voiceRegister: "higher", style: "stubborn", suit: "#31564c", accent: "#f5c453", skin: "#b37b53", hair: "#1c1719", hairStyle: "bun", lashes: true },
   },
   {
     id: "dumpling-dynasty",
@@ -157,7 +157,7 @@ export const PRESET_PITCHES = [
       weakness: "Frozen food is a brutal, low-margin war for shelf space",
       cta: "take a bite",
     },
-    founder: { name: "Marco", style: "eager", suit: "#6b2c39", accent: "#ff8bc2", skin: "#e3aa83", hair: "#2a1e18", hairStyle: "slick", beard: "full" },
+    founder: { name: "Marco", voiceRegister: "lower", style: "eager", suit: "#6b2c39", accent: "#ff8bc2", skin: "#e3aa83", hair: "#2a1e18", hairStyle: "slick", beard: "full" },
   },
   {
     id: "sproutsy",
@@ -205,7 +205,7 @@ export const PRESET_PITCHES = [
       weakness: "A sensor that texts you is a feature, not a company, and it's easy to copy",
       cta: "help me save the houseplants",
     },
-    founder: { name: "June", style: "stubborn", suit: "#56705a", accent: "#7ce8c8", skin: "#f6d4bb", hair: "#9a4425", hairStyle: "long-straight", lashes: true },
+    founder: { name: "June", voiceRegister: "higher", style: "stubborn", suit: "#56705a", accent: "#7ce8c8", skin: "#f6d4bb", hair: "#9a4425", hairStyle: "long-straight", lashes: true },
   },
   {
     id: "tidetrack",
@@ -254,7 +254,7 @@ export const PRESET_PITCHES = [
       weakness: "Selling to governments takes forever, and ocean hardware breaks in expensive ways",
       cta: "clean up the ocean with me",
     },
-    founder: { name: "Kai", style: "balanced", suit: "#2f4f86", accent: "#86a5ff", skin: "#8e5b3c", hair: "#1c1719", hairStyle: "curly-short" },
+    founder: { name: "Kai", voiceRegister: "lower", style: "balanced", suit: "#2f4f86", accent: "#86a5ff", skin: "#8e5b3c", hair: "#1c1719", hairStyle: "curly-short" },
   },
   {
     id: "odd-sox",
@@ -302,7 +302,7 @@ export const PRESET_PITCHES = [
       weakness: "Novelty socks are a fad, and fads end",
       cta: "join the club",
     },
-    founder: { name: "Theo", style: "eager", suit: "#674366", accent: "#86a5ff", skin: "#eab995", hair: "#d9b56e", hairStyle: "short" },
+    founder: { name: "Theo", voiceRegister: "lower", style: "eager", suit: "#674366", accent: "#86a5ff", skin: "#eab995", hair: "#d9b56e", hairStyle: "short" },
   },
   {
     id: "wheelhouse",
@@ -320,7 +320,7 @@ export const PRESET_PITCHES = [
       unitCostUsd: 18, recurring: false, customers: 6_000, customerNoun: "home cooks", cacUsd: 13, ltvUsd: 74,
     },
     traits: { novelty: 0.74, brand: 0.78, risk: 0.4, defensibility: 0.58, scalability: 0.68 },
-    founder: { name: "Lin", style: "balanced", suit: "#2b4750", accent: "#ffb778", skin: "#c58965", hair: "#242225", hairStyle: "bob" },
+    founder: { name: "Lin", voiceRegister: "higher", style: "balanced", suit: "#2b4750", accent: "#ffb778", skin: "#c58965", hair: "#242225", hairStyle: "bob" },
     story: {
       coldOpen: "Lin built a dumpling press and asked the toughest inspector she knew to try it. Her dad boiled the first batch twice to see if the seams would hold.",
       problem: "Sunday dumplings took my dad two hours to fold. Then arthritis took Sunday dumplings off the menu.",
@@ -359,7 +359,7 @@ export const PRESET_PITCHES = [
       unitCostUsd: 2.6, recurring: false, customers: 82, customerNoun: "grocers", cacUsd: 42, ltvUsd: 340,
     },
     traits: { novelty: 0.59, brand: 0.86, risk: 0.38, defensibility: 0.37, scalability: 0.72 },
-    founder: { name: "Bea", style: "stubborn", suit: "#65342e", accent: "#f7a464", skin: "#875a40", hair: "#292326", hairStyle: "curly-short" },
+    founder: { name: "Bea", voiceRegister: "higher", style: "stubborn", suit: "#65342e", accent: "#f7a464", skin: "#875a40", hair: "#292326", hairStyle: "curly-short" },
     story: {
       coldOpen: "Bea used to pay someone to haul away carrot ends. Today those carrot ends have a wholesale account.",
       problem: "I ran a prep kitchen. At closing time we had bins of clean vegetable trimmings and a delivery of expensive stock coming in the front door.",
@@ -398,7 +398,7 @@ export const PRESET_PITCHES = [
       unitCostUsd: 226, recurring: false, customers: 87, customerNoun: "aquatics programs", cacUsd: 180, ltvUsd: 1_100,
     },
     traits: { novelty: 0.79, brand: 0.56, risk: 0.49, defensibility: 0.63, scalability: 0.64 },
-    founder: { name: "Cam", style: "eager", suit: "#27495c", accent: "#ff9956", skin: "#a57152", hair: "#302529", hairStyle: "buzz" },
+    founder: { name: "Cam", voiceRegister: "lower", style: "eager", suit: "#27495c", accent: "#ff9956", skin: "#a57152", hair: "#302529", hairStyle: "buzz" },
     story: {
       coldOpen: "Cam spent six summers squinting at a stopwatch on a lifeguard tower. One disputed swim time later, the stopwatch got a very bright replacement.",
       problem: "From the beach, three coaches can watch the same training swim and write down three different finish times.",
@@ -437,7 +437,7 @@ export const PRESET_PITCHES = [
       unitCostUsd: 12, recurring: true, customers: 340, customerNoun: "bakeries", cacUsd: 190, ltvUsd: 1_720,
     },
     traits: { novelty: 0.54, brand: 0.67, risk: 0.37, defensibility: 0.59, scalability: 0.75 },
-    founder: { name: "Sol", style: "balanced", suit: "#453755", accent: "#d7b4ff", skin: "#dfa881", hair: "#633a26", hairStyle: "bun" },
+    founder: { name: "Sol", voiceRegister: "higher", style: "balanced", suit: "#453755", accent: "#d7b4ff", skin: "#dfa881", hair: "#633a26", hairStyle: "bun" },
     story: {
       coldOpen: "At four in the morning, Sol opened an oven and found room for six trays. Seven trays of croissants were ready. That last tray paid for a lesson.",
       problem: "Dough doesn't care what time you promised breakfast. A warm kitchen can put every rack ahead of schedule.",

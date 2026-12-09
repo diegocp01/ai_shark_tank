@@ -313,6 +313,7 @@ export function createIdeaPitch(rawIdea, seed = 1) {
       skin: rng.pick(FOUNDER_SKINS),
       hair: rng.pick(FOUNDER_HAIR_COLORS),
       hairStyle: rng.pick(FOUNDER_HAIR_STYLES),
+      voiceRegister: rng.pick(["lower", "higher"]),
     },
   };
 }

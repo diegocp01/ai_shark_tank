@@ -14,23 +14,24 @@ export function toClaudeSchema(schema) {
   return result;
 }
 
-export function createAnthropicClient({ apiKey, fetchImpl = fetch, model = "claude-sonnet-5-5", effort = "medium" } = {}) {
+export function createAnthropicClient({ apiKey, fetchImpl = fetch, model = "claude-opus-5-5", effort = "medium" } = {}) {
+  const fastMode = model === "claude-opus-5-5" ? { speed: "fast" } : {};
   return {
-    settings: { model, reasoning: effort },
+    settings: { model, reasoning: effort, ...fastMode },
     assertConfigured() {
       if (!apiKey) throw new AIError("Anthropic is not configured. Add ANTHROPIC_API_KEY to the server environment, or use mock mode.", 503);
     },
-    async json({ schema, system, input, maxTokens = 4096 }) {
+    async json({ schema, system, input, signal, maxTokens = 4096 }) {
       this.assertConfigured();
       let response;
       try {
         response = await fetchImpl("https://api.anthropic.com/v1/messages", {
           method: "POST",
           headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-          body: JSON.stringify({ model, max_tokens: maxTokens, system,
+          body: JSON.stringify({ model, ...fastMode, max_tokens: maxTokens, system,
             messages: [{ role: "user", content: JSON.stringify(input) }],
             output_config: { effort, format: { type: "json_schema", schema: toClaudeSchema(schema) } } }),
-          signal: AbortSignal.timeout(120000),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000),
         });
       } catch { throw new AIError("Anthropic could not be reached. Please try again."); }
       if (!response.ok) {
@@ -45,7 +46,7 @@ export function createAnthropicClient({ apiKey, fetchImpl = fetch, model = "clau
       try { data = JSON.parse((result.content || []).filter(block => block.type === "text").map(block => block.text).join("")); }
       catch { throw new AIError("Anthropic returned an unreadable turn."); }
       if (!ajv.compile(schema)(data)) throw new AIError("Anthropic returned a turn outside the required format.");
-      return { data, metadata: { provider: "anthropic", model: result.model, reasoning: effort } };
+      return { data, metadata: { provider: "anthropic", model: result.model, reasoning: effort, ...fastMode } };
     },
   };
 }

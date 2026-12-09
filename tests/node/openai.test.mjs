@@ -9,13 +9,13 @@ import { createPitchDeck } from '../../src/lib/pitchDeck.js';
 import { createApp } from '../../server.js';
 import request from 'supertest';
 
-const response = data => new Response(JSON.stringify({status:'completed',model:'gpt-6.1-sol',service_tier:'ultrafast',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(data)}]}]}),{headers:{'Content-Type':'application/json'}});
+const response = data => new Response(JSON.stringify({status:'completed',model:'gpt-6.2-sol',service_tier:'ultrafast',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(data)}]}]}),{headers:{'Content-Type':'application/json'}});
 test('generation uses exact requested model, reasoning and tier with strict schema',async()=>{
  let sent;
  const client=createOpenAIClient({apiKey:'test-secret',fetchImpl:async(url,options)=>{sent={url,...options};return response({idea:'A shared freezer service for apartment buildings'});}});
  const result=await client.json({name:'idea',schema:IDEA_SCHEMA,system:'Invent',input:{theme:'renters'}});
  const body=JSON.parse(sent.body);
- assert.equal(sent.url,'https://api.openai.com/v1/responses');assert.equal(body.model,'gpt-6.1-sol');assert.deepEqual(body.reasoning,{effort:'medium'});assert.equal(body.service_tier,'ultrafast');assert.equal(body.store,false);assert.equal(body.text.format.strict,true);assert.equal(result.metadata.servedTier,'ultrafast');assert.equal(JSON.stringify(result).includes('test-secret'),false);
+ assert.equal(sent.url,'https://api.openai.com/v1/responses');assert.equal(body.model,'gpt-6.2-sol');assert.deepEqual(body.reasoning,{effort:'medium'});assert.equal(body.service_tier,'ultrafast');assert.equal(body.store,false);assert.equal(body.text.format.strict,true);assert.equal(result.metadata.servedTier,'ultrafast');assert.equal(JSON.stringify(result).includes('test-secret'),false);
 });
 test('API errors, refusals and malformed results cannot silently fall back or leak provider bodies',async()=>{
  for(const reply of [new Response('{"error":"test-secret"}',{status:401}),new Response('{}',{status:429}),new Response('{}',{status:400}),new Response(JSON.stringify({status:'incomplete'})),response({idea:5}),new Response(JSON.stringify({status:'completed',output:[{content:[{type:'refusal',refusal:'no'}]}]}))]){
@@ -26,7 +26,7 @@ test('API errors, refusals and malformed results cannot silently fall back or le
 test('live authored custom pitch feeds the existing episode and HTML provider contract',async()=>{
  const pitch=resolvePitch({pitchId:'barklight'});const data=Object.fromEntries(Object.keys(PITCH_SCHEMA.properties).map(key=>[key,pitch[key]]));
  const clients=scriptedClients();
- const client={settings:{},json:async request=>{const {name,input}=request;if(!['founder_pitch','studio_html_deck'].includes(name))return clients.openai.json(request);return ({metadata:{model:'gpt-6.1-sol',servedTier:'ultrafast'},data:name==='founder_pitch'?data:{title:'Live deck',slides:[{title:'Start',beatId:input.beats[0].id,html:'<h1>Generated HTML</h1><script>bad()</script>'}]}});}};
+ const client={settings:{},json:async request=>{const {name,input}=request;if(!['founder_pitch','studio_html_deck'].includes(name))return clients.openai.json(request);return ({metadata:{model:'gpt-6.2-sol',servedTier:'ultrafast'},data:name==='founder_pitch'?data:{title:'Live deck',slides:[{title:'Start',beatId:input.beats[0].id,html:'<h1>Generated HTML</h1><script>bad()</script>'}]}});}};
  const providers=createLiveProviders(client,clients.anthropic);const episode=await providers.episodeProvider.createEpisode({idea:'A brighter dog collar',seed:1});
  assert.equal(episode.pitch.startupName,pitch.startupName);assert.equal(episode.provider,'multi-model');assert.match(episode.beats[2].text,/dog/);assert.equal(episode.generation.pitch.servedTier,'ultrafast');
  const deck=await createPitchDeck(episode,providers.deckProvider);assert.equal(deck.provider.id,'openai-html');assert.equal(deck.slides[0].html,'<h1>Generated HTML</h1>');assert.equal(deck.generation.servedTier,'ultrafast');

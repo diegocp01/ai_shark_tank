@@ -29,9 +29,23 @@
         <div class="title-card">
           <p class="eyebrow"><i aria-hidden="true"></i> Tonight in the tank</p>
           <h1 id="show-title" aria-label="AI Shark Tank"><span class="title-ai">AI</span> Shark <em>Tank</em></h1>
+          <p class="form-error" id="lobby-error" role="alert" hidden></p>
+          <div class="start-modes" aria-label="Start a show">
+            <button class="mode-button mode-test" type="button" id="test-button" aria-label="Test" aria-describedby="test-description" disabled>
+              <strong>Test</strong><span id="test-description">Play the scripted pitch below. Free.</span>
+            </button>
+            <button class="mode-button mode-api" type="button" id="budget-button" aria-label="Budget test" aria-describedby="budget-description" disabled>
+              <strong>Budget test</strong><span id="budget-description">Sol invents a pitch. Luna + Haiku play the cast. Paid.</span>
+            </button>
+            <button class="mode-button mode-api" type="button" id="api-button" aria-label="API" aria-describedby="api-description" disabled>
+              <strong>API</strong><span id="api-description">Astra invents a pitch. Sol + Opus play the cast. Paid.</span>
+            </button>
+          </div>
+          <p class="start-status" id="start-status" role="status" aria-live="polite">Preparing the studio…</p>
+          <button type="button" class="shuffle" id="cancel-production" hidden>Cancel preparation</button>
           <div id="test-options">
             <div class="pitch-header">
-              <span>Test pitch</span>
+              <span>Free scripted pitch</span>
               <button class="shuffle" type="button" id="shuffle-button" disabled>Surprise me</button>
             </div>
             <div class="tonight" aria-live="polite">
@@ -53,16 +67,6 @@
               </div>
             </details>
           </div>
-          <p class="form-error" id="lobby-error" role="alert" hidden></p>
-          <div class="start-modes" aria-label="Start a show">
-            <button class="mode-button mode-test" type="button" id="test-button" aria-label="Test" aria-describedby="test-description" disabled>
-              <strong>Test</strong><span id="test-description">Play this pitch. No API calls.</span>
-            </button>
-            <button class="mode-button mode-api" type="button" id="api-button" aria-label="API" aria-describedby="api-description" disabled>
-              <strong>API</strong><span id="api-description">New AI pitch. Uses paid APIs.</span>
-            </button>
-          </div>
-          <p class="start-status" id="start-status" role="status" aria-live="polite">Preparing the studio…</p>
           <details class="cast-roster">
             <summary>The API cast</summary>
             <dl id="cast-models"></dl>
