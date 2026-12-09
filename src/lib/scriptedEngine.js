@@ -344,7 +344,7 @@ function outReason(factor, isActuallyWeak, ctx, rng, askedTopic) {
     case "unitEconomics":
       return Number(ctx.ratio) < 2
         ? `You spend ${ctx.cac} to win a customer worth ${ctx.ltv}. That math eats companies alive.`
-        : `${ctx.ratio} to one on every customer isn't enough for me at this valuation.`;
+        : `A customer is worth ${ctx.ltv} over their lifetime and costs ${ctx.cac} to acquire. That ratio is too thin for me at this valuation.`;
     case "defensibility":
       return "Nothing here stops a bigger company from copying you.";
     case "risk":
@@ -416,7 +416,7 @@ function offerLine(profile, offer, ctx, strongest, rng) {
       `I can make ${ctx.product} iconic. ${cash} for ${eq}, and I build the brand with you.`,
       `I see a brand people will wear like a badge. ${cash} for ${eq}.`,
     ],
-    wes: [`I'm feeling dangerous. ${cash} for ${eq}${kicker}!`, `Okay, I want in. ${cash} for ${eq}${kicker}!`],
+    wes: [`${ctx.story.investmentCase || `What interests me is ${strength}.`} I'll put up ${cash} for ${eq}${kicker}.`],
   };
 
   return rng.pick(lines[profile.id]);
@@ -458,7 +458,7 @@ const ACCEPT_COUNTER_LINES = {
   luna: (eq) => `Yes. Let's build the future together. ${eq} it is.`,
   max: (eq) => `The math still works at ${eq}. Done.`,
   vera: (eq) => `I like your confidence. ${eq} it is.`,
-  wes: (eq) => `Ha! ${eq}! Somebody get me a confetti cannon!`,
+  wes: (eq) => `I’ll take ${eq}. We have a deal.`,
 };
 
 function withEquity(offer, equityPct) {
@@ -780,7 +780,7 @@ export function createEpisodeFromPitch(pitch, seed = DEFAULT_SEED) {
     "intro",
     ctx.story.coldOpen || `Next in the tank, ${ctx.founder} wants ${ctx.ask} to build ${lowerFirst(pitch.tagline)}`,
   );
-  say("founder", "entrance", "intro", `Hi, Sharks. I'm ${ctx.founder} from ${ctx.startup}. ${ctx.story.problem}`);
+  say("founder", "entrance", "intro", `Hi, Sharks. I'm ${ctx.founder} from ${ctx.startup}. We make ${ctx.product}. ${ctx.story.problem}`);
 
   // 2. Pitch
   say("founder", "pitch", "pitch", `I'm asking for ${ctx.ask} for ${ctx.askEq}. ${ctx.story.proofPoint}`);

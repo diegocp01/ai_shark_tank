@@ -124,8 +124,8 @@ test.describe("full episode", () => {
     await expect(dialog.locator(".slate-facts")).toContainText("Feasibility 44%");
 
     await dialog.getByRole("button", { name: "Close verdict" }).click();
-    await expect(page.locator(".stage")).toHaveAttribute("data-shot", "handshake");
-    await expect(page.locator(".stage")).toHaveAttribute("data-founder", "handshake");
+    await expect(page.locator(".stage")).toHaveAttribute("data-shot", "profile");
+    await expect(page.locator(".stage")).toHaveAttribute("data-founder", "standing");
     await expect(page.locator(".lower-third")).toContainText("Deal · Mark Cuban");
     await expect(page.locator("#progress")).toHaveAttribute("aria-valuetext", "Line 25 of 25");
     await expect(page.locator("#transcript li")).toHaveCount(25);

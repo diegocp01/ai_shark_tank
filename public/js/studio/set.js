@@ -473,6 +473,7 @@ export function createSet({ quality = "high" } = {}) {
     root,
     seats,
     board: {
+      demoCue(cue) { sample.demoCue(cue); },
       setDemo(active) {
         showingDemo = active;
         updateDisplay();

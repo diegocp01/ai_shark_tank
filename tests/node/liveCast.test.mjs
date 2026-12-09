@@ -11,6 +11,8 @@ test('all six actors use their assigned provider and receive the shared transcri
  const clients = scriptedClients();
  const episode = await createLiveEpisode(pitch, 1, clients);
  assert.equal(episode.provider, 'multi-model');
+ assert.equal(episode.cast.wes.provider, 'openai');
+ assert.equal(episode.cast.luna.provider, 'anthropic');
  assert.deepEqual(episode.sharks.map(s => s.displayName), ['Kevin O’Leary','Lori Greiner','Daymond John','Barbara Corcoran','Mark Cuban']);
  assert.equal(new Set(clients.calls.map(c => c.input.actorId)).size, 6);
  for (const call of clients.calls) assert.equal(call.provider, ACTOR_PROVIDERS[call.input.actorId]);

@@ -56,7 +56,7 @@ describe("POST /api/episodes", () => {
     assert.deepEqual(first.body.episode, second.body.episode);
     assert.deepEqual(first.body.deck, second.body.deck);
     assert.equal(first.body.deck.provider.id, "mock-html");
-    assert.equal(first.body.deck.slides.length, 4);
+    assert.equal(first.body.deck.slides.length, 5);
     assert.equal(first.body.episode.result.headline, "Mark Cuban invests in Barklight Labs");
     assert.equal(first.body.episode.provider, "scripted");
   });
@@ -67,7 +67,7 @@ describe("POST /api/episodes", () => {
     assert.equal(body.download.fileName, "sproutsy-feasibility-report.md");
     assert.match(body.download.mimeType, /^text\/markdown/);
     assert.match(body.download.content, /^# Sproutsy: AI Shark Tank Feasibility Report/);
-    assert.match(body.download.content, /Time to first money if done right \| more than 1 month/);
+    assert.match(body.download.content, /Revenue status \| Already generating revenue/);
     assert.match(body.download.content, /\*\*Outcome:\*\* Sproutsy leaves without a deal/);
     assert.match(body.download.content, /## All-Time Shark Tank Stats/);
     assert.match(body.download.content, /No model calls were made/);
@@ -127,7 +127,7 @@ describe("POST /api/feasibility-report", () => {
     assert.equal(typeof report.feasibilityPercent, "number");
     assert.match(report.isGoodBusiness, /^(yes|no)$/);
     assert.match(report.difficulty, /^(easy|medium|hard)$/);
-    assert.match(report.timeToFirstRevenue, /^(2 weeks|1 month|more than 1 month)$/);
+    assert.equal(report.timeToFirstRevenue, "Already generating revenue");
     assert.equal(download.fileName, "barklight-labs-feasibility-report.md");
     assert.match(download.content, /Barklight Labs: AI Shark Tank Feasibility Report/);
   });

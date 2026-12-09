@@ -246,7 +246,7 @@ export function createRetarget(model, { root, joints, skinTone = null }) {
       expression.targetSmile = name === "smile" ? 1 : 0;
       expression.targetFrown = name === "frown" ? 1 : 0;
     },
-    update({ time, dt, speaking, blinking, procPelvisY, gripPoint, reach, stageTime }) {
+    update({ time, dt, articulation = 0, blinking, procPelvisY, gripPoint, reach, stageTime }) {
       root.updateMatrixWorld(true);
       rootInverse.copy(root.getWorldQuaternion(scratch)).invert();
 
@@ -274,8 +274,7 @@ export function createRetarget(model, { root, joints, skinTone = null }) {
 
       // Let the lips meet between syllables. A smile already opens the
       // dental arch, so it needs less additional jaw travel during speech.
-      const syllable = Math.abs(Math.sin(time * 10.5 + Math.sin(time * 3.3) * 1.4));
-      const talk = speaking ? Math.max(0, syllable - 0.22) * (0.40 + 0.073 * Math.sin(time * 5.1)) : 0;
+      const talk = articulation * 0.50;
       mouth += (talk - mouth) * (1 - Math.exp(-dt * 32));
       eyelids += ((blinking ? 1 : 0) - eyelids) * (1 - Math.exp(-dt * (blinking ? 54 : 25)));
       setMorph("blink", eyelids);
@@ -283,7 +282,7 @@ export function createRetarget(model, { root, joints, skinTone = null }) {
       expression.smile += (expression.targetSmile - expression.smile) * blend;
       expression.frown += (expression.targetFrown - expression.frown) * blend;
       setMorph("mouthOpen", mouth * (1 - 0.36 * expression.smile));
-      setMorph("smile", expression.smile * 0.40);
+      setMorph("smile", expression.smile * (0.22 + 0.06 * Math.sin(time * 1.1)));
       setMorph("frown", expression.frown * 0.48);
     },
   };

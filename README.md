@@ -118,7 +118,7 @@ Other endpoints: `GET /api/config` (sharks, lineup, phases, limits), `GET /api/h
 | Lori Greiner | Anthropic | `claude-sonnet-5-5` | marin |
 | Daymond John | Anthropic | `claude-sonnet-5-5` | ash |
 | Barbara Corcoran | OpenAI | `gpt-6.1-sol` | sage |
-| Mark Cuban | Anthropic | `claude-sonnet-5-5` | echo |
+| Mark Cuban | OpenAI | `gpt-6.1-sol` | echo |
 | Narrator (off-screen) | Scripted | — | cedar |
 
 GPT uses medium reasoning and Ultrafast processing. Claude uses medium effort through Anthropic’s direct Messages API; schemas are validated locally, including constraints omitted from its wire schema. Model IDs are fixed, not silently upgraded. See [Claude Sonnet 5.5](https://platform.claude.com/docs/en/models/sonnet-5-5/overview) and [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). All voices use `gpt-4o-mini-tts` in live mode.

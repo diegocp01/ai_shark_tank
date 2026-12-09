@@ -103,6 +103,22 @@ describe("director", () => {
     assert.equal(director.state.status, "finished");
   });
 
+  it("reveals an offer once at its spoken cue and holds it through the rest of the line", () => {
+    const beat = BEATS[1];
+    const reveals = [];
+    const director = createDirector({ beats: [beat], autoRun: false, hooks: {
+      onSpeak: () => new Promise(() => {}),
+      onLanded: current => reveals.push(current.id),
+    } });
+    director.play();
+    director.step(totalMs(beat) * 2);
+    assert.deepEqual(reveals, []);
+    director.reveal(beat);
+    director.reveal(beat);
+    assert.deepEqual(reveals, [beat.id]);
+    assert.equal(director.state.status, "playing");
+  });
+
   it("holds a line until its voice finishes speaking", async () => {
     let finishSpeaking;
     const speech = new Promise((resolve) => {

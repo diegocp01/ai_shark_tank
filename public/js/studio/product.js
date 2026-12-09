@@ -122,18 +122,40 @@ export function productDisplay(materials) {
   }
   const litBlue = new THREE.Color("#279fe6"),
     litAmber = new THREE.Color("#ffac3e");
+  let stimulus = null;
+  let stimulusAt = null;
   const models = {
     collar() {
       const collar = new THREE.Group();
-      sample.add(collar);
-      collar.position.set(-0.05, 0.235, 0.014);
+      const dog = new THREE.Group();
+      sample.add(dog);
+      dog.position.x = -0.07;
+      ellipsoid(dog, bamboo, -0.04, 0.126, 0.04, 0.14, 0.072, 0.067);
+      ellipsoid(dog, cream, 0.084, 0.215, 0.04, 0.072, 0.079, 0.065);
+      ellipsoid(dog, cream, 0.145, 0.207, 0.04, 0.048, 0.032, 0.045);
+      ellipsoid(dog, charcoal, 0.183, 0.218, 0.043, 0.014, 0.014, 0.023);
+      for (const z of [-0.016, 0.096]) {
+        ellipsoid(dog, charcoal, 0.063, 0.216, z, 0.026, 0.058, 0.016);
+        ellipsoid(dog, charcoal, 0.117, 0.238, z, 0.009, 0.012, 0.007);
+        for (const x of [-0.13, 0.041]) rod(dog, cream, [x, 0.12, z], [x+0.008, 0.014, z], 0.021);
+      }
+      const tail = rod(dog, bamboo, [-0.15, 0.14, 0.04], [-0.206, 0.23, 0.04], 0.023);
+      dog.add(collar);
+      collar.scale.setScalar(0.32);
+      const truck = new THREE.Group();
+      sample.add(truck);
+      slab(truck, cream, 0, 0.11, 0, 0.14, 0.12, 0.07);
+      slab(truck, silver, 0.093, 0.085, 0, 0.065, 0.074, 0.07);
+      slab(truck, accent, 0, 0.095, 0.039, 0.138, 0.015, 0.008);
+      for (const x of [-0.045, 0.083]) ellipsoid(truck, charcoal, x, 0.045, 0.023, 0.03, 0.03, 0.022);
+      collar.position.set(0.065, 0.173, 0.04);
       collar.rotation.x = 0.75;
       ring(collar, charcoal, 0, 0, 0, 0.216, 0.038);
       ring(collar, indicator, 0, 0.033, 0, 0.223, 0.011);
       slab(collar, silver, 0, 0.01, 0.207, 0.139, 0.087, 0.046);
       slab(collar, indicator, 0, 0.016, 0.232, 0.08, 0.023, 0.007);
       for (const x of [-0.054, 0.054]) ellipsoid(collar, charcoal, x, 0.017, 0.23, 0.005, 0.005, 0.003);
-      cylinder(sample, brass, -0.05, 0.065, -0.04, 0.013, 0.019, 0.13);
+
       // A working miniature smart lamp makes the remote color change visible
       // in the same frame as the transmitter on the collar.
       cylinder(sample, silver, 0.255, 0.016, -0.075, 0.067, 0.077, 0.027);
@@ -141,7 +163,15 @@ export function productDisplay(materials) {
       cylinder(sample, indicator, 0.255, 0.219, -0.075, 0.051, 0.087, 0.096);
       ring(sample, charcoal, 0.255, 0.172, -0.075, 0.087, 0.003);
       ring(sample, charcoal, 0.255, 0.267, -0.075, 0.051, 0.003);
-      return (t) => indicator.color.copy(litBlue).lerp(litAmber, THREE.MathUtils.smoothstep(t, 1.1, 1.55));
+      return (t) => {
+        if (stimulus && stimulusAt === null) stimulusAt = t;
+        const reaction = stimulus ? Math.max(0, t - stimulusAt) : 0;
+        truck.visible = stimulus === "mail truck";
+        truck.position.set(-0.57 + 0.25 * Math.min(1, reaction * 2), 0, 0.13);
+        tail.rotation.x = Math.sin(t * (stimulus ? 18 : 3)) * (stimulus ? 0.78 : 0.12);
+        dog.rotation.y = -0.24 * THREE.MathUtils.smoothstep(reaction, 0, 0.4);
+        indicator.color.copy(litBlue).lerp(litAmber, THREE.MathUtils.smoothstep(reaction, 0.25, 0.64));
+      };
     },
     tablet() {
       const stand = slab(sample, charcoal, 0, 0.22, 0, 0.55, 0.37, 0.034, 0.02);
@@ -310,9 +340,12 @@ export function productDisplay(materials) {
       indicator.color.set("#82c4aa");
       animateSample?.(0);
     },
+    demoCue(cue) { stimulus = cue; },
     setDemo(on) {
       if (on === active) return;
       active = on;
+      stimulus = null;
+      stimulusAt = null;
       demoStart = null;
       if (!active) {
         sample.rotation.set(0, 0, 0);

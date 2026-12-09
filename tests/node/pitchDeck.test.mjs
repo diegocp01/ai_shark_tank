@@ -12,7 +12,9 @@ test("mock HTML decks are deterministic, personalized and scheduled to real beat
     const deck = await createPitchDeck(run);
     assert.deepEqual(deck, await createPitchDeck(run));
     assert.equal(deck.provider.live, false);
-    assert.equal(deck.slides.length, 4);
+    const marginAnswer = run.beats.find(beat => beat.kind === "answer" && /gross margin/i.test(beat.text));
+    assert.equal(deck.slides.length, marginAnswer ? 5 : 4);
+    if (marginAnswer) assert.equal(deck.slides[3].beatId, marginAnswer.id);
     assert.ok(deck.slides[0].html.includes(sanitizeSlide(run.pitch.startupName)));
     assert.ok(deck.slides[1].html.includes(sanitizeSlide(run.pitch.howItWorks)));
     assert.ok(deck.slides[2].html.includes(sanitizeSlide(run.pitch.proofPoint)));
@@ -23,7 +25,7 @@ test("mock HTML decks are deterministic, personalized and scheduled to real beat
     assert.equal(deckSlideAtBeat(deck, 0), 0);
     assert.equal(deckSlideAtBeat(deck, 2), 1);
     assert.equal(deckSlideAtBeat(deck, 3), 2);
-    assert.equal(deckSlideAtBeat(deck, run.beats.length - 1), 3);
+    assert.equal(deckSlideAtBeat(deck, run.beats.length - 1), deck.slides.length - 1);
     assert.equal(deckSlideAtBeat(deck, 0), 0);
   }
 });
