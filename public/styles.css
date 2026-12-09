@@ -628,7 +628,7 @@ body[data-view="show"] .title-screen {
 /* Quiet broadcast treatment. The scene carries the visual story. */
 .vignette { background: radial-gradient(ellipse at 50% 45%, transparent 62%, rgba(10, 8, 6, 0.22)); }
 body[data-graphics="false"] .lower-third { display: none; }
-body[data-captions="false"] .subtitles { display: none; }
+body[data-captions="false"]:not([data-missing-voice="true"]) .subtitles { display: none; }
 /* Captions remain available when WebGL cannot render a scene. */
 body:has(.no-webgl) .subtitles { display: grid; }
 .lower-third { bottom: 150px; max-width: min(540px, 85vw); }
@@ -805,3 +805,7 @@ body.controls-visible .subtitles { bottom: 88px; }
     font: 600 11px/1 var(--font-mono);
   }
 }
+
+body[data-view="lobby"] .stage canvas { visibility: hidden; }
+
+#cancel-production[hidden] { display: none; }

@@ -158,6 +158,14 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
   app.post("/api/episodes", async (req, res) => {
     if (generating >= 2) return res.status(429).json({ detail: "The studio is already preparing a show. Please wait." });
     generating++;
+    const controller = new AbortController();
+    res.on("close", () => { if (!res.writableEnded) controller.abort(); });
+    const streaming = ["budget", "api"].includes(req.body?.mode) && req.get("accept") === "application/x-ndjson";
+    const emit = event => res.write(JSON.stringify(event) + "\n");
+    const progress = message => {
+      controller.signal.throwIfAborted();
+      if (streaming) emit({type: "progress", message});
+    };
     try {
       const mode = req.body?.mode;
       if (mode !== undefined && !["api", "test", "budget"].includes(mode)) throw new RequestError("Choose API, Budget test or Test.");
@@ -170,7 +178,10 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
         const invent = budgetMode ? budgetProviders?.generateIdea : generateIdea;
         const availability = apiAvailability(cast ?? null, invent ?? null);
         if (!availability.available) throw new AIError(availability.reason, 503);
-        generated = await invent();
+        if (streaming) res.type("application/x-ndjson").set("Cache-Control", "no-store");
+        progress("Inventing a startup idea…");
+        generated = await invent(undefined, controller.signal);
+        progress("Developing the founder’s pitch…");
         request = readEpisodeRequest({ idea: generated.idea, seed: DEFAULT_SEED });
       } else if (testMode) {
         request = readEpisodeRequest({
@@ -179,13 +190,15 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
           seed: req.body.seed,
         });
       } else request = readEpisodeRequest(req.body); // Older programmatic clients.
-      const episode = await cast.createEpisode(request);
+      const episode = await cast.createEpisode(request, {signal: controller.signal, progress, independentDecisions: budgetMode});
       if (generated) episode.generation = { ...episode.generation, mode, idea: generated.generation };
-      const deck = await createPitchDeck(episode, testMode || budgetMode ? mockDeckProvider : deckProvider);
+      progress("Preparing the pitch deck…");
+      const deck = await createPitchDeck(episode, testMode || budgetMode ? mockDeckProvider : deckProvider, controller.signal);
+      controller.signal.throwIfAborted();
       const archive = await recordEpisode(episode);
       const footer = archive ? formatAllTimeStatsForReport(archive) : "";
 
-      res.json({
+      const payload = {
         episode,
         deck,
         speech: !testMode && !budgetMode ? speechService?.register(episode) || null : null,
@@ -195,9 +208,17 @@ export function createApp({ deckProvider = mockDeckProvider, episodeProvider = g
           mimeType: MARKDOWN_MIME,
           content: buildFeasibilityMarkdown(episode.pitch, episode.report, { episode, footer }),
         },
-      });
+      };
+      if (streaming) { emit({type: "episode", payload}); res.end(); }
+      else res.json(payload);
     } catch (error) {
-      sendError(res, error, "Something went wrong while producing the episode.");
+      if (controller.signal.aborted) return;
+      controller.abort();
+      if (res.headersSent) {
+        const message = error instanceof AIError ? error.message : "Could not finish producing this episode. Please try again.";
+        emit({type: "error", message});
+        res.end();
+      } else sendError(res, error, "Something went wrong while producing the episode.");
     } finally { generating--; }
   });
 

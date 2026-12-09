@@ -11,7 +11,7 @@ const angle = document.querySelector("#angle");
 const actors = [...document.querySelectorAll("[data-actor]")];
 const modes = [...document.querySelectorAll("[data-mode]")];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const compact = new URLSearchParams(location.search).get("quality") === "low";
+const compact = new URLSearchParams(location.search).get("quality") !== "high";
 
 async function start() {
   const response = await fetch("/api/config");
@@ -41,7 +41,7 @@ async function start() {
 
   const clock = new THREE.Clock();
   const cache = new Map();
-  let current, requested, mode = "smile";
+  let current, requested, mode = "neutral";
   function setView(side) {
     const distance = Math.max(1.35, 0.96 / camera.aspect);
     const theta = side ? Math.PI/2 : 0.1;

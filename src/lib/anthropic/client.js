@@ -21,7 +21,7 @@ export function createAnthropicClient({ apiKey, fetchImpl = fetch, model = "clau
     assertConfigured() {
       if (!apiKey) throw new AIError("Anthropic is not configured. Add ANTHROPIC_API_KEY to the server environment, or use mock mode.", 503);
     },
-    async json({ schema, system, input, maxTokens = 4096 }) {
+    async json({ schema, system, input, signal, maxTokens = 4096 }) {
       this.assertConfigured();
       let response;
       try {
@@ -31,7 +31,7 @@ export function createAnthropicClient({ apiKey, fetchImpl = fetch, model = "clau
           body: JSON.stringify({ model, ...fastMode, max_tokens: maxTokens, system,
             messages: [{ role: "user", content: JSON.stringify(input) }],
             output_config: { effort, format: { type: "json_schema", schema: toClaudeSchema(schema) } } }),
-          signal: AbortSignal.timeout(120000),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000),
         });
       } catch { throw new AIError("Anthropic could not be reached. Please try again."); }
       if (!response.ok) {

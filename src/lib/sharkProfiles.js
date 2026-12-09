@@ -13,7 +13,7 @@ export const SHARK_PROFILES = [
     icon: "KO",
     // Looks nod to the real panel (signature hair, glasses, outfits); names identify AI dramatizations, not real statements or endorsements.
     look: { top: "suit", suit: "#15171c", tie: "#1d1f24", skin: "#dca587", hair: "#b9b6ae", hairStyle: "bald", brows: "flat", mouth: "neutral", glasses: "round", model: "kevin" },
-    voice: { pitch: 0.7, rate: 0.98 },
+    voice: { pitch: 0.90, rate: 0.98 },
     weights: { traction: 0.36, defensibility: 0.26, risk: -0.3, unitEconomics: 0.2, novelty: -0.04 },
     threshold: 0.66,
   },
@@ -70,7 +70,7 @@ export const SHARK_PROFILES = [
     accent: "#dde6ff",
     icon: "MC",
     look: { top: "open-collar", suit: "#1d2c45", trousers: "#192635", skin: "#dea686", hair: "#3b2a20", hairStyle: "short", brows: "raised", mouth: "grin", model: "mark" },
-    voice: { pitch: 1.35, rate: 1.14 },
+    voice: { pitch: 0.97, rate: 1.08 },
     weights: { novelty: 0.4, brand: 0.14, scalability: 0.1, risk: 0.06 },
     threshold: 0.7,
     chaos: 0.18,

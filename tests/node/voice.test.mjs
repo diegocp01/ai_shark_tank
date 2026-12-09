@@ -27,7 +27,7 @@ test('offline speech never falls back to a remote or unspecified voice', async (
 });
 
 test('offline speech explicitly selects a local voice from mixed services', async () => {
-  const local = { name: 'Device', lang: 'en-US', localService: true };
+  const local = { name: 'Daniel', lang: 'en-US', localService: true };
   const mock = device([{ name: 'Remote', lang: 'en-US', localService: false }, local]);
   const voice = createVoice();
   await voice.speak('founder', 'A local pitch.');
@@ -40,9 +40,25 @@ test('device voices arriving asynchronously become available without a remote fa
   const voices = []; const mock = device(voices); const voice = createVoice();
   await voice.speak('founder', 'Not yet.');
   assert.equal(mock.spoken.length, 0);
-  voices.push({ name: 'Device', lang: 'en-US', localService: true }); mock.changed();
+  voices.push({ name: 'Daniel', lang: 'en-US', localService: true }); mock.changed();
   assert.equal(voice.available, true);
   await voice.speak('founder', 'Ready.');
   assert.equal(mock.spoken.length, 1);
+  delete globalThis.window;
+});
+
+test('the cast keeps its voice register across device order and founder changes', async () => {
+  const voiceList = ['Samantha','Daniel'].map(name => ({name,lang:'en-US',localService:true}));
+  const mock = device(voiceList);
+  const voice = createVoice();
+  for (const id of ['wes','rex','max','founder','vera','luna']) await voice.speak(id,'Hello');
+  assert.deepEqual(mock.spoken.map(line => line.voice.name), ['Daniel','Daniel','Daniel','Daniel','Samantha','Samantha']);
+  voice.prepare({pitch:{founder:{voiceRegister:'higher'}}});
+  await voice.speak('founder','Hello again');
+  assert.equal(mock.spoken.at(-1).voice.name,'Samantha');
+  voiceList.pop();
+  assert.equal(voice.canSpeak('wes'),false);
+  await voice.speak('wes','Caption this');
+  assert.equal(mock.spoken.length,7);
   delete globalThis.window;
 });

@@ -248,3 +248,47 @@ it("Budget test invents its own pitch with the budget cast and local deck and vo
   assert.match(body.download.content, /device voices/);
   assert.ok(clients.calls.some(call => call.provider === "anthropic"));
 });
+
+it("streams real production stages and one final result while keeping JSON clients compatible", async () => {
+  const {createEpisode} = await import("../../src/lib/scriptedEngine.js");
+  const studio = createApp({ generateIdea: async () => ({idea:"A solar lunchbox"}),
+    episodeProvider: {live:true, async createEpisode(input,{progress,signal}) {
+      assert.equal(signal.aborted,false);
+      progress("Founder is speaking…");
+      return createEpisode(input);
+    }},
+  });
+  const response = await request(studio).post("/api/episodes").set("Accept","application/x-ndjson").send({mode:"api"}).expect(200);
+  const events = response.text.trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(events.slice(0,-1).map(event => event.message), ["Inventing a startup idea…","Developing the founder’s pitch…","Founder is speaking…","Preparing the pitch deck…"]);
+  assert.equal(events.at(-1).payload.episode.pitch.idea, "A solar lunchbox");
+});
+
+it("cancels Budget generation on disconnect before dispatching the cast", async () => {
+  let stopped;
+  const cancelled = new Promise(resolve => { stopped = resolve; });
+  let turns = 0;
+  const studio = createApp({budgetProviders: {
+    episodeProvider: {live:true, createEpisode() { turns++; }},
+    generateIdea(_, signal) {
+      return new Promise((resolve,reject) => signal.addEventListener("abort", () => {
+        stopped();
+        reject(signal.reason);
+      }, {once:true}));
+    },
+  }});
+  const server = studio.listen(0, "127.0.0.1");
+  try {
+    await new Promise(resolve => server.once("listening", resolve));
+    const controller = new AbortController();
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/episodes`, {
+      method:"POST", headers:{"Content-Type":"application/json", Accept:"application/x-ndjson"},
+      body:JSON.stringify({mode:"budget"}), signal:controller.signal,
+    });
+    const {value} = await response.body.getReader().read();
+    assert.match(new TextDecoder().decode(value), /Inventing a startup/);
+    controller.abort();
+    await cancelled;
+    assert.equal(turns,0);
+  } finally { server.closeAllConnections(); server.close(); }
+});

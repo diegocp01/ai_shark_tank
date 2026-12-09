@@ -7,33 +7,33 @@ const bell = (x, width) => Math.exp(-(x*x)/(width*width));
 const profiles = {
   daymond: {
     crown: 1.08, cheek: 1.16, jaw: 1.1, length: 1.025,
-    noseWidth: 1.31, noseDepth: -.005, lipWidth: 1.12, lip: '#995654',
+    noseWidth: 1.31, noseDepth: -.005, lipWidth: 1.15, lipHeight: 1.24, cornerLift: -.001, asymmetry: .0006, jawTravel: 1.04, lip: '#995654',
     iris: '#57372b', brow: '#5a3f37', arch: .0003, browLift: -.002,
-    lid: .12, smile: .29, age: .82,
+    lid: .12, smile: .025, age: .82,
   },
   kevin: {
     crown: 1.08, cheek: 1.11, jaw: 1.07, length: 1.02,
-    noseWidth: 1.13, noseDepth: .002, lipWidth: 1.03, lip: '#a6655e',
+    noseWidth: 1.13, noseDepth: .002, lipWidth: .91, lipHeight: .78, cornerLift: -.0038, asymmetry: -.0006, jawTravel: .79, lip: '#a6655e',
     iris: '#656553', brow: '#5a453b', arch: -.001, browLift: -.003,
-    lid: .12, smile: .12, age: 1,
+    lid: .12, smile: 0, age: 1,
   },
   mark: {
     crown: 1, cheek: 1.04, jaw: 1.10, length: 1.08,
-    noseWidth: 1, noseDepth: .008, lipWidth: 1.14, lip: '#985747',
+    noseWidth: 1, noseDepth: .008, lipWidth: 1.12, lipHeight: .87, cornerLift: -.002, asymmetry: .0032, jawTravel: 1.08, lip: '#985747',
     iris: '#60412d', brow: '#3b2c27', arch: .0002, browLift: -.004,
-    lid: -.03, smile: .18, age: .94, hair: '#4d3730',
+    lid: -.03, smile: .015, age: .94, hair: '#4d3730',
   },
   lori: {
     crown: 1.02, cheek: 1, jaw: .79, length: 1.02,
-    noseWidth: .96, noseDepth: .002, lipWidth: 1.10, lip: '#b64f60',
+    noseWidth: .96, noseDepth: .002, lipWidth: .98, lipHeight: 1.13, cornerLift: .0008, asymmetry: -.0005, jawTravel: .93, lip: '#b64f60',
     iris: '#714b35', brow: '#735040', arch: .003, browLift: .001,
-    lid: .35, smile: .31, age: .56, hair: '#f5d296',
+    lid: .35, smile: .08, age: .56, hair: '#f5d296',
   },
   barbara: {
     crown: .99, cheek: 1.02, jaw: .85, length: .96,
-    noseWidth: 1.05, noseDepth: .006, lipWidth: 1.19, lip: '#b04650',
+    noseWidth: 1.05, noseDepth: .006, lipWidth: 1.06, lipHeight: .85, cornerLift: -.0035, asymmetry: -.0028, jawTravel: .86, lip: '#b04650',
     iris: '#576461', brow: '#6c4536', arch: .003, browLift: .001,
-    lid: .43, smile: .37, age: 1, hair: '#eaca9b',
+    lid: .43, smile: .01, age: 1, hair: '#eaca9b',
   },
 };
 
@@ -48,13 +48,19 @@ function sculpt(profile, point) {
   let width = THREE.MathUtils.lerp(mid, profile.crown, smooth(y, -.030, .030));
   const mouth = front * bell(y + .059, .016) * (1 - smooth(a, .023, .051));
   width = THREE.MathUtils.lerp(width, profile.lipWidth, mouth);
+  const seamY = profile === profiles.lori || profile === profiles.barbara ? -.057 : -.061;
+  const lipBand = front * bell(y-seamY,.014) * (1-smooth(a,.027,.041));
+  const corner = smooth(a,.013,.026) * lipBand;
+  point.z += .006 * (profile.lipHeight-1) * lipBand;
+  const lipOffset = (y-seamY)*(profile.lipHeight-1)*lipBand
+    + corner*(profile.cornerLift + profile.asymmetry*Math.sign(x));
   const nose = front * bell(y+.032, .018) * (1 - smooth(a, .014, .035));
   width = THREE.MathUtils.lerp(width, profile.noseWidth, nose);
   point.x = x * (1 + (width - 1)*head);
-  point.y = y + Math.min(0,y) * (profile.length - 1) * head;
-  const corner = front * bell(a-.023,.009) * bell(y+.056,.010);
-  point.y += .0018 * corner;
-  point.z += .0018 * corner;
+  point.y = y + lipOffset + Math.min(0,y) * (profile.length - 1) * head;
+  const commissure = front * bell(a-.023,.009) * bell(y+.056,.010);
+  point.y += .0018 * commissure;
+  point.z += .0018 * commissure;
   if (!profile.hair) {
     const dome = .011 - .012*(x/.064)**2 - .011*((z+.012)/.086)**2;
     point.y += smooth(y,.047,.096) * dome;

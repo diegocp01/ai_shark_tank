@@ -12,6 +12,7 @@ export function createVoice({ sharks = [] } = {}) {
   const styles = { ...SPEAKER_STYLE };
   let voices = [];
   let currentLine = null;
+  let founderRegister = "lower";
 
   for (const shark of sharks) {
     styles[shark.id] = shark.voice || { pitch: 1, rate: 1 };
@@ -38,36 +39,37 @@ export function createVoice({ sharks = [] } = {}) {
       return null;
     }
 
-    const order = ["narrator", "founder", ...sharks.map((shark) => shark.id)];
-    const index = Math.max(0, order.indexOf(speakerId));
-    const preferred = {
-      narrator: /daniel|alex|guy/i, founder: /samantha|aria|karen/i,
-      rex: /fred|george|david/i, luna: /moira|serena|ava/i,
-      max: /evan|tom|aaron/i, vera: /karen|victoria|susan/i,
-      wes: /nathan|reed|alex/i,
-    };
-    return voices.find(voice => preferred[speakerId]?.test(voice.name)) || voices[index % voices.length];
+    const higher = speakerId === "founder" ? founderRegister === "higher" : ["luna", "vera"].includes(speakerId);
+    // The Web Speech API supplies names and locales but no standard gender field.
+    // Match full names so e.g. Samantha cannot accidentally match Sam.
+    const register = higher
+      ? /\b(samantha|ava|victoria|karen|moira|serena|susan|siri female|female|zira|aria|jenny|hazel|tessa|fiona|kate|allison|shelley|sandy)\b/i
+      : /\b(alex|daniel|fred|george|david|evan|tom|aaron|nathan|reed|guy|ryan|james|oliver|lee|arthur|rishi|ralph|rocko|eddy|bryan|gordon|siri male|male)\b/i;
+    const preferred = {narrator: /\bdaniel\b/i, rex: /\b(fred|george|david)\b/i,
+      luna: /\b(moira|serena|ava)\b/i, max: /\b(evan|tom|aaron)\b/i,
+      vera: /\b(karen|victoria|susan)\b/i, wes: /\b(nathan|reed|alex)\b/i};
+    const pool = voices.filter(voice => register.test(voice.name));
+    return pool.find(voice => preferred[speakerId]?.test(voice.name)) || pool[0] || null;
   }
 
   return {
     supported,
+    prepare(episode) { founderRegister = episode.pitch.founder.voiceRegister || "lower"; },
+    canSpeak(id) { loadVoices(); return Boolean(voiceFor(id)); },
     get available() { loadVoices(); return voices.length > 0; },
     speak(speakerId, text, speed = 1, onWord) {
       loadVoices();
-      if (!supported || !text || !voices.length) {
+      const voice = voiceFor(speakerId);
+      if (!supported || !text || !voice) {
         return Promise.resolve();
       }
 
       return new Promise((resolve) => {
         const utterance = new window.SpeechSynthesisUtterance(text);
         const style = styles[speakerId] || { pitch: 1, rate: 1 };
-        const voice = voiceFor(speakerId);
+        utterance.voice = voice;
 
-        if (voice) {
-          utterance.voice = voice;
-        }
-
-        utterance.pitch = style.pitch;
+        utterance.pitch = speakerId === "founder" ? (founderRegister === "lower" ? 0.96 : 1.02) : style.pitch;
         utterance.rate = Math.min(2, Math.max(0.6, style.rate * Math.min(speed, 2)));
         // Some system engines accept a request but never start it.
         // A missing voice must not hold the episode on one line indefinitely.

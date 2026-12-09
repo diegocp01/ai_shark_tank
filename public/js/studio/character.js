@@ -187,6 +187,43 @@ function torsoGeometry() {
   return new THREE.LatheGeometry(points, 56, Math.PI, Math.PI * 2);
 }
 
+const ROUNDED = new Set(["o","u","w","oo","ou","sh","ch"]);
+function jawOpening(sound) {
+  if (!sound || /^[mbp]$/.test(sound)) return 0;
+  if (sound === "a") return .9;
+  if (ROUNDED.has(sound)) return .59;
+  if (/^(e|i|ee|y)$/.test(sound)) return .40;
+  if (/^[fvsz]$/.test(sound)) return .12;
+  return .29;
+}
+
+// A shaped crew-neck dress follows the rib cage and slopes up the
+// trapezius. The actual portrait supplies the skin inside the opening.
+function dressBodice(parent, material) {
+  const rings = [[-.13,.187,.116],[.08,.178,.112],[.25,.200,.135],
+    [.35,.217,.144],[.408,.218,.121],[.439,.194,.099],
+    [.461,.140,.080],[.486,.078,.060],[.505,.067,.057]];
+  const positions = [], indices = [];
+  const sides = 64;
+  for (const [row,[height,width,depth]] of rings.entries()) {
+    for (let side=0; side<sides; side++) {
+      const angle = 2*Math.PI*side/sides;
+      const collar = THREE.MathUtils.smoothstep(height,.38,.51);
+      const front = Math.cos(angle);
+      positions.push(width*Math.sin(angle),height-.008*collar*Math.max(0,front),depth*front-.017*collar);
+      if (row) {
+        const c=row*sides+side, d=row*sides+(side+1)%sides;
+        indices.push(c-sides,d-sides,c,d-sides,d,c);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  addMesh(parent,geometry,material);
+}
+
 function taperedLimb(parent, material, { top, bottom, length, joint = true }) {
   // Elliptical sleeve/trouser sections with a turned hem and compressed
   // cloth at the bend. The ridges disappear into the joint during flexion.
@@ -717,9 +754,11 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
 
   const spine = group(pelvis, [0, 0.03, 0]);
   const previewCoat = group(spine);
-  addMesh(previewCoat, torsoGeometry(), materials.jacket, { scale: [1.14, 1, 0.72] });
-
-  tailorJacket(previewCoat, look, color);
+  if (look.top === "dress") dressBodice(previewCoat, materials.sleeve);
+  else {
+    addMesh(previewCoat, torsoGeometry(), materials.jacket, { scale: [1.14, 1, 0.72] });
+    tailorJacket(previewCoat, look, color);
+  }
 
   if (look.top === "turtleneck") {
     addMesh(spine, new THREE.TorusGeometry(0.056, 0.03, 12, 28), materials.collar, {
@@ -807,8 +846,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     speaking: false,
     wordAt: -Infinity,
     wordDuration: 0.25,
-    vowel: 0.5,
-    rounded: false,
+    sounds: [],
     thinking: false,
     walking: false,
     walkSpeed: 0,
@@ -856,8 +894,8 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     sayWord(word, time) {
       state.wordAt = time;
       state.wordDuration = Math.min(0.65, 0.12 + word.length * 0.04);
-      state.vowel = /[ae]/i.test(word) ? 0.8 : 0.5;
-      state.rounded = /[ouw]/i.test(word);
+      // Short visual cues travel from consonant to vowel and back to closure.
+      state.sounds = word.toLowerCase().match(/th|sh|ch|ee|oo|ou|[a-z]/g) || [];
     },
     setThinking(on) {
       state.thinking = on;
@@ -1056,15 +1094,20 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       face.talkMouth.visible = !skin && !portrait && state.speaking;
 
       const wordPhase = (time - state.wordAt) / state.wordDuration;
-      const articulation = state.speaking && wordPhase >= 0 && wordPhase < 1
-        ? Math.sin(Math.PI * wordPhase) * state.vowel : 0;
-      const roundedVowel = state.rounded ? articulation : 0;
+      const phase = THREE.MathUtils.clamp(wordPhase,0,1);
+      const active = state.speaking && wordPhase >= 0 && wordPhase < 1;
+      const soundAt = phase*Math.max(0,state.sounds.length-1);
+      const before = state.sounds[Math.floor(soundAt)], after = state.sounds[Math.ceil(soundAt)];
+      const mix = THREE.MathUtils.smoothstep(soundAt%1,0,1);
+      const envelope = active ? Math.min(1,phase*9,(1-phase)*8) : 0;
+      const articulation = envelope*THREE.MathUtils.lerp(jawOpening(before),jawOpening(after),mix);
+      const roundedVowel = envelope*THREE.MathUtils.lerp(Number(ROUNDED.has(before)),Number(ROUNDED.has(after)),mix);
       face.talkMouth.scale.y = 0.09 + articulation * 0.5;
       face.talkMouth.scale.x = 1 - roundedVowel * 0.25;
       for (const brow of face.brows) {
         brow.position.y = brow.userData.baseY + talking * 0.0028 * Math.max(0, Math.sin(t * 4.1)) + think * 0.004;
       }
-      const smile = state.expression === "smile" ? 0.23 + 0.10 * Math.sin(t * 1.1) : 0.025;
+      const smile = state.expression === "smile" ? 0.23 + 0.10 * Math.sin(t * 1.1) : 0;
       state.smile += (smile - state.smile) * blend;
       state.frown += ((state.expression === "frown" ? 0.8 : 0) - state.frown) * blend;
       if (!skin) portrait?.update({ yaw: (yaw - state.headYaw) * 0.62, pitch: pitch - state.headPitch,

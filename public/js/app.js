@@ -9,7 +9,6 @@ import { icon } from "./icons.js";
 import { createStudioSound } from "./studio/sound.js";
 
 const SPEEDS = [1, 1.5, 2, 3];
-const CUSTOM_FOUNDER = { name: "Founder", suit: "#2a3550", accent: "#39e0c8", skin: "#c98e63", hair: "#2a1e18", hairStyle: "short" };
 const $ = (selector) => document.querySelector(selector);
 
 const elements = {
@@ -69,6 +68,7 @@ const state = {
 };
 
 let studio = null;
+let productionRequest = null;
 let voice = null;
 let deviceVoice = null;
 let captionPhrases = [];
@@ -132,6 +132,7 @@ function stagePitch(pitch) {
 function setView(view) {
   state.view = view;
   elements.body.dataset.view = view;
+  elements.stage.dataset.mood = view;
   studio?.setMood(view === "lobby" ? "lobby" : "show");
 }
 
@@ -212,9 +213,10 @@ function selectedPitch() {
   return state.config.pitches.find((pitch) => pitch.id === state.selection.pitchId) || null;
 }
 
-function renderTonight() {
+function previewSelection() {
   const pitch = state.selection.idea ? null : selectedPitch();
 
+  elements.stage.dataset.pitch = pitch?.id || "custom";
   if (pitch) {
     elements.tonightTitle.textContent = `${pitch.startupName} · seeking ${formatMoneyShort(pitch.askUsd)} for ${formatPercent(pitch.equityPct)}`;
     elements.tonightDetail.textContent = pitch.tagline;
@@ -223,29 +225,6 @@ function renderTonight() {
     elements.tonightTitle.textContent = "Your pitch";
     elements.tonightDetail.textContent = idea ? `${idea[0].toUpperCase()}${idea.slice(1)}` : "Describe a startup and the sharks take it from there.";
   }
-}
-
-function previewSelection() {
-  renderTonight();
-  if (!studio) return;
-  const pitch = selectedPitch();
-
-  if (state.selection.idea || !pitch) {
-    studio.setPitch({
-      id: "custom",
-      prop: "concept",
-      productName: "Your idea",
-      tagline: state.selection.idea || "",
-      startupName: "Custom pitch",
-      icon: "sparkle",
-      askLabel: "Ask TBD",
-      founder: CUSTOM_FOUNDER,
-    });
-  } else {
-    studio.setPitch(stagePitch(pitch), readSeed() ?? state.config.defaults.seed);
-  }
-
-  studio.placeFounder("mark");
 }
 
 function renderLineup() {
@@ -319,13 +298,14 @@ function setRollLoading(loading) {
   state.loading = loading;
   $("#test-options").inert = loading || !state.config;
   elements.shuffleButton.disabled = loading || !state.config;
-  elements.apiButton.disabled = loading || !studio || !state.config?.modes.api.available;
-  elements.budgetButton.disabled = loading || !studio || !state.config?.modes.budget?.available;
+  elements.apiButton.disabled = loading || !state.config?.modes.api.available;
+  elements.budgetButton.disabled = loading || !state.config?.modes.budget?.available;
   elements.budgetButton.setAttribute("aria-busy", String(loading && state.mode === "budget"));
-  elements.testButton.disabled = loading || !studio || !state.config;
+  elements.testButton.disabled = loading || !state.config;
   elements.apiButton.setAttribute("aria-busy", String(loading && state.mode === "api"));
   elements.testButton.setAttribute("aria-busy", String(loading && state.mode === "test"));
-  elements.startStatus.textContent = loading ? (state.mode === "api" ? "Inventing an idea, building the deck, and preparing the cast. This can take a few minutes…" : state.mode === "budget" ? "Sol is inventing a pitch. Luna and Haiku will play the cast…" : "Preparing the scripted show…") : !studio ? "Loading the studio…" : state.config?.modes.api.reason || "";
+  elements.startStatus.textContent = loading ? (state.mode === "api" ? "Inventing an idea, building the deck, and preparing the cast. This can take a few minutes…" : state.mode === "budget" ? "Sol is inventing a pitch. Luna and Haiku will play the cast…" : "Preparing the scripted show…") : state.config?.modes.api.reason || "";
+  $("#cancel-production").hidden = !loading || !productionRequest;
 }
 
 // --- Broadcast graphics -------------------------------------------------------------
@@ -614,6 +594,7 @@ function buildDirector() {
         renderTransport();
       },
       onBeatStart(beat, { index, timing, silent }) {
+        elements.body.dataset.missingVoice = String(Boolean(state.voiceOn && voice?.canSpeak && !voice.canSpeak(beat.speakerId)));
         voiceCaptionBeat = null;
         lastWord = -1;
         const effect = beat.effects?.[0];
@@ -728,7 +709,7 @@ function buildDirector() {
       },
       onSpeak(beat, speed) {
         if (!state.voiceOn) return null;
-        if (!voice.available) return null;
+        if (!voice.available || (voice.canSpeak && !voice.canSpeak(beat.speakerId))) return null;
         voiceCaptionBeat = beat;
         const director = state.director;
         const onWord = offset => {
@@ -796,8 +777,34 @@ function playEpisode() {
   revealControls();
 }
 
+async function prepareStudio() {
+  if (studio) return;
+  const { createStudio } = await import("./studio/studio.js");
+  studio = createStudio({ mount: elements.stage, onFootfall: sound.footfall });
+  studio.setSharks(state.config.sharks);
+}
+
+async function productionResult(response) {
+  if (!response.headers.get("content-type")?.includes("application/x-ndjson")) return response.json();
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) throw new Error("The connection closed before the episode was ready.");
+    buffer += value;
+    let end;
+    while ((end = buffer.indexOf("\n")) >= 0) {
+      const event = JSON.parse(buffer.slice(0, end));
+      buffer = buffer.slice(end + 1);
+      if (event.type === "progress") elements.startStatus.textContent = event.message;
+      if (event.type === "error") throw new Error(event.message);
+      if (event.type === "episode") return event.payload;
+    }
+  }
+}
+
 async function rollCameras(mode = "test") {
-  if (!studio || state.loading) {
+  if (!state.config || state.loading) {
     return;
   }
 
@@ -821,20 +828,26 @@ async function rollCameras(mode = "test") {
   configureVoice(mode);
   void voice?.unlock?.().catch(() => {});
   hideLobbyError();
+  productionRequest = new AbortController();
   setRollLoading(true);
 
   try {
     const response = await fetch("/api/episodes", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Accept: mode === "test" ? "application/json" : "application/x-ndjson" },
+      signal: productionRequest.signal,
       body: JSON.stringify(body),
     });
-    const payload = await response.json().catch(() => null);
+    const payload = await productionResult(response);
 
     if (!response.ok || !payload?.episode) {
       throw new Error(payload?.detail || "The studio could not produce that episode.");
     }
 
+    $("#cancel-production").hidden = true;
+    elements.startStatus.textContent = "Setting up the studio…";
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await prepareStudio();
     const deckCanvases = await renderPitchDeck(payload.deck);
     state.deck = payload.deck;
     state.deckCanvases = deckCanvases;
@@ -845,8 +858,9 @@ async function rollCameras(mode = "test") {
     syncUrl();
     playEpisode();
   } catch (error) {
-    showLobbyError(error instanceof Error ? error.message : "The studio could not produce that episode.");
+    if (!productionRequest.signal.aborted) showLobbyError(error instanceof Error ? error.message : "The studio could not produce that episode.");
   } finally {
+    productionRequest = null;
     setRollLoading(false);
   }
 }
@@ -955,6 +969,7 @@ function handleTransportAction(action) {
 }
 
 function bindEvents() {
+  $("#cancel-production").addEventListener("click", () => productionRequest?.abort());
   function setSpeed(speed) {
     state.speed = speed;
     state.director?.setSpeed(speed);
@@ -1145,14 +1160,6 @@ async function boot() {
   previewSelection();
   renderTransport();
   bindEvents();
-  setRollLoading(false);
-  const [{ createStudio }] = await Promise.all([
-    import("./studio/studio.js"),
-    Promise.race([document.fonts?.ready, new Promise(resolve => window.setTimeout(resolve, 1500))]),
-  ]);
-  studio = createStudio({ mount: elements.stage, onFootfall: sound.footfall });
-  studio.setSharks(state.config.sharks);
-  previewSelection();
   setRollLoading(false);
   setView("lobby");
   elements.body.classList.add("is-ready");

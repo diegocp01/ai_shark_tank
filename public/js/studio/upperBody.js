@@ -115,7 +115,7 @@ export async function fitUpperBody({ spine, limbs, materials, look, accent, stil
   const fabric = { Wool: wool, Cotton: materials.cuff, Lapels: lapel, Square: silk, Tie: silk, Buttons: materials.shoe };
   // The band hugs the sloped nape. Build it directly to the neck's measured
   // elliptical section, including a turned lip that catches the key light.
-  const bandShape = [[.067,.475],[.073,.481],[.073,.494],[.070,.503],[.068,.503]]
+  const bandShape = [[.066,.475],[.071,.482],[.069,.498],[.066,.506],[.063,.505]]
     .map(([radius,height]) => new THREE.Vector2(radius,height));
   const bandGeometry = new THREE.LatheGeometry(bandShape,64);
   const bandVertices = bandGeometry.attributes.position;
@@ -128,7 +128,7 @@ export async function fitUpperBody({ spine, limbs, materials, look, accent, stil
   bandGeometry.computeVertexNormals();
   const band = new THREE.Mesh(bandGeometry, materials.collar);
   band.scale.z = .84;
-  band.position.z = -.022;
+  band.position.z = -.017;
   band.castShadow = true;
   spine.add(band);
   for (const elbow of [limbs.elbowL, limbs.elbowR]) {

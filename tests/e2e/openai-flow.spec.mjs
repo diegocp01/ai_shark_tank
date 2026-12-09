@@ -44,7 +44,7 @@ test('Test uses browser voices and stays scripted even when API is available',as
   window.__testSpoken=[];
   window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
   Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
-   getVoices:()=>[{name:'Local fixture',lang:'en-US',localService:true}],addEventListener(){},
+   getVoices:()=>[{name:'Daniel',lang:'en-US',localService:true}],addEventListener(){},
    speak(utterance){window.__testSpoken.push(utterance.text);setTimeout(()=>utterance.onend?.(),0);},
    cancel(){},pause(){},resume(){}
   }});
@@ -113,24 +113,46 @@ test("Budget test ignores saved pitch inputs and invents only after a click", as
   expect(requests).toEqual([{mode: "budget"}]);
 });
 
-test("Surprise me changes the free pitch while the 3D module is still loading", async ({page}) => {
-  let release;
-  const delay = new Promise(resolve => { release = resolve; });
-  await page.route("**/js/studio/studio.js", async route => {
-    await delay;
-    await route.continue();
+test("the lobby stays interactive and a slow Budget request can be cancelled before loading 3D", async ({page}) => {
+  const models = [];
+  page.on("request", req => {
+    if (/\/models\/|\/vendor\/three|\/js\/studio\/studio.js/.test(req.url())) models.push(req.url());
   });
-  await page.goto("/", {waitUntil: "domcontentloaded"});
+  await page.route("**/api/config", async route => {
+    const config = await (await route.fetch()).json();
+    config.modes.budget.available = true;
+    await route.fulfill({json: config});
+  });
+  let release;
+  const paused = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/episodes", async route => {
+    await paused;
+    await route.abort().catch(() => {});
+  });
+  await page.goto("/");
   const title = page.locator("#tonight-title");
-  const shuffle = page.getByRole("button", {name: "Surprise me"});
+  const previous = await title.innerText();
+  await page.getByRole("button", {name: "Surprise me"}).click();
+  await expect(title).not.toHaveText(previous);
+  const budget = page.locator("#budget-button");
   try {
-    await expect(shuffle).toBeEnabled();
-    const previous = await title.innerText();
-    await shuffle.click();
-    await expect(title).not.toHaveText(previous);
-    await expect(page.locator("#test-button")).toBeDisabled();
+    await budget.click();
+    await page.getByRole("button", {name: "Cancel preparation"}).click();
+    await expect(budget).toBeEnabled();
+    expect(models).toEqual([]);
   } finally { release(); }
-  const selected = await title.innerText();
-  await expect(page.locator("#test-button")).toBeEnabled();
-  await expect(title).toHaveText(selected);
+});
+
+test("the browser consumes Budget progress and restores the lobby on streamed failure", async ({page}) => {
+  await page.route("**/api/config", async route => {
+    const config = await (await route.fetch()).json();
+    config.modes.budget.available = true;
+    await route.fulfill({json:config});
+  });
+  await page.route("**/api/episodes", route => route.fulfill({contentType:"application/x-ndjson", body:
+    '{"type":"progress","message":"Preparing an offer…"}\n{"type":"error","message":"Fixture rate limit"}\n'}));
+  await page.goto("/");
+  await page.locator("#budget-button").click();
+  await expect(page.getByRole("alert")).toHaveText("Fixture rate limit");
+  await expect(page.locator("#budget-button")).toBeEnabled();
 });
