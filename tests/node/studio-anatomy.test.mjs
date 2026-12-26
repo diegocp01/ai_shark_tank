@@ -10,7 +10,10 @@ import { POSES } from '../../public/js/studio/character.js';
 import {
   SEAT, STAND_FORWARD, buildFor, castFounder, chairRise, fitLeg, fitSkirt, restingPose, risingLegs, seatedLegs, standingHeight, standingLegs,
 } from '../../public/js/studio/body.js';
-import { createHandshakeSolver, greetingFor, gripFrame, planHandshake, stridePose, entranceAction, planWalk } from '../../public/js/studio/performance.js';
+import {
+  GREETING, claspWeight, createHandshakeSolver, greetingFor, greetingLift, greetingReach, gripFrame,
+  planHandshake, stridePose, entranceAction, planWalk,
+} from '../../public/js/studio/performance.js';
 import { loungeChair } from '../../public/js/studio/set.js';
 
 const cast = SHARK_PROFILES.map(({look},index) => ({
@@ -277,6 +280,27 @@ test('the leather pads match the pose heights and carry contact weights over a c
     for (const balance of edges.values()) assert.equal(balance,0,'unmatched cushion edge');
     assert.equal(position.count - edges.size + index.count/3, 2);
   }
+});
+
+test('the investor leads the reach, both grips close together and the stroke ends at rest', () => {
+  assert.ok(greetingReach(.2,true,false)-greetingReach(.2,false,false)>.09);
+  for (const releasing of [false,true]) {
+    const duration = releasing ? GREETING.withdraw : GREETING.approach;
+    const start = releasing ? 1 : 0;
+    let last = [start,start];
+    for (let tick=0;tick<=180;tick++) {
+      const t = duration*tick/180;
+      const pair = [true,false].map(host=>greetingReach(t,host,releasing));
+      for(const [i,p] of pair.entries()) {
+        assert.ok(p>=0 && p<=1);
+        assert.ok(releasing ? p<=last[i] : p>=last[i]);
+      }
+      assert.equal(claspWeight(pair[0]),claspWeight(pair[1]));
+      last=pair;
+    }
+    assert.deepEqual(last,[1-start,1-start]);
+  }
+  for (const t of [-.1,0,.51,GREETING.release,GREETING.release+1]) assert.equal(greetingLift(t),0);
 });
 
 test('both thumbs and all eight finger pads wrap the grip for every founder and investor', async () => {

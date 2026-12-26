@@ -219,8 +219,8 @@ export function planHandshake(investor, founder) {
 
 // The stage and the cast viewer share one clock for the greeting.
 // Meet, lift once, and let a smaller return stroke settle before release.
-export const GREETING = { approach:.57, release:1.65, withdraw:.61 };
-const stroke = [[.46,0],[.69,.015],[.965,-.017],[1.205,.008],[1.44,-.003],[GREETING.release,0]];
+export const GREETING = { approach:.674, release:1.65, withdraw:.66 };
+const stroke = [[.529,0],[.725,.015],[.965,-.017],[1.205,.008],[1.44,-.003],[GREETING.release,0]];
 export function greetingLift(seconds) {
   for (let i=1;i<stroke.length;i++) {
     const [end,high]=stroke[i];
@@ -229,6 +229,17 @@ export function greetingLift(seconds) {
     return THREE.MathUtils.lerp(low,high,THREE.MathUtils.smoothstep(seconds,start,end));
   }
   return 0;
+}
+
+// Keep a common clock even if the two actors were last drawn on
+// different frames. The investor offers first and holds the open palm.
+// Both wrists arrive together before either set of fingers closes.
+export function greetingReach(seconds, investor, releasing) {
+  const progress = THREE.MathUtils.clamp(seconds/(releasing ? GREETING.withdraw : GREETING.approach),0,1);
+  const extension = releasing ? 1-progress : progress;
+  const lead = extension*(1-THREE.MathUtils.smoothstep(extension,.225,.56));
+  const offset = releasing ? (investor ? .071 : -.083) : (investor ? .166 : -.143);
+  return THREE.MathUtils.smoothstep(extension+lead*offset,0,1);
 }
 
 export function claspWeight(reach) {

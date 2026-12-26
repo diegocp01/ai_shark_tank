@@ -34,6 +34,7 @@ export function stageDeal(investor, founder, shadow) {
       person.setExpression("smile");
       person.setSpeaking(false);
       person.setHandshake(false);
+      person.prepareGreeting(1);
       person.update(0, 0, true);
     }
     update(0, 0, true);
@@ -76,7 +77,7 @@ export function stageDeal(investor, founder, shadow) {
       const middle = THREE.MathUtils.lerp(1.28, 1, THREE.MathUtils.smoothstep(pairSpan, 1.42, 2.2));
       // Follow the approach out from the wide shot. A macro of an empty
       // point in space would lose both hands before they meet or separate.
-      const zoom = close ? !elapsed ? 1 : THREE.MathUtils.smoothstep(elapsed, .13, .56) *
+      const zoom = close ? !elapsed ? 1 : THREE.MathUtils.smoothstep(elapsed, .19, GREETING.approach) *
         (1-THREE.MathUtils.smoothstep(elapsed, GREETING.release+.06, GREETING.release+.48)) : 0;
       const span = THREE.MathUtils.lerp(pairSpan, Math.max(.263/(1-room), .39/aspect), zoom);
       target.set((1-zoom)*(reach-distance/2), THREE.MathUtils.lerp(middle,height,zoom)-span*room*.48, 0);

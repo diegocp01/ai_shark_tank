@@ -212,8 +212,9 @@ export function createStudio({ mount, onFootfall }) {
   function releaseHandshake() {
     if (!handshakeId) return;
     const investor = sharks.get(handshakeId);
-    founder?.finishGreeting();
-    investor?.finishGreeting();
+    const release = Math.min(time,releaseAt);
+    founder?.finishGreeting(release);
+    investor?.finishGreeting(release);
     // Give the investor the first nod, then let the founder respond.
     if (!reducedMotion) {
       investor?.listen(time + .08);
@@ -689,6 +690,8 @@ export function createStudio({ mount, onFootfall }) {
       const seat = seatOf(handshakeId);
       const transfer = chairRise((progress-.08)/.81);
       shark.setRise(transfer);
+      shark.prepareGreeting(progress);
+      founder.prepareGreeting(progress);
       shark.root.position.copy(seat.position).addScaledVector(seat.forward, transfer.forward);
     }
 

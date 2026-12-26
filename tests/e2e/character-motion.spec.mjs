@@ -773,15 +773,19 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
         const foot=actor.root.getObjectByName('actor-foot'+side);
         return {foot,start:foot.getWorldPosition(new T.Vector3())};
       });
-      const motion={step:0,drop:0,offer:0,reopen:0,slide:0};
+      const motion={step:0,drop:0,offer:0,reopen:0,slide:0,peak:[0,0]};
+      const axis=new T.Vector3(),arm=new T.Vector3(),rotation=new T.Quaternion();
       actor.setHandshake(true,mark,other,tilt);
       function sample(time,release) {
         actor.update(1/30,time);
         const name=release?'reopen':'offer';
         motion[name]=Math.max(motion[name],weight('offer'));
         for(const {foot,start} of feet)motion.slide=Math.max(motion.slide,foot.getWorldPosition(position).distanceTo(start));
-        for (const [i,[,hand]] of joints.entries()) {
+        for (const [i,[elbow,hand]] of joints.entries()) {
           hand.getWorldPosition(position);
+          arm.subVectors(position,elbow.getWorldPosition(arm));
+          axis.set(0,-1,0).applyQuaternion(hand.getWorldQuaternion(rotation));
+          motion.peak[i]=Math.max(motion.peak[i],arm.angleTo(axis));
           motion.step=Math.max(motion.step,previous[i].distanceTo(position));
           previous[i].copy(position);
         }
@@ -789,9 +793,10 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
       for(let frame=1;frame<=21;frame++) sample(frame/30,false);
       motion.grip=weight('handshake');
       const freeHeight=previous[0].y;
+      for(let frame=22;frame<=49;frame++) sample(frame/30,false);
       actor.finishGreeting();
       for(let frame=1;frame<=22;frame++) {
-        sample(.7+frame/30,true);
+        sample(1.65+frame/30,true);
         motion.drop=Math.max(motion.drop,Math.abs(previous[0].y-freeHeight));
       }
       motion.relaxed=weight('hang');
@@ -818,6 +823,7 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
           const tilt=actor===host?plan.tilt:-plan.tilt;
           const offset=actor.greeting.offset.clone().applyAxisAngle(x,tilt).applyQuaternion(actor.root.quaternion);
           actor.setHandshake(false);
+          actor.prepareGreeting(1);
           actor.update(.033,0,true);
           const motion=greetingMotion(actor,other,mark,tilt,joints);
           // Seeking or watching the whole pitch leads to the same stroke.
@@ -825,7 +831,7 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
           actor.setHandshake(true,mark,other,tilt,start);
           const pair=pitch.founder.name+' + '+(host.look.model||host.look.portrait);
           const result={pair,motion,miss:0,flex:[0,0],rest:1};
-          for(const [time,lift] of [[.69,.015],[.965,-.017],[1.205,.008],[1.44,-.003],[1.65,0]]) {
+          for(const [time,lift] of [[.725,.015],[.965,-.017],[1.205,.008],[1.44,-.003],[1.65,0]]) {
             actor.update(1/30,start+time,true);
             const goal=offset.clone().add(mark);
             goal.y+=lift;
@@ -854,7 +860,9 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
     expect(motion.grip,pair+' full grip').toBe(1);
     expect(motion.reopen,pair+' opens to release').toBeGreaterThan(.94);
     expect(motion.slide,pair+' feet stay planted through the weight shift').toBeLessThan(.0001);
-    expect(motion.step,pair+' maximum wrist travel at 30 fps').toBeLessThan(.093);
+    expect(motion.step,pair+' maximum wrist travel at 30 fps').toBeLessThan(.075);
+    expect(motion.peak[0],pair+' free wrist throughout').toBeLessThan(.26);
+    expect(motion.peak[1],pair+' reaching wrist throughout').toBeLessThan(.43);
     expect(motion.drop,pair+' free hand stays down').toBeLessThan(.035);
     expect(motion.relaxed,pair+' reaching fingers uncurl').toBe(1);
     expect(motion.below,pair+' both wrists settle below elbows').toBeGreaterThan(.18);
