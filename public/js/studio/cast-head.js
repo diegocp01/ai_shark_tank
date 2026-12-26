@@ -120,28 +120,29 @@ function ears(p, parent, mat, materials) {
       const curl=gaussian(r-.826,.095)*(1-ramp(v,.21,.84)*.93)*
         (1-.91*ramp(u,.18,.83)*ramp(v,-.35,.04));
       const bowl=hill(-.01,.13,.39,.32);
-      const canal=hill(.237,.111,.176,.172);
+      const canal=hill(.247,.119,.184,.169);
       const crus=gaussian(v+.184+.36*u,.079)*gaussian(u-.3,.36);
       const ridge=gaussian(u+.406-.89*(v-.028)**2,.123)*gaussian(v-.083,.427);
       const superior=gaussian(u+.286+.28*(v+.369),.113)*gaussian(v+.406,.242);
       const fork=gaussian(v+.336+.23*(u+.255),.091)*gaussian(u+.048,.31);
       const fossa=hill(.011,-.573,.29,.128);
       const scapha=gaussian(r-.628,.097)*gaussian(u+.42,.53)*(1-ramp(v,.12,.51));
-      const tragus=hill(.5,.135,.186,.173);
+      const tragus=hill(.46,.16,.17,.175);
       const anti=hill(-.091,.422,.21,.12);
       const notch=hill(.215,.386,.116,.14);
-      const lobe=hill(-.028,.72,.564,.263);
+      const lobe=hill(.06,.72,.53,.263);
+      const rimFold=gaussian(r-.69,.084)*ramp(v,-.82,-.39)*(1-ramp(u,.08,.54));
       const fold=.88*ridge+.67*superior+.81*fork;
-      const ridgeDepth=(.61*curl+.60*fold+.48*crus+.76*tragus+.57*anti+.39*lobe
-        -.286*bowl-.18*scapha-.19*fossa-.24*canal-.27*notch);
+      const ridgeDepth=(.635*curl+.68*fold+.52*crus+.91*tragus+.61*anti+.54*lobe
+        -.27*bowl-.22*scapha-.19*fossa-.25*canal-.26*notch-.083*rimFold);
       const y=cy+ry*v-.062*ry*u+lobeLength*ramp(v,.45,.92)+side*1.18;
       const width=section(p.sections,y)[Number(side>0)];
-      const z=5+u*(depth-6.25*v)+tilt*v+3.4*lobe-4.35*hill(.77,.19,.34,.23);
+      const z=5+u*(depth-5.1*v)+tilt*v+3.7*lobe-2.6*hill(.77,.19,.34,.23)-1.25*tragus;
       const rim=(1-.38*v*v)*(1-.185*v);
       const x=side*(width+(11.5-u*10*flare+rx*ridgeDepth)*rim-14*r**15-foldBack*34);
       const s=side*(78+u*17-v*6);
-      const light=.60+.43*curl+.32*fold+.28*crus-.33*bowl-.41*canal-.26*scapha
-        -.25*fossa+.33*tragus+.31*anti-.31*notch+.34*lobe;
+      const light=.57+.56*curl+.41*fold+.34*crus-.37*bowl-.56*canal-.23*scapha
+        -.31*fossa+.49*tragus+.42*anti-.34*notch+.46*lobe-.138*rimFold;
       return {x,y,z:z+8*foldBack-3.6*gaussian(u+.64,.46)*ramp(foldBack,0,.26),
         s:s+13*foldBack,t:p.eyeLine+55+v*23+11*foldBack,
         light:Math.max(.04,light*(1-.55*ramp(foldBack,.03,.56)))};

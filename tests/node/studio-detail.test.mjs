@@ -68,6 +68,34 @@ test('the jaw shares a continuous ring with the neck through a vowel and a retur
   }
 });
 
+test('the nasal tip stays ahead of both wings at rest and during speech', () => {
+  for(const [name,p] of studioCast()) {
+    const {points,lip:{center,width},openings,deltas}=cranium(p);
+    const jaw=deltas[targets.indexOf('jaw')];
+    const unit=p.mm*.001;
+    for(const open of [0,.8]) {
+      let tip=-Infinity;
+      const wings=[-Infinity,-Infinity];
+      for(let row=openings[0]+1;row<openings[1];row++) {
+        for(let i=0;i<=center*2;i++) {
+          const k=3*(row*width+i);
+          const x=(points[k]+open*jaw[k])/unit;
+          const y=p.eyeLine+(.011-points[k+1]-open*jaw[k+1])/unit;
+          const z=points[k+2]+open*jaw[k+2];
+          if(Math.abs(y-p.nose[0])>22 || Math.abs(x)>p.nose[1]) continue;
+          if(Math.abs(x)<.23*p.nose[1]) tip=Math.max(tip,z);
+          if(Math.abs(x)>.5*p.nose[1]) {
+            const side=Number(x>0);
+            wings[side]=Math.max(wings[side],z);
+          }
+        }
+      }
+      assert.ok(wings.every(Number.isFinite) && Number.isFinite(tip));
+      assert.ok(tip-Math.max(...wings)>.001,name+' wing protrudes in profile');
+    }
+  }
+});
+
 test('the five mouths keep their measured contour and a separate range of jaw motion', () => {
   const movement=new Set(), contours=new Set();
   for (const [name,measurements] of Object.entries(portraits)) {
