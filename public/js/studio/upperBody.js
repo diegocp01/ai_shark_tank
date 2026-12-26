@@ -3,7 +3,7 @@
 // together through a handshake. Each actor binds it to their own pose rig.
 import * as THREE from 'three';
 import { skinGrain } from './skin-detail.js';
-import { trackPalm, readPalm, shadeHand, shadeLap } from './hand-contact.js';
+import { GRIP_SAMPLES, trackPalm, readPalm, shadeHand, shadeLap } from './hand-contact.js';
 import { buttonPattern, cutWool, dressFront } from './tailoring.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -738,7 +738,7 @@ export async function fitHands(palms, skin, look, stillNeeded) {
   if (!stillNeeded()) return;
   for (const palm of palms) {
     const other=palms.find(part=>part!==palm);
-    const contacts=Array.from({length:14},()=>new THREE.Vector3());
+    const contacts=Array.from({length:GRIP_SAMPLES},()=>new THREE.Vector3());
     const own=Array.from({length:14},()=>new THREE.Vector3());
     const complexion=handSkin(skin,look,contacts,own,palm.side);
     const source = pieces.find(piece => piece.name === (palm.side > 0 ? "HandL" : "HandR"));
@@ -761,7 +761,7 @@ export async function fitHands(palms, skin, look, stillNeeded) {
       const grasp=hand.morphTargetInfluences[hand.morphTargetDictionary.handshake];
       complexion.userData.closing.value=grasp;
       const meeting=partner && grasp>.24;
-      readPalm(meeting?partner:other.hand,contacts);
+      readPalm(meeting?partner:other.hand,contacts,0,contacts.length);
       readPalm(palm.hand,own);
     };
     palm.anatomical = hand;

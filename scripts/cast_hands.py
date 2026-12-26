@@ -308,6 +308,14 @@ def fit_handshake(initial, rest, bends, quads, x, y, z, thumb, rays, base, end):
     inside = .23+.77*ease(z,-4,5.4)
     support = bend*arch*(1-ease(station,.55,.799))*inside
     pressure[0] += support[:,None]*[-1.4,5.66,1.5]
+    # Keep a smooth arc through the flexed thumb. The inner edge has
+    # room to spread sideways while the nail and the point of contact
+    # remain planted against the other hand.
+    crease = bell(y-63,9)*ease(z,17,28)*ease(x,24,31)*(1-ease(x,39,46))
+    pad = ease(z,18,27)*(1-ease(x,34,44))*bell(y-64,7)
+    pressure[0] += crease[:,None]*[.51,-.87,-.54] + pad[:,None]*[.89,-2.03,.53]
+    for surface in pressure:
+        fair(26, crease, surface)
     shapes = .001*pressure @ axes
     shapes[0] = initial + ease(y,-13,2)[:,None]*(shapes[0]-initial)
     # Preserve the independent changes of bend at the finger joints.

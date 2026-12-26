@@ -5,17 +5,20 @@ import { legSurface } from './skin-detail.js';
 
 const palms = new WeakMap();
 const patterns = new WeakMap();
-// Centres in the unposed left-hand pattern, millimetres. The last ten
-// stations follow the proximal joints and the fleshy pads under the nails.
+// Centres in the unposed left-hand pattern, millimetres. The ten
+// digit samples follow the joints and fingertips. Four more sit along
+// the radial and ulnar edges of the hand, where the other pads land.
 const stations = [
   [0,-16,1], [-3,-65,2], [-26,-65,1], [16,-71,1],
   [29,-52,25], [34,-85,35], [17,-102,3], [16,-147,12],
   [-2,-106,1], [-4,-157,13], [-17,-101,0], [-20,-146,12],
   [-29,-86,3], [-28,-115,16],
+  [18,-9,-12], [14,-34,-11], [-27,-17,-5], [-25,-65,-6],
 ];
+export const GRIP_SAMPLES = stations.length;
 
 // Average the local displacement on the ring around each station once
-// for the imported pattern. Each instance then needs just 14 weighted
+// for the imported pattern. Each instance then needs just 18 weighted
 // points, independent of the resolution of its hand mesh.
 function samplePattern(geometry, side) {
   if (patterns.has(geometry)) return patterns.get(geometry);
@@ -63,12 +66,12 @@ export function trackPalm(palm, geometry) {
   };
 }
 
-export function readPalm(joint, points, offset = 0) {
+export function readPalm(joint, points, offset = 0, count = 14) {
   const source = palms.get(joint);
   if (source) {
-    for (let i = 0; i < source.length; i++) points[offset+i] = source[i];
+    for (let i = 0; i < count; i++) points[offset+i].copy(source[i]);
   } else {
-    for (let i = 0; i < stations.length; i++) points[offset+i].setFromMatrixPosition(joint.matrixWorld);
+    for (let i = 0; i < count; i++) points[offset+i].setFromMatrixPosition(joint.matrixWorld);
   }
 }
 
@@ -88,7 +91,7 @@ export function shadeHand(shader, points, own) {
   shader.uniforms.opposite = {value:points};
   shader.uniforms.digits = {value:own};
   shader.vertexShader = distanceField + `
-    uniform vec3 opposite[14], digits[14];
+    uniform vec3 opposite[${GRIP_SAMPLES}], digits[14];
     varying float handShade;
     // Only a pad above the tangent plane can shade this point. In
     // particular, a finger should not cast a shadow on its own nail.
@@ -126,6 +129,14 @@ export function shadeHand(shader, points, own) {
     }
     handShade=mix(.51,.21,smoothstep(-.69,.49,side))*(1.-shade)+shade;
     handShade*=(1.-.53*fold)*(1.-.54*contact);
+    // The finger pads wrap over the two edges of the other palm. Track
+    // those surfaces too, so the inner thumb picks up the same shadow
+    // that its pad casts onto the other person's hand.
+    if (closing > .35) {
+      float rim=min(padLight(handPos,opposite[14],opposite[15],.0078),
+                    padLight(handPos,opposite[16],opposite[17],.0059));
+      handShade*=mix(1.,.32+.68*rim,smoothstep(.35,.94,closing));
+    }
   `);
 }
 

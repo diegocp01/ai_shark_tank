@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SHARK_PROFILES } from '../../src/lib/sharkProfiles.js';
 import { PRESET_PITCHES } from '../../src/lib/pitchCatalog.js';
 import { articulateFingers, fitGrip } from '../../public/js/studio/gesture.js';
+import { GRIP_SAMPLES, readPalm, trackPalm } from '../../public/js/studio/hand-contact.js';
 import { POSES } from '../../public/js/studio/character.js';
 import {
   SEAT, STAND_FORWARD, buildFor, castFounder, chairRise, fitLeg, fitSkirt, restingPose, risingLegs, seatedLegs, standingHeight, standingLegs,
@@ -392,12 +393,25 @@ test('both thumbs and all eight finger pads wrap the grip for every founder and 
     mesh.morphTargetInfluences[mesh.morphTargetDictionary.handshake]=1;
     fitGrip(mesh,wrist.scale,new THREE.Vector3(...partner),1);
     const nailCenter=plate.reduce((sum,i)=>sum.add(point(i)),new THREE.Vector3()).divideScalar(plate.length);
-    return {tip:tip.map(point),back:back.map(point),nailCenter, fingers:fingers.map(pad=>pad.map(point))};
+    const track=trackPalm({hand:wrist,side:-1,anatomical:mesh},mesh.geometry);
+    track();
+    const contact=Array.from({length:GRIP_SAMPLES},()=>new THREE.Vector3());
+    readPalm(wrist,contact,0,GRIP_SAMPLES);
+    const thumbEdge=new THREE.Line3(contact[14],contact[15]);
+    const outerEdge=new THREE.Line3(contact[16],contact[17]);
+    return {tip:tip.map(point),back:back.map(point),nailCenter,thumbEdge,outerEdge,
+      fingers:fingers.map(pad=>pad.map(point))};
   }
   function distance(a,b) {
     let best=Infinity;
     for(const v of a) for(const w of b) best=Math.min(best,v.distanceToSquared(w));
     return Math.sqrt(best);
+  }
+  // Each contacting digit must reach its partner's narrow shadow band,
+  // even when the two palms differ in length and width.
+  function castsShadow(pad,edge,radius) {
+    const near=new THREE.Vector3();
+    return pad.some(p=>edge.closestPointToPoint(p,true,near).distanceTo(p)<radius);
   }
   for (const {name,body} of cast) for(const pitch of PRESET_PITCHES) {
     const {look,seed}=castFounder(pitch);
@@ -409,10 +423,12 @@ test('both thumbs and all eight finger pads wrap the grip for every founder and 
     for (const [a,b] of [[investor,founder],[founder,investor]]) {
       const label=name+' and '+pitch.founder.name;
       assert.ok(distance(a.tip,b.back)<.002,label+' thumb stays on the palm');
+      assert.ok(castsShadow(a.tip,b.thumbEdge,.0078),label+' thumb shadow');
       for (const [index,pad] of a.fingers.entries()) {
         const id=label+' fingertip '+index;
         assert.ok(pad.length>160,id+' includes both sides of the finger');
         assert.ok(distance(pad,b.back)<.002,id+' touches the other palm');
+        assert.ok(castsShadow(pad,b.outerEdge,.0059),id+' shadow');
         // Measure below the joined palms, including their shared tilt.
         const below=pad.reduce((sum,v)=>sum+(plan.height-v.y)*Math.cos(plan.tilt)
           -v.z*Math.sin(plan.tilt),0)/pad.length;
