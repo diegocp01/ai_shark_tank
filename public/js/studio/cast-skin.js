@@ -22,16 +22,24 @@ export function portraitMaterial(atlas,p) {
       varying vec3 sideMap;
       varying vec3 cheekMap;
       varying vec3 restPoint;
+      attribute vec3 lidChart;
+      varying vec3 lidMap;
     ` + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       sideMap = patchUv;
       cheekMap = cheekUv;
       restPoint = position;
+      #ifdef USE_MORPHTARGETS
+        lidMap=vec3(lidChart.xy,lidChart.z*smoothstep(.23,.95,morphTargetInfluences[4]));
+      #else
+        lidMap=vec3(0.);
+      #endif
     `);
     shader.fragmentShader = skinGrain+`
       varying vec3 sideMap;
       varying vec3 cheekMap;
       varying vec3 restPoint;
+      varying vec3 lidMap;
       uniform vec4 mouthFit;
 
       // Turn fine pigment variation into relief in the tangent plane of
@@ -63,6 +71,7 @@ export function portraitMaterial(atlas,p) {
       vec3 softColour=textureLod(map,vMapUv,2.24).rgb;
       vec3 fibre=clamp(pigment.rgb-softColour,vec3(-.078),vec3(.078))*front;
       pigment.rgb=max(vec3(.001),pigment.rgb+fibre*.31*fine);
+      if(lidMap.z>0.) pigment.rgb=mix(pigment.rgb,textureLod(map,lidMap.xy,1.64).rgb,lidMap.z*.91);
       float grain=(detail*.71+pore*.46)*fine;
       pigment.rgb*=1.+(.139+.137*lateral)*grain
         +(.038+.101*lateral)*tissue+vec3(.043,.078,.115)*fleck*(.26+.95*lateral);

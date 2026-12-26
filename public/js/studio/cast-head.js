@@ -3,11 +3,12 @@
 // The neutral UVs stay bound to the skin when the jaw, lips and lids move.
 import * as THREE from 'three';
 import { portraitMaterial } from './cast-skin.js';
+import { eyePair } from './cast-eyes.js';
 import { oralCavity } from './cast-mouth.js';
 import { dressPanelHair, goatee } from './cast-groom.js';
 import { addDistantGrid } from './detail.js';
 import { portraits, founderStudy } from './cast-landmarks.js';
-import { atlasWidth, atlasHeight, gaussian, globe, sampleGrid, section, targets } from './cast-shape.js';
+import { gaussian, sampleGrid, section, targets } from './cast-shape.js';
 import { prepareShape } from './shape-pool.js';
 
 const { clamp, smoothstep: ramp, lerp } = THREE.MathUtils;
@@ -97,90 +98,6 @@ function bindGrid(grid,material) {
   return mesh;
 }
 
-// A curved eye cap lives beneath the actual opening in the lid mesh. Rotate
-// the iris on that surface and let the upper lid occlude it during a blink.
-function eyePair(p, parent, atlas) {
-  const unit = p.mm/1000;
-  const px = new THREE.Vector2(1/atlasWidth,-1/atlasHeight);
-  if (p.study) px.set(2.25/1254,-2.25/1254);
-  const caps = p.eyes.map(([cx,cy,,,above,below,radius])=>{
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        iris: {value:new THREE.Color(p.iris)}, radius: {value:radius},
-        source: {value:atlas}, pixel: {value:px},
-        centre: {value:new THREE.Vector2((p.center+cx)*px.x,1+cy*px.y)}, sight: {value:new THREE.Vector2()},
-        lids: {value:new THREE.Vector2(above,below)},
-      },
-      vertexShader: `
-        varying vec2 local;
-        void main(){
-          local = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
-        }`,
-      fragmentShader: `
-        varying vec2 local;
-        uniform vec3 iris;
-        uniform float radius;
-        uniform sampler2D source;
-        uniform vec2 centre,pixel,sight,lids;
-        float spot(vec2 pos,float width){
-          return exp(-dot(pos,pos)/(width*width));
-        }
-        void main(){
-          vec2 d = (local - sight)/radius;
-          float r = length(d);
-          float a = atan(d.y,d.x+.0001);
-          float grain = (.15*sin(a*53.+r*2.)+.14*sin(a*32.+r*6.)+.09*cos(a*75.-r*8.))
-                        * (1.-smoothstep(.5,1.4,fwidth(a)*22.));
-          vec3 pigment = iris * (.74 + grain + .32*d.y) * (1.0-.8*smoothstep(.69,1.07,r));
-          pigment = mix(vec3(.003,.0019,.0017),pigment,smoothstep(.40,.52,r));
-          // The iris carries the person's radial texture with the gaze. Only
-          // sample the area between the photographed lids at straight ahead.
-          vec2 q = local-sight;
-          vec3 fibers = texture2D(source,centre+pixel*q).rgb;
-          float inside = smoothstep(-lids.x,-lids.x+2.,q.y)*(1.-smoothstep(lids.y-2.,lids.y,q.y));
-          float irisWeight = inside*(1.-smoothstep(.73,1.,r));
-          float shade = smoothstep(-lids.x+1.,lids.y*.91,local.y-3.*pow(abs(local.x)/26.,2.));
-          vec3 white = mix(vec3(.43,.374,.345),vec3(.158,.069,.052),smoothstep(9.,27.,abs(local.x)));
-          float edge = max(.065,.72*fwidth(r));
-          vec3 col = mix(pigment,white,smoothstep(1.-edge,1.+edge,r));
-          col *= .27+.68*shade;
-          col = mix(col,fibers,.76*irisWeight);
-          // Pink inner canthus, occlusion under the upper lid and a narrow
-          // specular return from the tear film at the bottom of the globe.
-          float corner = smoothstep(12.,27.,abs(local.x));
-          col = mix(col,texture2D(source,centre+pixel*local).rgb,.73*corner);
-          float tear = spot(vec2(local.x*.085,local.y-lids.y+1.1),.93);
-          col += vec3(.083,.071,.064)*tear;
-          vec2 light = local - sight*.62;
-          col += vec3(.021,.026,.032)*spot(light+vec2(1.,4.),5.);
-          // Integrate the reflected studio lights over the pixel at panel
-          // distance so a catchlight doesn't flicker as the eye turns.
-          vec2 pixelSize=fwidth(local);
-          float blur=min(11.,.095*dot(pixelSize,pixelSize));
-          col += vec3(.53,.49,.45)*spot(light+vec2(3.2,2.7),sqrt(1.49+blur))*1.49/(1.49+blur);
-          col += vec3(.25,.32,.39)*spot(light+vec2(-2.5,3.3),sqrt(.64+blur))*.64/(.64+blur);
-          gl_FragColor = vec4(col,1.);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    });
-    const width = 31;
-    const mesh = surface(p, mat, 'Cornea',32,18,(i,j)=>{
-      const dx=(i/16-1)*width, dy=(j/9-1)*17;
-      const z=globe(p,cx,dx,dy)-ramp(Math.abs(dx),18,31)*7-ramp(Math.abs(dy),10,17)*9;
-      return {x:cx+dx,y:cy+dy,z};
-    });
-    const {position,uv}=mesh.geometry.attributes;
-    for(let i=0;i<position.count;i++) uv.setXY(i,position.getX(i)/unit-cx,(.011-position.getY(i))/unit+p.eyeLine-cy);
-    parent.add(mesh);
-    return mat.uniforms.sight.value;
-  });
-  return (yaw,pitch)=>{
-    for (const sight of caps) sight.set(clamp(yaw*24,-8,8),clamp(-pitch*23,-5,5));
-  };
-}
-
 function ears(p, parent, mat, materials) {
   const [,cy,ry,rx] = p.ear;
   const unit = p.mm/1000;
@@ -256,7 +173,7 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
   skin.bind(new THREE.Skeleton([skull,base]));
   group.add(skin);
   if (p===portraits.daymond) group.add(goatee(p,skin));
-  const gaze = eyePair(p,group,atlas);
+  const gaze = eyePair(p,group,atlas,skin,shape.openings[0],surface);
   const speak = oralCavity(p,group,skin,surface);
   ears(p,group,mat,materials);
   dressPanelHair({p,name,group,mat,skeleton:skin.skeleton,sample:section,surface});

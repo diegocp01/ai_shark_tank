@@ -151,5 +151,5 @@ export function founderStudy(look,seed) {
   lips[8]-=2.7*jaw;
   return {...source, sections,lips, chinPad:source.chinPad+3*chin, study:true,
     nose:[source.nose[0],source.nose[1]+3*temple,source.nose[2]+7*jaw],
-    style:look.hairStyle,beard:look.beard,neck:source.neck*(1+.055*jaw)};
+    style:look.hairStyle,beard:look.beard,lashes:look.lashes,neck:source.neck*(1+.055*jaw)};
 }

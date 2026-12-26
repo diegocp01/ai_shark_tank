@@ -318,6 +318,12 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
       await actor.ready;
       const {root}=actor;
       const head=root.getObjectByName('Sculpted head');
+      const lashes=root.getObjectByName('Lid margins and lashes');
+      const eyelids={
+        linked:lashes.morphTargetInfluences===head.morphTargetInfluences,
+        close:lashes.geometry.drawRange.count,
+        finite:lashes.geometry.morphAttributes.position.every(a=>a.array.every(Number.isFinite)),
+      };
       const coat=root.getObjectByName('Tailored Wool');
       const hands=['L','R'].map(s=>root.getObjectByName('Anatomical Hand'+s));
       const measurements=buildFor(look,i+1);
@@ -369,6 +375,7 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
       // Behind a seated actor, the lower-detail hairstyle must still lie
       // outside the skull. Cast along local Y through the visible crown.
       const crown=root.getObjectByName("Crown");
+      eyelids.wide=lashes.geometry.drawRange.count;
       const coverage=[];
       if (crown) {
         const ray=new THREE.Raycaster();
@@ -383,7 +390,7 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
       actor.setWide(false);
       if(beard) beard.close=whiskers.geometry.drawRange.count;
       const restored=head.geometry.drawRange;
-      const detail={full,distant,inWide,coverage,restored:restored.start===0 && restored.count===full};
+      const detail={full,distant,inWide,coverage,eyelids,restored:restored.start===0 && restored.count===full};
       actor.sayWord('ee',1.1);
       actor.update(.066,1.166);
       const spread=head.morphTargetInfluences[6];
@@ -515,6 +522,10 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
     expect(r.chinDrift,r.name+' hand follows jaw through a head turn').toBeLessThan(.001);
     expect(r.detail.distant).toBeLessThan(r.detail.full*.32);
     expect(r.detail.inWide).toBe(r.open);
+    expect(r.detail.eyelids.linked,r.name+' lashes follow the eyelid').toBe(true);
+    expect(r.detail.eyelids.finite,r.name+' lash motion is finite').toBe(true);
+    expect(r.detail.eyelids.wide).toBeGreaterThan(0);
+    expect(r.detail.eyelids.wide).toBeLessThan(r.detail.eyelids.close);
     if (["lori","barbara","mark"].includes(r.name)) {
       expect(r.detail.coverage).toHaveLength(12);
       expect(Math.min(...r.detail.coverage),r.name+" hair covers the crown in the wide cut").toBeGreaterThan(0);

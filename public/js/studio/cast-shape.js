@@ -45,6 +45,10 @@ function mouthAt(p,x) {
   return {f,y:lipCurve(curve,f)};
 }
 
+export function eyeTilt(p) {
+  return p===portraits.kevin ? 1.9 : p===portraits.barbara ? -.8 : .35;
+}
+
 export function canthus(p,x) {
   const eye = p.eyes[Number(x > 0)];
   const [cx,cy,outer,inner,above,below] = eye;
@@ -53,8 +57,7 @@ export function canthus(p,x) {
   // The lower rim is flatter through its middle. The peak of the upper
   // lid is slightly nasal, the low point of the lower lid slightly lateral.
   const h = Math.max(0,1-u*u);
-  const tilt = (p === portraits.kevin ? 1.9 : p===portraits.barbara ? -.8 : .35)*u;
-  const corner=2.05*u*u+tilt;
+  const corner=2.05*u*u+eyeTilt(p)*u;
   return {
     eye, top: cy - above*h**.83*(1-.15*u)+corner,
     bottom: cy + below*h**.79*(1+.13*u)+corner,
@@ -128,7 +131,7 @@ function relief(p,x,y,z,lid,mouth) {
 export function globe(p,cx,dx,dy) {
   // Scleral curvature and the slightly steeper corneal dome.
   return (p === portraits.lori ? 134 : p === portraits.barbara ? 130 : 139)
-    - (dx*dx+dy*dy)/82 - Math.sign(cx)*dx*.29 + 2.5*gaussian(Math.hypot(dx,dy),11.3);
+    - (dx*dx+dy*dy)/71 - Math.sign(cx)*dx*.247 + 3.1*gaussian(Math.hypot(dx,dy),11.3);
 }
 
 const still = targets.map(() => [0,0,0]);
@@ -488,7 +491,27 @@ export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) 
     }
     return vertex;
   },true,[topLid,upper]);
+  // Both wet margins meet on the curve of the eye. The upper lid rolls
+  // down farther than the lower lid rises. Expressions can move their
+  // point of contact, but must never pull a closed eye apart again.
+  const width=across+nape+1;
+  const blink=targets.indexOf('blink');
+  for(let i=0;i<=across;i++) {
+    const a=3*(topLid*width+i), b=a+3*width;
+    for(let k=0;k<3;k++) {
+      const top=a+k, bottom=b+k;
+      const up=mesh.points[top], down=mesh.points[bottom];
+      const close=mesh.deltas[blink];
+      const meet=lerp(up+close[top],down+close[bottom],.5);
+      close[top]=meet-up;
+      close[bottom]=meet-down;
+      for(const delta of mesh.deltas) {
+        if(delta===close) continue;
+        delta[top]=delta[bottom]=lerp(delta[top],delta[bottom],.71);
+      }
+    }
+  }
   mesh.jawRow = jaw;
-  mesh.lip = {row:upper,width:across+nape+1,center:across/2};
+  mesh.lip = {row:upper,width,center:across/2};
   return mesh;
 }

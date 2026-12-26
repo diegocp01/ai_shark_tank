@@ -7,11 +7,37 @@ import { founderStudy, portraits } from '../../public/js/studio/cast-landmarks.j
 import { buildFor } from '../../public/js/studio/body.js';
 import { articulationAt, mouthCues } from '../../public/js/studio/delivery.js';
 
-test('the jaw shares a continuous ring with the neck through a vowel and a return to rest', () => {
+function studioCast() {
   const founders=['broad','oval'].map((faceShape,i)=>({
     ...founderStudy({faceShape},i+1), skinTint:[1,1,1], hairTint:[1,1,1],
   }));
-  for(const [name,p] of Object.entries({...portraits,broad:founders[0],oval:founders[1]})) {
+  return Object.entries({...portraits,broad:founders[0],oval:founders[1]});
+}
+
+test('both lid margins meet through a blink even during speech and a raised brow', () => {
+  const blink=targets.indexOf('blink');
+  for(const [name,p] of studioCast()) {
+    const {points,deltas,openings,lip:{width,center}}=cranium(p);
+    const clear=[0,0];
+    for(let i=0;i<=center*2;i++) {
+      const a=3*(width*openings[0]+i), b=a+3*width;
+      const gap=points[a+1]-points[b+1];
+      assert.ok(gap>=-1e-7,name+' inverted lid at rest');
+      if(gap>.003) clear[Number(i>center)]++;
+      for(let k=0;k<3;k++) {
+        const closed=points[a+k]+deltas[blink][a+k]-points[b+k]-deltas[blink][b+k];
+        assert.ok(Math.abs(closed)<1e-7,name+' gap at full closure');
+        for(const [m,delta] of deltas.entries()) {
+          if(m!==blink) assert.equal(delta[a+k],delta[b+k],name+' split on '+targets[m]);
+        }
+      }
+    }
+    assert.ok(clear.every(n=>n>=9),name+' both eyes open at rest');
+  }
+});
+
+test('the jaw shares a continuous ring with the neck through a vowel and a return to rest', () => {
+  for(const [name,p] of studioCast()) {
     const body=buildFor(p.study?{faceShape:name}:{model:name},1);
     const {points,deltas,weights,bones,indices,jawRow,cols,rows}=cranium(p,{
       open:name==='mark'||name==='broad',rise:.16+body.rise,height:body.height,
