@@ -106,7 +106,7 @@ function ears(p, parent, mat, materials) {
   const [depth,tilt,lobeLength,flare]=p===portraits.kevin ? [33,7,7,1.13] :
     p===portraits.daymond ? [30,9.7,3,.84] :
     p===portraits.barbara ? [28,7.6,3,.92] :
-    p===portraits.mark ? [34.6,10,4,1.08] : [30,9,2,.93];
+    p===portraits.mark ? [34,11.5,6,1.08] : p.guide ? [32.5,11,4,1.02] : [30,9,2,.93];
   for(const side of [-1,1]) {
     const cols=88, rows=46;
     const ear=surface(p,mat,'Auricle',cols,rows+10,(i,j)=>{
@@ -120,8 +120,8 @@ function ears(p, parent, mat, materials) {
       const curl=gaussian(r-.822,.116)*(1-ramp(v,.21,.84)*.93)*
         (1-.91*ramp(u,.18,.83)*ramp(v,-.35,.04));
       const bowl=hill(-.01,.13,.39,.32);
-      const canal=hill(.247,.119,.184,.169);
-      const crus=gaussian(v+.184+.36*u,.079)*gaussian(u-.3,.36);
+      const canal=hill(.221,.158,.161,.16);
+      const crus=gaussian(v+.184+.36*u,.078)*gaussian(u-.3,.36);
       const ridge=gaussian(u+.406-.89*(v-.028)**2,.145)*gaussian(v-.083,.427);
       const superior=gaussian(u+.286+.28*(v+.369),.113)*gaussian(v+.406,.242);
       const fork=gaussian(v+.336+.23*(u+.255),.091)*gaussian(u+.048,.31);
@@ -132,8 +132,8 @@ function ears(p, parent, mat, materials) {
       const notch=hill(.215,.386,.116,.14);
       const lobe=hill(.06,.72,.53,.263);
       const rimFold=gaussian(r-.69,.084)*ramp(v,-.82,-.39)*(1-ramp(u,.08,.54));
-      const fold=.88*ridge+.67*superior+.81*fork;
-      const ridgeDepth=(.635*curl+.68*fold+.52*crus+.91*tragus+.61*anti+.54*lobe
+      const fold=.84*ridge+.69*superior+.77*fork;
+      const ridgeDepth=(.71*curl+.77*fold+.59*crus+.96*tragus+.66*anti+.57*lobe
         -.27*bowl-.22*scapha-.19*fossa-.25*canal-.26*notch-.083*rimFold);
       const y=cy+ry*v-.062*ry*u+lobeLength*ramp(v,.45,.92)+side*1.18;
       const width=section(p.sections,y)[Number(side>0)];
@@ -146,11 +146,16 @@ function ears(p, parent, mat, materials) {
       // Recess the attachment into the curve behind the temple. The
       // helix keeps its projection even when the root moves posteriorly.
       const recess=Math.max(0,5-z)*.059*(1+foldBack);
-      const x=side*(width-recess+(11.5-u*8.7*flare+rx*ridgeDepth)*rim
-        -(10+5.6*lower)*r**13-6*root-31*foldBack);
+      const relief=(11.5-u*8.7*flare+rx*ridgeDepth)*rim
+        -(10+5.6*lower)*r**13-6*root-31*foldBack;
+      // Retain the folds inside the helix without letting the tragus
+      // or a branch of the antihelix spike beyond its outer silhouette.
+      const edge=17.4-4.2*v*v-2.6*v;
+      const over=Math.max(0,relief-edge);
+      const x=side*(width-recess+relief-over+5.4*Math.tanh(over/5.4));
       const s=side*(78+u*23-v*6);
-      const light=.54+.51*curl+.38*fold+.34*crus-.35*bowl-.56*canal-.23*scapha
-        -.31*fossa+.49*tragus+.42*anti-.34*notch+.46*lobe-.138*rimFold;
+      const light=.64+.49*curl+.44*fold+.31*crus-.22*bowl-.49*canal-.19*scapha
+        -.21*fossa+.44*tragus+.42*anti-.26*notch+.38*lobe-.127*rimFold;
       return {x,y:y-5.4*lower*foldBack,z:z+4.4*foldBack-3.6*gaussian(u+.64,.46)*ramp(foldBack,0,.26),
         s:s+13*foldBack,t:p.eyeLine+55+v*31+11*foldBack,
         light:Math.max(.04,light*(1-.55*ramp(foldBack,.03,.56))*(1-.184*root))};
@@ -183,9 +188,9 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
     p.hairTint=swatch(look.hair,'#39251e',.73);
   }
   const pivot=head.parent, neck=pivot.parent, socket=neck.parent;
-  const {y:height,z:depth}=socket.parent.scale;
+  const {x:width,y:height,z:depth}=socket.parent.scale;
   const fit={open:look.top==='open-collar',rise:pivot.position.y+head.position.y,
-    height,depth,sy:head.scale.y,sz:head.scale.z};
+    width,height,depth,top:look.top,sx:head.scale.x,sy:head.scale.y,sz:head.scale.z};
   const [atlas,shape] = await Promise.all([loadAtlas(p.study),prepareShape(name,p,fit)]);
   if (!stillNeeded()) return null;
   const group = new THREE.Group();
@@ -211,14 +216,18 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
   base.matrixAutoUpdate=false;
   const keys = skin.morphTargetInfluences;
   return {
-    update({yaw,pitch,mouth,round,spread=0,bite=0,seal=0,blink,smile,frown,brow,inquiry=0,narrow=0,startle=0,asym=0,cheek=0}) {
+    update({yaw,pitch,mouth,round,spread=0,bite=0,seal=0,blink,smile,frown,brow,inquiry=0,narrow=0,startle=0,asym=0,cheek=0,greeting=0}) {
       skin.updateWorldMatrix(true,false);
       base.matrix.copy(skin.matrixWorld).invert().multiply(socket.matrixWorld).multiply(bind);
       base.matrixWorldNeedsUpdate=true;
-      const grin = Math.min(1,smile*3.3)*(1-seal)*(1-.58*round-.37*bite);
+      const expression = Math.min(1,smile*3.3)*(1-seal)*(1-.58*round-.37*bite);
+      // A quiet acknowledgement draws one corner and lifts the cheek
+      // without holding the jaw open during the whole handshake.
+      const warmth=greeting*expression;
+      const grin=expression-(p===portraits.daymond?.45:p===portraits.kevin?.26:.76)*warmth;
       const gap = p===portraits.kevin ? 0 : p===portraits.mark ? .32 : p===portraits.daymond ? .33 : .21;
-      const open = mouth + (1-mouth) * grin * gap;
-      const close = Math.max(blink,.169*grin,narrow);
+      const open = mouth + (1-mouth) * grin * gap * (1-.9*greeting);
+      const close = Math.max(blink,.169*expression,narrow);
       keys[0]=open;
       keys[1]=round;
       keys[2]=grin;
@@ -230,8 +239,8 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
       keys[7]=inquiry;
       keys[8]=bite;
       keys[9]=open*round;
-      keys[10]=asym*(1-.73*round)*(1-.62*grin);
-      keys[11]=Math.min(1,cheek+.4*asym+.6*narrow);
+      keys[10]=Math.min(1,asym+.38*warmth)*(1-.73*round)*(1-.62*grin);
+      keys[11]=Math.min(1,cheek+.4*asym+.6*narrow+.38*warmth);
       gaze(yaw,pitch);
       speak(open,grin,round);
     },

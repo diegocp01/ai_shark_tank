@@ -2,6 +2,7 @@
 // This file has no DOM or WebGL dependencies. A worker can prepare the
 // vertex buffers while the main thread binds clothing and lights the set.
 import { portraits } from './cast-landmarks.js';
+import { neckband } from './neckline.js';
 
 const clamp = (x,a,b) => Math.max(a, Math.min(b,x));
 const lerp = (a,b,t) => (1-t)*a + t*b;
@@ -134,9 +135,10 @@ function nasalRelief(p,x,y) {
     +convexity*gaussian(t-.49,.34);
   const span=lerp(17.7,wing*.55,ramp(t,0,.96))+2.9*gaussian(t-.05,.28);
   const u=dy-turn;
-  const turnUnder=.5-.5*Math.tanh((u-12.2)/(3.1+.134*radius));
+  const bulb=ramp(radius,15.6,19.4);
+  const turnUnder=.5-.5*Math.tanh((u-12.2-.76*bulb)/(3.1+.134*radius+.84*bulb));
   const dorsum=bridge*gaussian(axis,span)*turnUnder;
-  const dome=gaussian(Math.hypot(axis,4.6)-6,radius);
+  const dome=gaussian(Math.hypot(axis,4.6)-6,radius*(1+.102*bulb));
   const tipPad=(reach*.184+3.7)*dome*gaussian(u-.3,radius*.878)*turnUnder;
   const columella=septum*gaussian(axis,9.3)*gaussian(u-16.7,7.8);
   const sill=.558*wing+.19*(dy-12);
@@ -154,7 +156,8 @@ function nasalRelief(p,x,y) {
   const lateral=Math.sign(axis)*(.165*flare*rim-.91*nostril);
   // Roll the tip over the septum. Mapping only in Z makes every
   // silhouette a wedge with the nostrils printed on its outer slope.
-  const drop=(4.9+turn*.7)*gaussian(u-7.9,9.9)*dome+1.29*wingPad-1.79*nostril+.98*rim;
+  const drop=(4.9+turn*.7+2.5*bulb)*gaussian(u-7.9,9.9+3.1*bulb)*dome
+    +(1.29-1.33*bulb)*wingPad-1.79*nostril+.98*rim;
   return {depth:dorsum+tipPad+columella+ala-7.3*nostril-4.13*groove,
     drop,lateral,shade:.61*nostril+.148*groove};
 }
@@ -169,6 +172,9 @@ function relief(p,x,y,z,lid,mouth) {
   const [brow,cheek,hollow,jowl,upper,lower]=p.planes;
   const [cx,cy] = p.eyes[Number(x>0)];
   const dx = x-cx, dy = y-cy;
+  // The bridge turns into an arch below the brow. Preserve the hollow
+  // at the root while carrying the brow ridge toward the midline.
+  z += .37*brow*gaussian(x,27)*gaussian(dy+26,17);
   const lateral=dx*Math.sign(cx);
   z += cheek*gaussian(a-78,36)*gaussian(dy-47+.34*lateral,38);
   z -= hollow*gaussian(a-97,25)*gaussian(dy-87,38);
@@ -410,13 +416,16 @@ function cervicalPoint(p,fit,a,q,rim) {
   const dist=y-y0;
   const v=(y-low)/(high-low);
   const flared = ramp(v,.55,1);
-  const taper = 1-.132*Math.sin(v*Math.PI);
+  const taper = 1-.149*Math.sin(v*Math.PI);
   // A sternomastoid runs from behind each ear to the medial clavicle.
   // Fit it to the exposed neck, independent of how far the shirt opens.
   const descent=ramp(y-p.eyeLine,82,297);
-  const tendon = Math.abs(a)-(1.84-1.47*descent);
+  const tendon = Math.abs(a)-(1.91-1.43*descent);
   const muscle = gaussian(tendon,.253)*Math.sin(descent*Math.PI)**.68;
-  const r = p.neck*(taper+.043+.025*fullness)+24*flared+(10-2*fullness)*muscle;
+  // Widen towards the collar behind the sternomastoid. The strip
+  // in front of it stays hollow instead of swelling with the nape.
+  const traps=ramp(Math.abs(a),1.15,2.52)*ramp(v,.28,.66);
+  const r = p.neck*(taper+.046+.02*fullness)+21*flared+(13-3*fullness)*muscle+7.4*traps;
   const breadth = (r-4*rear*(1-v))*(1-.08*rear*(1-ramp(v,0,.28)));
   let x = breadth*Math.sin(a)*(open?1-.29*ramp(v,.61,.82):1);
   // Carry the tissue under the mandible back to the hyoid, then turn
@@ -432,8 +441,8 @@ function cervicalPoint(p,fit,a,q,rim) {
   const skinFold = below-36-6*Math.sin(3*a+.32)+11*(1-Math.cos(a));
   const line = gaussian(skinFold,3.8)+.53*gaussian(skinFold-23,4.3);
   let z = -16 + .91*r*Math.cos(a)-11*v + (36+17*fullness)*jaw
-    + (6.2+2*fullness)*larynx + 9*collar*gaussian(a,.87) - 3.8*hollow - 1.05*line*fullness;
-  z+=rear*(-7.5*gaussian(v-.29,.17)+3.4*gaussian(v-.48,.17));
+    + (6.2+2*fullness)*larynx + 9*collar*gaussian(a,.87) - 5.3*hollow - 1.05*line*fullness;
+  z+=rear*(-6*gaussian(v-.26,.16)+9.6*gaussian(v-.461,.15));
   const behind = ramp(Math.abs(a),1.4,1.92);
   const h=.47+(rise+sy*(.011+(p.eyeLine-y)*p.mm*.001))/height;
   if(open) {
@@ -451,10 +460,23 @@ function cervicalPoint(p,fit,a,q,rim) {
   const fair=dist*Math.exp(-dist/9);
   x=lerp(x0,x,roll)+fair*(rim.dx-(x-x0)/extent);
   z=lerp(z0,z,roll)+fair*(rim.dz-(z-z0)/extent);
-  z-=(27-17*fullness)*hyoid;
+  z-=(29-16*fullness)*hyoid;
   const mandible=gaussian(Math.abs(a)-.96,.60);
   const angle=mandible*ramp(dist,0,25)*gaussian(dist-37,33);
   x-=Math.sin(a)*angle*(11-5*fullness);
+  // Work in shirt space here. The torso and skull are scaled independently,
+  // so a small presenter can have a thicker neck than a taller investor.
+  // Press the skin inside the seam over the last few centimetres without
+  // shrinking the jaw or the exposed throat between two open leaves.
+  const seam=rim.band;
+  if(seam && h<seam.y+.045) {
+    const dx=p.mm*.001*fit.sx/fit.width, dz=p.mm*.001*sz/depth;
+    const u=Math.sin(a),c=Math.cos(a);
+    const overlap=(x*dx-seam.x)*u+(z*dz-.004/depth-seam.z)*c;
+    const inset=Math.max(0,overlap+.0032)*ramp(1-c,.25,.84)*ramp(seam.y-h,-.045,-.002);
+    x-=u*inset/dx;
+    z-=c*inset/dz;
+  }
   // Under a closed collar the unseen base must taper back into the
   // chest. Otherwise a wide neck can pierce the thinnest knit at its hem.
   if(!open) {
@@ -464,16 +486,16 @@ function cervicalPoint(p,fit,a,q,rim) {
   }
   const t = p.study ? 486 + 116*(v-.55) : 454 + 113*(v-.49);
   const s = Math.sin(a)*Math.min(84,p.neck*.87);
-  const plane = .24*muscle-.155*hollow-.16*jaw+.087*larynx-.13*line*(.38+.62*fullness);
+  const plane = .354*muscle-.207*hollow-.16*jaw+.087*larynx-.13*line*(.38+.62*fullness);
   // Ambient contact follows the neckband from the front of the throat
   // to the raised edge behind the ear. Keep the open V in the light.
-  const level=(p===portraits.lori?.496:.504)-(open?.026:.013)*face**2;
+  const level=seam?.y??((p===portraits.lori?.496:.504)-(open?.026:.013)*face**2);
   const band=(1-ramp(h,level-.006,level+.015))*(open?ramp(Math.abs(a),.26,.67):1);
   const contact = .112*gaussian(v-(open?.52:.66),.066)+.285*band;
   // Blend a second patch from the jaw into the neck. The under-chin
   // occlusion fades down the sternocleidomastoid to the clavicle.
   const throat = lerp(.30+.19*ramp(Math.abs(a),.72,1.73),1.14,ramp(v,.27,open?.50:.71))
-    +.45*plane-.03*flared-contact;
+    +.48*plane-.03*flared-contact;
   const nape = .69-.083*gaussian(y-p.eyeLine-142,42)+.07*ramp(v,.32,.53)-.13*ramp(v,.51,.65)+.06*muscle;
   const patch = cheekPatch(p,x,y,z,(open?.58:.36)+.21*ramp(Math.abs(a),.18,1.2));
   const [px,py] = sidePatch(p,a,x,y,z);
@@ -481,7 +503,7 @@ function cervicalPoint(p,fit,a,q,rim) {
 
   const drift=ramp(dist,0,39+26*behind);
   const blend=(u,v)=>lerp(u,v,drift);
-  const light=blend(rim.light,lerp(throat,nape,rear))*(1-.16*angle-.15*hyoid);
+  const light=blend(rim.light,lerp(throat,nape,rear))*(1-.25*angle-.21*hyoid);
   const collarY=p.eyeLine+(.011+(rise+height*(.47-level))/sy)*1000/p.mm;
   const anchor=ramp(dist,1,Math.max(32,collarY-y0+7));
   // Turn the underside back into the chin before descending the throat.
@@ -650,6 +672,7 @@ export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) 
       const before=rim[i];
       vertex.dx=(x-before.x)/(y-before.y);
       vertex.dz=(z-before.z)/(y-before.y);
+      if(fit.top) vertex.band=neckband(fit.width,fit.top,theta,.78);
       rim[i]=vertex;
     }
     return vertex;

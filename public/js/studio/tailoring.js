@@ -2,6 +2,7 @@
 // Keep lapel, shirt front, buttons and piping registered through every fit.
 import * as THREE from 'three';
 import { SEAT } from './body.js';
+import { neckband } from './neckline.js';
 
 const {smoothstep:ramp,lerp}=THREE.MathUtils;
 const bell=(x,w)=>Math.exp(-((x/w)**2));
@@ -546,29 +547,13 @@ function tie(spine,body,silk,stand) {
 
 // The stand follows the base of the neck. Across the front its folded top
 // rolls down toward the knot, with two cut ends for an unbuttoned shirt.
-function collarStand(spine,body,material,open,knit,blazer) {
-  const radius=body.width<.92 ? (knit?.063:.064) : .066;
-  const tied=!open&&!knit&&!blazer;
+function collarStand(spine,body,material,top) {
+  const open=top==='open-collar';
   function at(u,v) {
-    const gap=open?.35+.079*v:0;
+    const gap=open?.314+.066*v:0;
     const a=lerp(gap,Math.PI*2-gap,u);
-    const face=Math.max(0,Math.cos(a));
-    const fold=ramp(v,.78,1);
-    const slope=open?.037:knit?.006:blazer?.013:.014;
-    const rise=v-.18*fold;
-    const y=lerp(knit?.475:blazer?.469:.459,(knit?.502:.515)-slope*face**2,rise)-.0021*fold
-      +(tied?.018*(1-face**3)*(1-v):0);
-    // Fit the top of the stand independently of the seam on the chest.
-    // At the back the cloth turns in towards the smaller nape radius.
-    const rear=ramp(-Math.cos(a),.27,.99);
-    const fit=(body.width<.92?.0046:.0038)+rear*(open?.0043:.0063);
-    const tuck=fit*ramp(v,.05,.79);
-    const r=radius+(blazer?.011:.009)*(1-v)+.0016*Math.sin(v*3.2)-tuck
-      -(.018-fit*.84)*fold+.0012*face**4;
-    const x=Math.sin(a)*r+(open?Math.sign(Math.sin(a))*.006*fold*face**7:0);
-    const foldUnder=(open?.002:blazer?.005:.013)*face**2*(1-ramp(v,0,.58));
-    let z=-.012+Math.cos(a)*r*.94 + .006*face**5+.0016*bell(v-.76,.08)-foldUnder
-      -.0021*fold-.0055*face**6*Number(!open&&!blazer&&!knit);
+    const {x,y,z:edgeZ,tied,face,rear,fold}=neckband(body.width,top,a,v);
+    let z=edgeZ;
     if(tied&&face>0) {
       // The band flares out at its sewn edge to meet the cotton on the
       // chest. Starting the flare at the neck lets the wool show through.
@@ -590,10 +575,10 @@ function collarPoints(spine,body,cotton,open,stand,wide) {
     // The pressed edge is sewn into the stand and turns outward into a
     // triangular leaf. Its point lifts just clear of the rolled lapel.
     const at=(u,v)=>{
-      const seam=lerp(open?.001:.045,.223,u);
+      const seam=lerp(open?.001:.045,open?.197:.223,u);
       const [a,b,c]=stand(side===1?seam:1-seam,.80);
-      const pointX=open?.057+.003*side:wide?.060:.046;
-      const pointY=(open?.424-.003*side:wide?.429:.427)+.001*side;
+      const pointX=open?.061+.003*side:wide?.060:.046;
+      const pointY=(open?.419-.003*side:wide?.429:.427)+.001*side;
       const x=side*(lerp(pointX,wide?.079:.074,u)+.003*Math.sin(u*1.66)*Math.sin(Math.PI*v)*v);
       const y=lerp(pointY,.446,u)+.0019*Math.sin(u*Math.PI);
       const [sx,sy,sz]=frontOf(body,x,y,.016+.002*(1-u)+.006*ramp(u,.47,.88));
@@ -832,7 +817,7 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
   const trim=tailoredMaterial(wool,.68,.75);
   const shirt=tailoredMaterial(materials.cuff,.855,.83);
   const bandMat=tailoredMaterial(knit?wool:materials.collar,knit?.78:open?.91:.82,.81);
-  const stand=collarStand(spine,body,bandMat,open,knit,blazer);
+  const stand=collarStand(spine,body,bandMat,look.top);
   if(knit) {
     mic.position.set(...frontOf(body,.048,.418,.005).slice(0,3));
     return;

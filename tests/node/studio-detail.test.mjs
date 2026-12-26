@@ -6,6 +6,8 @@ import { cranium, targets } from '../../public/js/studio/cast-shape.js';
 import { founderStudy, portraits } from '../../public/js/studio/cast-landmarks.js';
 import { buildFor, castFounder } from '../../public/js/studio/body.js';
 import { articulationAt, mouthCues } from '../../public/js/studio/delivery.js';
+import { neckband } from '../../public/js/studio/neckline.js';
+import { SHARK_PROFILES } from '../../src/lib/sharkProfiles.js';
 import { PRESET_PITCHES } from '../../src/lib/pitchCatalog.js';
 
 function studioCast() {
@@ -74,6 +76,41 @@ test('both lid margins meet through a blink even during speech and a raised brow
     }
     assert.ok(clear.every(n=>n>=9),name+' both eyes open at rest');
   }
+});
+
+test('the nape sits inside the turned shirt edge on every build', () => {
+  const cast=[...SHARK_PROFILES,...PRESET_PITCHES.map(castFounder)];
+  const intrusions=[];
+  for(const {look,seed} of cast) {
+    const name=look.portrait||look.model;
+    const p=portraits[name]||{...founderStudy(look,seed),skinTint:[1,1,1],hairTint:[1,1,1]};
+    const body=buildFor(look,seed);
+    const {width,height,depth,skull:[sx,sy,sz]}=body;
+    const rise=.16+body.rise;
+    const {points,weights,jawRow,cols,rows,lip}=cranium(p,{
+      width,height,depth,rise,sx,sy,sz,top:look.top,open:look.top==='open-collar',
+    });
+    const stride=cols+1;
+    const y=k=>.47+(rise+sy*points[3*k+1])/height;
+    // Intersect each back meridian of the skinned neck with the rolled
+    // shirt edge in spine space. Include the unweighted forward lean.
+    let least=Infinity;
+    for(let i=2*lip.center;i<=cols;i++) {
+      const a=Math.PI*(.5+(i-2*lip.center)/(cols-2*lip.center));
+      const band=neckband(width,look.top,a,.78);
+      let k=jawRow*stride+i;
+      while(k<rows*stride && y(k)>band.y) k+=stride;
+      assert.ok(y(k-stride)>band.y && band.y>=y(k));
+      const t=(band.y-y(k-stride))/(y(k)-y(k-stride));
+      const at=f=>THREE.MathUtils.lerp(f(k-stride),f(k),t);
+      const x=at(j=>points[3*j])*sx/width;
+      const z=(at(j=>points[3*j+2]*sz+weights[4*j]*body.projection)-.004)/depth;
+      const clearance=(band.x-x)*Math.sin(a)+(band.z-z)*Math.cos(a);
+      least=Math.min(least,clearance);
+    }
+    if(least<.001) intrusions.push([name||seed,look.top,(least*1000).toFixed(2)]);
+  }
+  assert.deepEqual(intrusions,[],'minimum clearance in mm');
 });
 
 test('the jaw shares a continuous ring with the neck through a vowel and a return to rest', () => {

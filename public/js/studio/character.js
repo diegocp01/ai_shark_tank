@@ -1311,7 +1311,9 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         head.getWorldQuaternion(scratchQuat);
         scratch.subVectors(state.lookTarget,scratch).applyQuaternion(scratchQuat.invert());
         const dip=Math.atan2(scratch.y,Math.hypot(scratch.x,scratch.z));
-        const tuck=THREE.MathUtils.clamp(-dip*.82,-.036,.082)*reach;
+        // Leave a little upward travel to the eyes. Let the chin follow
+        // the nod instead of holding both faces square like a level.
+        const tuck=THREE.MathUtils.clamp(-dip*.86+.014,-.029,.098)*reach;
         headPivot.rotation.x+=tuck;
         eyePitch=THREE.MathUtils.lerp(eyePitch,dip+tuck,reach);
         eyeYaw=THREE.MathUtils.lerp(eyeYaw,Math.atan2(scratch.x,scratch.z),reach);
@@ -1398,7 +1400,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         round: roundedVowel*state.energy, spread:spread*state.energy, bite:bite*state.energy, seal,
         narrow:acting.narrow, asym:acting.asym, startle:acting.startle,
         cheek:Math.min(1,spread*.47+articulation*.52+.29*gesture)*state.energy,
-        blink, inquiry, smile: state.smile, frown: Math.min(1,state.frown+acting.press),
+        blink, inquiry, greeting: reach*(1-.75*talking), smile: state.smile, frown: Math.min(1,state.frown+acting.press),
         brow: Math.min(.0038,gesture*.0015+think*.0011+liftBrow*.0009+acting.raise*.0029) });
       if (state.contact && reach > 0.001) handshakeSolve(state.contact, reach, time);
       for (const {joint,rate,previous} of actuators) {
