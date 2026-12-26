@@ -378,13 +378,50 @@ def hand_patterns(source, side):
     # The fingertips cascade down from a shallow arch. The thumb lies
     # beside the index instead of closing across the palm as in a fist.
     px, py, pz = curl_fingers(np.array([
-        [14, 14, 13, 11], [36, 37, 32, 29], [19, 18, 16, 11],
+        [10, 10, 8, 7], [30, 29, 26, 22], [18, 17, 16, 12],
     ]))
     distal = thumb*ease(y, 32, 79)
-    px += (np.array([-4.5, .9, .6, -1.6]) @ weights)*pad - 10.5*distal
-    py += 14*distal + (np.array([12, 5, 5, 3]) @ weights)*long
-    pz -= (6.4 + 1.7*bell(y-59, 7))*distal
-    shapes["hang"] = export(px, py, pz)
+    px += (np.array([-4.2, -.85, .98, -1.0]) @ weights)*pad - 8*distal
+    py += 10*distal + (np.array([17, 6, 4, 4]) @ weights)*long
+    pz -= (5.7 + 1.42*bell(y-59, 7))*distal
+    # Round out the transverse arch behind the heads of the metacarpals.
+    # The little finger folds towards the line of the index. On the
+    # other edge, the fleshy pad of the thumb rises out of the palm.
+    fan = ease(y,-6,44)
+    px *= 1 + .184*fan
+    px += 1.8*long - 2.6*ease(-x,17,29)*bell(y-73,24)
+    arch = 4*ease(-x,15,29) + 2*ease(x,9,22)
+    pz += (.17*zz + arch-1.1)*bell(y-53,34)*fan
+    pz += 4.7*ease(z,1,16)*bell(y-34,21)*bell(x-21,16)
+    pz -= 1.4*bell(y-base,12)*dorsal
+    # The thumb turns in from its first joint while the distal pad
+    # stays near the index. Give it a broader hinge and a soft tip.
+    px -= distal*(4.8 + 10*ease(y,57,82) - .33*(x-39))
+    pz += distal*((z-31)*.24 + .8)
+    py += 1.4*thumb*bell(y-69,11)
+    # Fill in the palmar side of the distal phalanges. The nail stays
+    # on the dorsal plane, the cushion rolls underneath the tip.
+    fill = ease(z,3,13)*ease(y,end-25,end-9)*fingers
+    py -= 1.9*fill
+    pz += 1.65*fill
+    px += ((x-tip)*.059 + .6)*long
+    curl = ease(y,base+10,end-3)*fingers
+    # Bring the smaller pads towards the middle finger, then blunt
+    # their point without losing the joint or the cuticle.
+    px += curl**2 * (np.array([4.9, 2.4, -.6, -1.5]) @ weights)
+    down = export(px, py, pz)*1000
+    rows, neighbours = quad.ravel(), np.roll(quad,1,axis=1).ravel()
+    count = np.maximum(1,np.bincount(rows,minlength=len(down)))[:,None]
+    amount = (.20*fan+.27*curl+.23*distal)[:,None]
+    for _ in range(8):
+        total = np.stack([np.bincount(rows, weights=v[neighbours], minlength=len(down)) for v in down.T],axis=1)
+        down += amount*(total/count-down)
+    a, b, c = down[faces].transpose(1,0,2)
+    normal = np.zeros_like(down)
+    np.add.at(normal, faces.ravel(), np.repeat(np.cross(b-a,c-a),3,axis=0))
+    normal /= np.maximum(1.e-8,np.linalg.norm(normal,axis=1,keepdims=True))
+    down += normal*(.67*fan*(1-pad)+1.38*curl+.75*distal)[:,None]
+    shapes["hang"] = .001*down
     if side < 0:
         # The palm rests across a curved thigh. The index finger drapes
         # down its inside face while the little finger rests on the crown.

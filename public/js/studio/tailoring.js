@@ -262,6 +262,33 @@ function splitCoat(geo,height) {
   return {split:p.count, edges:front.length?[front,front.map(i=>right.get(i))]:null, lining};
 }
 
+// Advancing the shoulder pulls a diagonal across the back and pushes
+// the spare cloth in the sleeve up towards the armhole. Work in the
+// original cutting pattern, before the shoulder and forearm rotate.
+function shoulderPull(x,y,z,arm,knit) {
+  const side=Math.sign(x), a=Math.abs(x);
+  const fold=(r,w)=>.69*bell(r-1.45*w,1.53*w)-bell(r,w);
+  const u=a-.215, v=z+.006;
+  const flank=(1-arm)*ramp(-z,.028,.109)*ramp(a,.022,.131)*bell(y-.188,.101);
+  const bias=y-.176-.63*(a-.123)-.17*(z+.115)+.011*side+.011*bell(a-.09,.06);
+  const back=flank*(.0066*fold(bias,.012)+.0047*fold(bias+.049-.29*u,.013)
+    +.0041*fold(bias-.058+.31*u,.016));
+  // Sleeve cap. Leave the crown smooth, concentrate the tension on
+  // the outer arm below it, then trail off around the triceps.
+  const across=y-.297+.26*u-.55*v+.005*side;
+  const cap=arm*ramp(u,-.038,.032)*bell(y-.298,.075)*ramp(v,-.071,-.051);
+  const fan=cap*(.0091*fold(across,.0084)+.0079*fold(across+.043-.38*v,.0076)
+    +.0049*fold(across-.039+.21*u+.22*v,.008));
+  const elbow=y-.182+.54*u-.41*v;
+  const crook=arm*bell(y-.172,.076)*ramp(v,-.047,.042);
+  const sleeve=fan+crook*(.0072*fold(elbow,.008)+.006*fold(elbow+.048-.71*u,.007)
+    +.0059*fold(elbow-.053-.16*u+.5*v,.009));
+  const radial=sleeve/Math.max(.043,Math.hypot(u,v));
+  const scale=knit?.69:1;
+  return [side*scale*(radial*u+.61*back),-.27*scale*sleeve,scale*(radial*v-.89*back),
+    THREE.MathUtils.clamp(-scale*(sleeve+back)*63,-.12,.48)];
+}
+
 export function cutWool(geo,body,look) {
   const jacket=look.top!=='dress' && look.top!=='turtleneck';
   const walkingCoat=jacket && Boolean(look.faceShape);
@@ -272,6 +299,7 @@ export function cutWool(geo,body,look) {
   const colors=[];
   const seams=[];
   const gather=new Float32Array(p.count*3);
+  const drag=[new Float32Array(p.count*3),new Float32Array(p.count*3)];
   const waist=[new Float32Array(p.count*3),new Float32Array(p.count*3)];
   const steps=jacket ? [new Float32Array(p.count*3),new Float32Array(p.count*3)] : [];
   for(let i=0;i<p.count;i++) {
@@ -334,6 +362,11 @@ export function cutWool(geo,body,look) {
     const curl=sweep*(.012*bell(press,.022)-.005*bell(press+.027,.017)
       +.009*bell(press-.061,.021));
     gather.set([dx+side*ease,dy+.009*wrap,dz-ease*.14+lap+curl],i*3);
+    if (y>.017 && y<.453 && a>.02) {
+      const [rx,ry,rz,shade]=shoulderPull(x,y,z,arm,!jacket);
+      drag[Number(side<0)].set([rx,ry,rz],i*3);
+      geo.attributes.pleat.setY(i,shade);
+    }
     // The pelvis supports a seated coat at both side seams. As one
     // shoulder drops, the cloth above the loaded hip buckles outward.
     // End the folds before the central fastening and lapel edges.
@@ -358,6 +391,16 @@ export function cutWool(geo,body,look) {
         -.003*bell(a-.02,.025) + .004*full)
         -narrow*easing*ramp(z,-.02,.06) - narrow*.017*fall*outer;
     }
+    if (unbuttoned && !arm && y<.065) {
+      // A seated jacket needs room over the thighs. When open and
+      // standing the same length of cloth hangs beside the fly.
+      const fall=ramp(-y,-.029,.110)*ramp(z,-.052,.029);
+      const seat=ramp(a,.080,.147);
+      tuck=fall*(.028+.022*seat)+.006*bell(y+.023,.032)*ramp(z,.003,.055)*ramp(-y,-.065,-.004);
+      rise=fall*.005;
+      gather[3*i+1]-=rise;
+      gather[3*i+2]+=tuck;
+    }
     if(jacket && !arm && y<.035) {
       // The leading thigh lifts and carries just its half of the jacket.
       const lift=ramp(.035-y,0,.157)*ramp(z,-.054,.026)*(.34+.66*ramp(a,0,.064));
@@ -373,7 +416,7 @@ export function cutWool(geo,body,look) {
     p.setXYZ(i,px-side*.0075*facing,py+hem+rise-.014*throat+.004*underlap,
       pz+slack+(unbuttoned?.011:double?0:.003)*edge-.017*throat-tuck+flap);
   }
-  for (const morph of [gather,...steps,...waist]) geo.morphAttributes.position.push(new THREE.BufferAttribute(morph,3));
+  for (const morph of [gather,...steps,...waist,...drag]) geo.morphAttributes.position.push(new THREE.BufferAttribute(morph,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geo.setAttribute('seam',new THREE.Float32BufferAttribute(seams,4));
   geo.computeVertexNormals();
@@ -705,12 +748,20 @@ function lapels(spine,body,look,lapel,cloth,shirt,follow) {
       return [lerp(from[0],to[0],v),lerp(from[1],to[1],v),
         lerp(from[2],to[2],v)-inset,.58-.23*Math.sin(Math.PI*v)];
     });
-    // Low jet pockets and a shadow under each welt.
-    movingPiece(spine,'Waist pocket',lapel,22,8,side<0,follow,(u,v)=>{
-      const x=side*lerp(mark?.085:.067,.154,u);
-      const y=.007+.022*v-.035*u+.009*Math.sin(Math.PI*u);
+    // A shallow welt under a pocket flap. The bottom corners turn
+    // into the side panels, with the loose edge just below the jet.
+    const flap=mark||look.faceShape;
+    movingPiece(spine,'Waist pocket',lapel,26,14,side<0,follow,(u,v)=>{
+      const x=side*lerp(mark?.091:.067,flap?.167:.154,u);
+      const corner=1-ramp(Math.min(u,1-u),0,.11);
+      const y=flap ? .024+.046*v-.016*u+.007*corner*(1-v)
+        : .007+.022*v-.035*u+.009*Math.sin(Math.PI*u);
       const turn=.009*(1-ramp(u,0,.104))+.021*ramp(u,.82,1);
-      return [...quarterAt(body,x,y,.006+.003*Math.sin(v*3.14)-turn),v<.15?.42:.92];
+      if (!flap) return [...quarterAt(body,x,y,.006+.003*Math.sin(v*3.14)-turn),v<.15?.42:.92];
+      const hem=bell(v-.12,.117), welt=bell(v-.9,.088);
+      const inset=.010+.0033*hem+.003*welt+.003*Math.sin(v*Math.PI)-turn;
+      const color=.82+.22*hem-.58*bell(v-.79,.063)-.34*corner-.45*(1-ramp(v,.0,.11));
+      return [...quarterAt(body,x,y,inset),color];
     });
   }
   if (!open) return;
@@ -750,8 +801,14 @@ function lineCoat(spine,body,shell,edges,trim,follow,mark) {
     facing.morphTargetInfluences=shell.morphTargetInfluences;
   }
   movingPiece(spine,'Lining',trim,16,mark?34:12,false,follow,(u,v)=>{
-    const x=(u-.5)*(mark?.232:.174), y=lerp(-.103,mark?.407:.058,v);
-    return [...quarterAt(body,x,y,-.036),.42];
+    const x=(u-.5)*(mark?.202:.174), y=lerp(mark?-.092:-.103,mark?.407:.058,v);
+    const point=quarterAt(body,x,y,-.036);
+    if(mark) {
+      const turn=.041*ramp(-y,-.012,.103);
+      point[2]-=turn;
+      point[5]+=turn;
+    }
+    return [...point,.42];
   });
 }
 
@@ -759,8 +816,15 @@ function openFront(spine,body,materials,follow) {
   const belt=tailoredMaterial(materials.shoe,.84,.51);
   const steel=new THREE.MeshStandardMaterial({color:0xb6b8bb,roughness:.43,metalness:.72,vertexColors:true});
   // Trouser waistband underneath the turned edges and shirt.
-  movingPiece(spine,'Waistband',tailoredMaterial(materials.trousers,.76),32,28,false,follow,(u,v)=>
-    [...quarterAt(body,(u-.5)*.216,lerp(-.072,.042,v),-.011),.67+.24*v]);
+  movingPiece(spine,'Waistband',tailoredMaterial(materials.trousers,.76),32,28,false,follow,(u,v)=>{
+    const x=(u-.5)*.216;
+    const y=lerp(-.072,.042,v);
+    const point=quarterAt(body,x,y,-.011);
+    const turn=.021*ramp(-y,-.005,.085);
+    point[2]-=turn;
+    point[5]+=turn;
+    return [...point,.67+.24*v];
+  });
   movingPiece(spine,'Leather belt',belt,32,10,false,follow,(u,v)=>
     [...quarterAt(body,(u-.5)*.143,lerp(.027,.062,v),.007+.002*Math.sin(v*Math.PI)-.016*ramp(Math.abs(u-.5),.28,.47)),.67+.24*v]);
   for(const sign of [-1,1]) {

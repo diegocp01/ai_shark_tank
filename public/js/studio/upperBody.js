@@ -15,7 +15,7 @@ function elbowPleats(geometry,body,knit) {
   const bell = (x,w) => Math.exp(-((x/w)**2));
   // Pressed cloth folds into a narrow valley with a softer raised edge.
   const crease = (d,r) => .66*bell(d-r*1.65,r*1.65) - bell(d,r);
-  const cavity = new Float32Array(positions.count);
+  const cavity = new Float32Array(2*positions.count);
   // The pattern is lengthened after this step. All elbows still hinge
   // at y=.15 here. Only the drape past that point varies with arm length.
   const slack = .65+.72*smooth(body.sleeve-body.bicep,-.019,.16);
@@ -64,7 +64,7 @@ function elbowPleats(geometry,body,knit) {
       // Keep the flatter weight-bearing surface of the outer elbow.
       const textile = (fold*(.41+.75*interior)+pinch)*compression;
       const radial = (textile+elbowPoint+ease)*envelope;
-      cavity[i]=Math.min(.55,Math.max(-.083,-textile*envelope*54));
+      cavity[2*i]=Math.min(.55,Math.max(-.083,-textile*envelope*54));
       const size = Math.max(.016,Math.hypot(u,z));
       deltas[i * 3] = side * radial * u / size;
       deltas[i * 3 + 1] = -envelope * (.004*back+.38*fold);
@@ -72,7 +72,7 @@ function elbowPleats(geometry,body,knit) {
     }
     return new THREE.BufferAttribute(deltas, 3);
   });
-  geometry.setAttribute('pleat',new THREE.BufferAttribute(cavity,1));
+  geometry.setAttribute('pleat',new THREE.BufferAttribute(cavity,2));
   geometry.morphTargetsRelative = true;
 }
 
@@ -179,18 +179,21 @@ function garmentLight(spine,limbs) {
 // shoulder motion. Filter them at distance to avoid a crawling dotted line.
 function sewEdges(wool, look, light, body) {
   const compression=new THREE.Vector3();
+  const pull=new THREE.Vector2();
+  wool.userData.pull=pull;
   wool.userData.compression=compression;
   wool.onBeforeCompile = shader => {
     light.apply(shader);
     shader.uniforms.clothLoad={value:compression};
+    shader.uniforms.advance={value:pull};
     shader.uniforms.fastening = {value:look.portrait==="daymond" ? -.066 : look.top==="dress" ? 1 : .005};
     shader.uniforms.sleeveFit = {value:new THREE.Vector2((body.arm-.304)*.245,body.sleeve-body.bicep)};
-    shader.vertexShader = "attribute vec4 seam; attribute float pleat; varying float flex; varying vec4 cut; varying float creaseShade;\n"+shader.vertexShader
+    shader.vertexShader = "attribute vec4 seam; attribute vec2 pleat; uniform vec2 advance; varying float flex; varying vec4 cut; varying float creaseShade;\n"+shader.vertexShader
       .replace("#include <begin_vertex>", `
         #include <begin_vertex>
         cut=seam;
         flex=position.x>0. ? morphTargetInfluences[0] : morphTargetInfluences[1];
-        creaseShade=pleat*flex;
+        creaseShade=pleat.x*flex+pleat.y*(position.x>0. ? advance.x : advance.y);
       `);
     shader.fragmentShader = `
       ${skinGrain}
@@ -454,6 +457,7 @@ export async function fitUpperBody({ spine, limbs, materials, look, body, mic, a
   }
   sewEdges(wool,look,light,body);
   const updateLap=shadeLap(spine.parent,limbs);
+  const upper=new THREE.Vector3();
   const cotton=materials.cuff.clone();
   cotton.vertexColors=true;
   const cuffButtons=knit?null:buttonPattern(.0062,look.top==='blazer'?materials.gold:materials.shoe);
@@ -503,6 +507,10 @@ export async function fitUpperBody({ spine, limbs, materials, look, body, mic, a
       shell.morphTargetInfluences[2] = seatBlend;
       for (const [index, joint] of [limbs.elbowL, limbs.elbowR].entries()) {
         const side=index===0?1:-1;
+        upper.set(0,-1,0).applyQuaternion(joint.parent.quaternion);
+        const forward=smooth(upper.z,.16,.67)*(1-seatBlend*.87);
+        shell.morphTargetInfluences[(knit?5:7)+index]=forward;
+        wool.userData.pull.setComponent(index,forward);
         const crease=smooth(.36+.41*load-side*spine.rotation.z*3.38,0,1);
         shell.morphTargetInfluences[knit ? 3+index : 5+index]=seatBlend*crease;
         // Rotation about the long axis rolls the forearm without bending it.

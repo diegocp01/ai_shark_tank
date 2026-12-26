@@ -78,7 +78,16 @@ def jacket_shell():
             w, d, cy = (np.interp(h, torso[:, 0], torso[:, col]) for col in (1, 2, 3))
             x, z = w * np.sin(t), -cy + d * np.cos(t)
             x *= .97
-            z = (z - .020) * .96 - .023 * np.clip((h - 1.423) / .066, 0, 1)
+            # The nape is pitched forward. Soften the break in slope at
+            # the base of the trapezius, keeping the front cut unchanged.
+            pitch = np.clip((h - 1.423) / .066, 0, 1)
+            z = (z - .020) * .96 - .023 * pitch
+            if z < -.05 and h > 1.32:
+                heights = h + np.arange(-4,5)*.008
+                depth, centre = (np.interp(heights, torso[:,0], torso[:,col]) for col in (2,3))
+                sample = (depth*np.cos(t)-centre-.020)*.96
+                sample -= .023*np.clip((heights-1.423)/.066,0,1)
+                z += np.clip((-z-.05)/.060,0,1)*np.clip((1.48-h)/.04,0,1)*(np.mean(sample)-z)
             y = .495 + (h - 1.489) * .98
             # Narrow an armhole smoothly into the collar/neck, keep a hollow
             # beside the pectoral at the front edge and fullness at the scapula.
@@ -160,13 +169,21 @@ def jacket_shell():
     ends = np.concatenate((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
     edges = np.unique(np.sort(ends, axis=1), axis=0)
     degree = np.maximum(1, np.bincount(edges.ravel(), minlength=len(points)))
-    movable = (abs(points[:, 0]) > .085) & (points[:, 1] > .216) & (points[:, 1] < .465)
+    def feather(d):
+        t = np.clip(d,0,1)
+        return t*t*(3-2*t)
+
+    # Fade the smoothing through the yoke. Stopping along a fixed
+    # column leaves a hard ridge when light grazes the upper back.
+    travel = feather((abs(points[:, 0])-.039)/.071)
+    travel *= feather((points[:, 1]-.203)/.024)*feather((.480-points[:,1])/.052)
+    movable = travel > 0
     for _ in range(9):
         for field in (points, weights):
             total = np.zeros_like(field)
             np.add.at(total, edges[:, 0], field[edges[:, 1]])
             np.add.at(total, edges[:, 1], field[edges[:, 0]])
-            field[movable] += .56 * (total[movable] / degree[movable, None] - field[movable])
+            field[movable] += .56 * travel[movable,None] * (total[movable] / degree[movable, None] - field[movable])
     return points, weights, faces
 
 
