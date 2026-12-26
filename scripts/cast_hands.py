@@ -519,6 +519,29 @@ def hand_patterns(source, side):
     drape[:,2] += (.0066 if side<0 else .0036)*arch*fan*(.61+.39*ease(z,2,11))
     shapes["support"] = round_pads(drape, amount, .86*cushion+fan*(1-pad), 6)
     if side < 0:
+        # Tripod grip on a 10 mm pen. The barrel rests on the side of the
+        # middle finger while the index and thumb oppose each other.
+        # Curl ring and little fingers separately to support the hand.
+        write = pose_thumb(np.array([[30.02,24.12,5.26,3.41],
+                                     [40.8,79.12,78.94,48.95],
+                                     [46.83,38.01,41.15,45.83]]),
+                           [22.01,16.34,-14.07,18.08,24.57,-4.60],
+                           [3.35,3.11,1.90,-.05])
+        phase = (y-base)/(end-base)
+        crease = weights[2]*bell(phase-.447,.167)
+        write = round_pads(write, amount, .7*(cushion+fan*(1-pad))*(1-.86*crease), 6)
+        # Leave room for the folded knuckles. Return each fingertip to
+        # its contact on the barrel or page before the end of its ray.
+        spread = ease(phase,.02,.272)*(1-ease(phase,.60,1.047))*fingers
+        write[:,0] += .001*(np.array([4.75,2.03,-.64,-3.3]) @ weights)*spread
+        write[:,2] -= .001*(weights[0]*6+weights[1]*3.25)*spread*ease(phase,.62,.95)
+        shapes["write"] = write
+        # The diameter between the pads increases as the barrel rotates
+        # from horizontal into the thumb web. Leave the other contacts fixed.
+        index = weights[3]*ease(phase,.31,.89)*fingers
+        roll = write + .001*index[:,None]*[-.38,-1.55,-.53]
+        roll += .001*(thumb*ease(y,35,68))[:,None]*[.67,2.64,.08]
+        shapes["rollPen"] = roll
         # Signed, additive correctives for the right hand. Take a central
         # difference between opposite grips so neither hand needs a new
         # mesh or a new set of poses for every partner. The wrist stays put.

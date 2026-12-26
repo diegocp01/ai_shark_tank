@@ -626,6 +626,83 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
   expect(new Set(results.map(r=>r.open.toFixed(5))).size).toBe(5);
 });
 
+test('tripod grip lifts the pen, rests on the page, and releases it before the next gesture', async ({page})=>{
+  await prepare(page);
+  const result=await page.evaluate(async person=>{
+    const T=await import('three');
+    const {createCharacter}=await import('/js/studio/character.js');
+    const {createSet,seatTransform,FOUNDER_MARK}=await import('/js/studio/set.js');
+    const set=createSet({quality:'low'}),desk=set.desks[3];
+    const {position,yaw}=seatTransform(4);
+    const actor=createCharacter({look:person.look,color:person.color,seed:5,pose:'sitSlouch'});
+    const stage=new T.Scene();
+    stage.add(actor.root,set.root);
+    await actor.ready;
+    actor.root.position.copy(position);
+    actor.root.rotation.y=yaw;
+    actor.setLookTarget(FOUNDER_MARK.clone().setY(1.5));
+    actor.update(.07,0,true);
+    const hand=actor.root.getObjectByName('Anatomical HandR');
+    const pen=desk.folio.getObjectByName('Note pen');
+    const p=new T.Vector3(),v=new T.Vector3(),page=new T.Matrix4(),barrel=new T.Matrix4();
+    const {position:base}=hand.geometry.attributes;
+    const {morphTargetDictionary:poses,morphTargetInfluences:weights}=hand;
+    const cue={index:4,start:0,delay:0,feeling:'consider',business:'notes'};
+    desk.reset(false,'$80');
+    actor.direct(cue,desk);
+    let closest=1,farthest=0,lowest=1,hover=0,touches=0;
+    const rest=pen.position.clone();
+    for (let i=1;i<=145;i++) {
+      const t=i/30;
+      actor.update(1/30,t);
+      if(t<1.81 || t>4.01)continue;
+      actor.root.updateMatrixWorld(true);
+      hand.skeleton.update();
+      pen.updateWorldMatrix(true,false);
+      page.copy(desk.folio.matrixWorld).invert().multiply(hand.matrixWorld);
+      barrel.copy(pen.matrix).invert().multiply(page);
+      const tips=[1,1,1];
+      let ring=1,little=1;
+      for (let j=0;j<base.count;j++) {
+        hand.getVertexPosition(j,p);
+        const y=v.copy(p).applyMatrix4(page).y;
+        lowest=Math.min(lowest,y);
+        const x=base.getX(j),length=-base.getY(j);
+        if(x>.026 && length>.102)little=Math.min(little,y);
+        if(x>.01 && x<.026 && length>.134)ring=Math.min(ring,y);
+        v.copy(p).applyMatrix4(barrel);
+        if(Math.abs(v.y)>.071)continue;
+        const r=Math.hypot(v.x,v.z);
+        closest=Math.min(closest,r);
+        // Classify thumb, index and middle fingertips in the open hand.
+        if(base.getZ(j)>.022 && x<-.023)tips[0]=Math.min(tips[0],r);
+        if(length>.128 && x<-.008)tips[1]=Math.min(tips[1],r);
+        if(length>.14 && x>-.006 && x<.009)tips[2]=Math.min(tips[2],r);
+      }
+      farthest=Math.max(farthest,...tips);
+      if(v.set(0,.085,0).applyMatrix4(pen.matrix).y<.0227) {
+        touches++;
+        hover=Math.max(hover,ring,little);
+      }
+    }
+    const drift=pen.position.distanceTo(rest);
+    // A seek can skip the entire release and go directly to a new cue.
+    actor.update(.03,2.05,true);
+    const roll=weights[poses.rollPen];
+    actor.direct(null);
+    actor.update(.03,6,true);
+    return {closest,farthest,lowest,hover,touches,roll,drift,off:weights[poses.write]+weights[poses.rollPen]};
+  },SHARK_PROFILES[4]);
+  expect(result.closest,'clear the 5 mm barrel').toBeGreaterThan(.00435);
+  expect(result.farthest,'all three pads stay on the pen').toBeLessThan(.00625);
+  expect(result.touches).toBeGreaterThan(9);
+  expect(result.lowest,'paper is 22 mm above the desk').toBeGreaterThan(.0218);
+  expect(result.hover,'weight on the two folded fingers').toBeLessThan(.024);
+  expect(result.drift).toBeLessThan(.0001);
+  expect(result.roll).toBeGreaterThan(.9);
+  expect(result.off).toBe(0);
+});
+
 test('folded hands separate during the rise and open before the handshake', async ({page}) => {
   await prepare(page);
   const profiles = SHARK_PROFILES.map(({look})=>look)

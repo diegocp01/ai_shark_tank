@@ -309,8 +309,14 @@ export function createStudio({ mount, onFootfall }) {
         const {position,forward}=seatOf(focusId);
         const lateral=rightOf(forward).negate();
         const from=(x,y,z)=>position.clone().addScaledVector(lateral,x).addScaledVector(forward,z).setY(y);
-        if(name==='notebook')return {pos:from(-.86,1.02,.77).toArray(),
-          target:from(-.505,.585,.211).toArray(),fov:24.8,dolly:.036};
+        // Square the insert to the sheet. Looking across the pen from
+        // the thumb side keeps the numbers legible as they are written.
+        if(name==='notebook') {
+          const {folio}=set.desks[sharkOrder.indexOf(focusId)-1];
+          const at=(x,y,z)=>folio.localToWorld(new THREE.Vector3(x,y,z)).toArray();
+          return {pos:at(.225,.621,.222),target:at(.003,.054,-.005),fov:24.8,dolly:.036,
+            up:new THREE.Vector3(-.13,0,1).transformDirection(folio.matrixWorld)};
+        }
         if(name==='exchange') {
           const other=seatOf(coveragePlan?.partner);
           const midpoint=position.clone().lerp(other.position,.5);
@@ -321,8 +327,9 @@ export function createStudio({ mount, onFootfall }) {
             .addScaledVector(lateral,.74).setY(1.22);
           return {pos:pos.toArray(),target:midpoint.addScaledVector(lateral,.074).setY(1.062).toArray(),fov:23.8,dolly:.115};
         }
-        const sign=focusId==='wes'?-1:1;
-        return {pos:from(sign*1.37,1.34,1.89).toArray(),target:from(sign*.265,.913,.13).toArray(),fov:27,dolly:.10};
+        if (coveragePlan?.kind==='notes')return {pos:from(-1.48,1.56,2.08).toArray(),
+          target:from(-.257,.80,.164).toArray(),fov:32,dolly:.06};
+        return {pos:from(1.37,1.34,1.89).toArray(),target:from(.265,.913,.13).toArray(),fov:27,dolly:.10};
       }
       case "shark-close": {
         const { position, forward } = seatOf(focusId);
@@ -371,6 +378,7 @@ export function createStudio({ mount, onFootfall }) {
     framing.copy(shot.target);
     shot.drift.copy(shot.target).sub(shot.from).normalize().multiplyScalar(spec.dolly);
     shot.fov = spec.fov;
+    shot.up = spec.up;
     shot.start = time;
     // The opening crane begins behind the founder's presentation screen.
     // Clear the rig in camera without changing the set or its reflections.
@@ -526,7 +534,10 @@ export function createStudio({ mount, onFootfall }) {
       const book=shot.name==="notebook";
       const two=shot.name==="exchange";
       const distance=camera.position.distanceTo(shot.target);
-      const height=book?Math.max(.328,.285/camera.aspect):two?Math.max(1.129,2.11/camera.aspect):Math.max(1.09,.683/camera.aspect);
+      const height=book ? Math.max(.232,.219/camera.aspect)
+        : two ? Math.max(1.129,2.11/camera.aspect)
+        : coveragePlan?.kind==='notes' ? Math.max(1.405,.824/camera.aspect)
+        : Math.max(1.09,.683/camera.aspect);
       if (two && portrait) {
         // Cut to a single on a narrow screen, with room for the eyeline.
         const head=headOf(shot.focus);
@@ -589,7 +600,9 @@ export function createStudio({ mount, onFootfall }) {
         }
       }
     }
+    if (shot.up) camera.up.copy(shot.up);
     camera.lookAt(shot.target);
+    if (shot.up) camera.up.set(0,1,0);
     if (focusPass?.enabled) focusPass.uniforms.focusMeters.value = focalDistance ?? camera.position.distanceTo(shot.target);
   }
 

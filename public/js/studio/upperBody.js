@@ -715,9 +715,7 @@ function handSkin(skin,look,other,own,side) {
 // joint scales, material and independent expression weights. Sharing
 // the pattern lets the GPU keep just one copy of each hand's shape data.
 function handPattern(geometry) {
-  // A cloned BufferGeometry can share userData with its source. Check
-  // the actual buffers so loading the writer first can't mark the
-  // founder's unbound right hand as already skinned.
+  // Bind the shared geometry once, even when two actors load together.
   if (geometry.hasAttribute("skinIndex") && geometry.hasAttribute("skinWeight")) return geometry;
   const {position}=geometry.attributes;
   const indices=new Uint16Array(position.count*4);
@@ -734,31 +732,6 @@ function handPattern(geometry) {
   return geometry;
 }
 
-// On a pen grip the pad of the thumb still meets the index, while
-// the other three fingers fold behind the barrel and rest on the paper.
-// Keep this local to the writer so no shared hand or handshake is edited.
-function writingHand(source) {
-  const g=source.geometry.clone();
-  const {pinch,grip}=source.morphTargetDictionary;
-  const p=g.attributes.position;
-  for (const key of ['position','normal']) {
-    const shapes=g.morphAttributes[key];
-    const writing=shapes[pinch].clone();
-    const a=shapes[pinch], b=shapes[grip];
-    for(let i=0;i<p.count;i++) {
-      const finger=smooth(p.getX(i),-.013,-.006)*smooth(-p.getY(i),.072,.095);
-      const w=finger*(.63+.13*smooth(p.getX(i),.006,.022));
-      for(let j=0;j<3;j++) {
-        const k=i*3+j;
-        writing.array[k]=THREE.MathUtils.lerp(a.array[k],b.array[k],w);
-      }
-    }
-    writing.name='write';
-    shapes.push(writing);
-  }
-  return g;
-}
-
 export async function fitHands(palms, skin, look, stillNeeded) {
   const pieces = await garmentPattern();
   if (!stillNeeded()) return;
@@ -769,15 +742,10 @@ export async function fitHands(palms, skin, look, stillNeeded) {
     const complexion=handSkin(skin,look,contacts,own,palm.side);
     const source = pieces.find(piece => piece.name === (palm.side > 0 ? "HandL" : "HandR"));
     if (!source) continue;
-    const writer=(look.model==='mark'||look.portrait==='mark') && palm.side===-1;
-    const pattern=handPattern(source.geometry);
-    const geometry=writer ? writingHand(source) : pattern;
+    const geometry=handPattern(source.geometry);
     const hand = new THREE.SkinnedMesh(geometry, complexion);
-    // GLTFLoader gives the pose names to the mesh, not its vertex buffers.
-    // Cloning the writer's pattern otherwise leaves numeric keys for every
-    // gesture except "write" and a permanently extended hand at the deal.
+    // The loader retains the names of the pose targets on the mesh.
     hand.morphTargetDictionary={...source.morphTargetDictionary};
-    if(writer) hand.morphTargetDictionary.write=geometry.morphAttributes.position.length-1;
     hand.name = "Anatomical " + source.name;
     hand.castShadow = hand.receiveShadow = true;
     hand.frustumCulled = false;

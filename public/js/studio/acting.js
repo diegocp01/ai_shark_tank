@@ -16,7 +16,11 @@ export function coverage(beat,script,statuses,order) {
   if(kind==='answer') {
     const previous=script.slice(0,index).filter(b=>b.kind==='answer' && b.text.length>=73).length;
     const action=text.length>=73 && moves[previous];
-    if(action && order.includes(action[1]))return {kind:action[0],id:action[1]};
+    if(action && order.includes(action[1])) {
+      // The notebook is on the desk to the writer's right.
+      if(action[0]==='notes' && order[0]===action[1])return null;
+      return {kind:action[0],id:action[1]};
+    }
     if(previous===3 && text.length>=73 && order.length>1 && order.includes(targetId)) {
       const i=order.indexOf(targetId);
       return {kind:'exchange', id:targetId, partner:order[i+(i<order.length/2?1:-1)]};
@@ -94,7 +98,10 @@ export function performanceAt(cue,time) {
   const pleased=feeling==='pleased' || feeling==='amused';
   const observe=(lead?.33:withdrawn?.25:1);
   const outweigh=observe*(wave-.5);
-  const reach=business?arc(elapsed,business==='tie'?1.24:1.08,2.23,3.59,4.57):0;
+  // Reach the flat pen before lifting it. Keep the hand in contact until
+  // the pen has settled back on the notebook.
+  const reach=business==='notes' ? arc(elapsed,1.08,1.81,4.01,4.76)
+    : business ? arc(elapsed,business==='tie'?1.24:1.08,2.23,3.59,4.57) : 0;
   const write=business==='notes'?ramp(elapsed,2.27,3.51):0;
   const side=business==='water'?1:business==='notes'?-1:0;
   const down=side?arc(elapsed,.73,1.51,3.61,4.12):0;

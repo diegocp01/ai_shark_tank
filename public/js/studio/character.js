@@ -1391,8 +1391,11 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
             const {morphTargetInfluences:weights,morphTargetDictionary:poses}=palm.anatomical;
             const w=THREE.MathUtils.smoothstep(fingers.hold,.17,.98);
             for(let i=0;i<weights.length;i++)weights[i]*=1-w;
-            const {pinch=0,grip=0}=acting.action;
-            weights[poses.write??poses.pinch]+=pinch*w;
+            const {pinch=0,grip=0,roll=0}=acting.action;
+            if(acting.business==='notes' && poses.write!=null && poses.rollPen!=null) {
+              weights[poses.write]=w*(1-roll);
+              weights[poses.rollPen]=w*roll;
+            } else weights[poses.pinch]+=pinch*w;
             weights[poses.grip]+=grip*w;
             weights[poses.relax]+=(1-grip-pinch)*w;
           }

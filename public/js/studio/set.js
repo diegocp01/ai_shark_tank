@@ -417,7 +417,7 @@ function sideTable(materials) {
   place(box(.19,.012,.258,materials.piping,{radius:.002}),folio,[0,.010,0]);
   for(const x of [-.077,.076]) place(box(.0016,.001,.258,materials.piping,{radius:.0004}),folio,[x,.0205,0]);
   const pen = new THREE.Mesh(new THREE.CylinderGeometry(.0049,.005,.142,12),materials.notebook);
-  place(pen,folio,[.038,.025,0],[Math.PI/2,0,.19]);
+  place(pen,folio,[.038,.025,0],[Math.PI/2,0,Math.PI-.27137]);
   place(new THREE.Mesh(new THREE.ConeGeometry(.0049,.014,12),materials.brass),pen,[0,.078,0]);
   for(const y of [-.066,-.026,.064]) {
     place(new THREE.Mesh(new THREE.CylinderGeometry(.0052,.0053,.005,12),materials.brass),pen,[0,y,0]);

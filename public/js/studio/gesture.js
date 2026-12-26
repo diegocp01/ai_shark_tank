@@ -97,6 +97,8 @@ export function articulateFingers(mesh, person, leading, bend, seat, talk, strok
   weights[poses.present]=accent*(1-measured);
   if(poses.hang!=null) weights[poses.hang]=drape;
   if(poses.offer!=null) weights[poses.offer]=reaching;
+  if(poses.write!=null) weights[poses.write]=0;
+  if(poses.rollPen!=null) weights[poses.rollPen]=0;
 }
 
 // The signed correctives are differences between two grips, independent
@@ -327,7 +329,13 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
       pole.lerp(goal,restWeight*(1-reachFor));
     }
     if (shake>0) pole.lerp(goal.set(side*.27,-.29,-1).applyQuaternion(inverse),shake);
-    if (reachFor && !move.chest) pole.lerp(goal.set(side*1.4,.2,-.77),reachFor);
+    if (reachFor && !move.chest) {
+      // Set the writing elbow behind the wrist to keep the barrel along
+      // the thumb web without forcing the wrist around the chair.
+      if (performance.business==='notes') goal.fromArray(move.direction).negate().applyQuaternion(inverse);
+      else goal.set(side*1.4,.2,-.77);
+      pole.lerp(goal,reachFor);
+    }
     pole.addScaledVector(axis,-pole.dot(axis)).normalize();
     upArm.copy(axis).multiplyScalar(along).addScaledVector(pole,offset);
     if(seat>.9) {
