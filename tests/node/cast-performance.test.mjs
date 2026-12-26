@@ -33,14 +33,29 @@ test('the founder loads, leaves the floor, and lands before greeting the panel',
 
 test('actors of different proportions can clasp the same mark from opposite sides', () => {
   const mark = new THREE.Vector3(0, 1.04, .35);
-  for (const [angle, depth, length] of [[0,0,.31], [Math.PI,.70,.28]]) {
+  // The thumb web of the articulated hand is higher than the old Blender
+  // pivot. Check measured points in palm space, including two different
+  // palm widths. Keep the original bind-pose check for imported rigs.
+  for (const [angle, depth, length, scale, palm] of [
+    [0,0,.31, [.925,.928,.90], [.0022,-.0558,.0193]],
+    [Math.PI,.70,.28, [1.115,1.033,1.107], [.0069,-.0563,.0162]],
+  ]) {
     const root = new THREE.Group();
     root.rotation.y = angle;
     root.position.z = depth;
     const shoulder = new THREE.Group(), elbow = new THREE.Group(), wrist = new THREE.Group();
     root.add(shoulder); shoulder.add(elbow); elbow.add(wrist);
     shoulder.position.set(-.2,1.36,0); elbow.position.y = -length; wrist.position.y = -.25;
-    createHandshakeSolver(root, shoulder, elbow, wrist)(mark, 1, 0);
+    wrist.scale.fromArray(scale);
+    const clasp = createHandshakeSolver(root, shoulder, elbow, wrist);
+    for (const t of [0,.2,.4,.6]) {
+      clasp(mark,1,t);
+      const target = mark.clone();
+      target.y += .017*Math.sin(t*7.6);
+      const contact = wrist.localToWorld(new THREE.Vector3(...palm));
+      assert.ok(contact.distanceTo(target) < .001);
+    }
+    createHandshakeSolver(root, shoulder, elbow, wrist, new THREE.Quaternion())(mark, 1, 0);
     const rotation = root.getWorldQuaternion(new THREE.Quaternion());
     const expected = new THREE.Vector3(-.018,.003,-.054).applyQuaternion(rotation).add(mark);
     assert.ok(wrist.getWorldPosition(new THREE.Vector3()).distanceTo(expected) < .001);

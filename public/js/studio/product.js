@@ -120,57 +120,153 @@ export function productDisplay(materials) {
     ctx.fillText(pitch.startupName || "", 25, 327, 460);
     label.needsUpdate = true;
   }
-  const litBlue = new THREE.Color("#279fe6"),
-    litAmber = new THREE.Color("#ffac3e");
+  const litBlue = new THREE.Color("#42ccff");
+  const litAmber = new THREE.Color("#ffab42");
+  // Retain the finishes when rotating through pitches. Only the geometry is
+  // rebuilt when a different sample takes the stage.
+  const leather = surface("#134055", .64, .08);
+  const suede = surface("#142433", .94);
+  const chrome = surface("#d6d7d2", .26, .72);
+  const lens = surface("#0a1c29", .19, .17);
+  const diode = new THREE.MeshBasicMaterial();
+
+  function painted(size, draw) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    draw(canvas.getContext("2d"), size);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+  const stitch = new THREE.MeshStandardMaterial({
+    roughness:.86,
+    map:painted(512,(ctx,s)=>{
+      ctx.fillStyle="#12364a";
+      ctx.fillRect(0,0,s,s);
+      for (let row=0;row<256;row++) {
+        ctx.fillStyle=row%2?"#19425a":"#183b54";
+        ctx.fillRect(0,2*row,s,1);
+      }
+      ctx.strokeStyle="#ccad79";
+      ctx.lineWidth=8;
+      ctx.setLineDash([10,6]);
+      for(const y of [44,468]) {
+        ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(512,y);ctx.stroke();
+      }
+    })
+  });
+  stitch.map.wrapS=THREE.RepeatWrapping;
+  stitch.map.repeat.x=3;
+  const shade = new THREE.MeshBasicMaterial({
+    side:THREE.DoubleSide,
+    map:painted(512,(ctx,s)=>{
+      const roll=ctx.createLinearGradient(0,0,0,s);
+      for(const [at,value] of [[0,"#bfccdf"],[.21,"#e5f2fa"],[.6,"#ffffff"],[1,"#ccd2db"]]) roll.addColorStop(at,value);
+      ctx.fillStyle=roll;ctx.fillRect(0,0,s,s);
+      for(let i=0;i<s;i+=4){
+        ctx.fillStyle="rgba(42,23,14,.14)";ctx.fillRect(i,0,1,s);
+        ctx.fillStyle="rgba(93,76,42,.05)";ctx.fillRect(0,i,s,1);
+      }
+    }),
+  });
+  const falloff=painted(128,(ctx,s)=>{
+    const g=ctx.createRadialGradient(64,64,0,64,64,64);
+    g.addColorStop(0,"#fff");g.addColorStop(.34,"#fff9");g.addColorStop(.72,"#fff2");g.addColorStop(1,"#fff0");
+    ctx.fillStyle=g;ctx.fillRect(0,0,s,s);
+  });
+  const glow=new THREE.MeshBasicMaterial({
+    map:falloff,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:.44,
+  });
+  const occlusion=new THREE.MeshBasicMaterial({
+    map:falloff,color:0x010509,transparent:true,depthWrite:false,opacity:.92,
+  });
   let stimulus = null;
   let stimulusAt = null;
   const models = {
     collar() {
-      const collar = new THREE.Group();
-      const dog = new THREE.Group();
-      sample.add(dog);
-      dog.position.x = -0.07;
-      ellipsoid(dog, bamboo, -0.04, 0.126, 0.04, 0.14, 0.072, 0.067);
-      ellipsoid(dog, cream, 0.084, 0.215, 0.04, 0.072, 0.079, 0.065);
-      ellipsoid(dog, cream, 0.145, 0.207, 0.04, 0.048, 0.032, 0.045);
-      ellipsoid(dog, charcoal, 0.183, 0.218, 0.043, 0.014, 0.014, 0.023);
-      for (const z of [-0.016, 0.096]) {
-        ellipsoid(dog, charcoal, 0.063, 0.216, z, 0.026, 0.058, 0.016);
-        ellipsoid(dog, charcoal, 0.117, 0.238, z, 0.009, 0.012, 0.007);
-        for (const x of [-0.13, 0.041]) rod(dog, cream, [x, 0.12, z], [x+0.008, 0.014, z], 0.021);
+      // Plinth, angled velvet neck form and double-stitched webbing.
+      const form = new THREE.Group();
+      form.position.set(-.145,.172,0);
+      form.rotation.set(.23,-.24,-.065);
+      sample.add(form);
+      function disc(parent,mat,x,y,z,r,thickness) {
+        const mesh=cylinder(parent,mat,x,y,z,r,r,thickness);
+        mesh.rotation.x=Math.PI/2;
+        return mesh;
       }
-      const tail = rod(dog, bamboo, [-0.15, 0.14, 0.04], [-0.206, 0.23, 0.04], 0.023);
-      dog.add(collar);
-      collar.scale.setScalar(0.32);
-      const truck = new THREE.Group();
-      sample.add(truck);
-      slab(truck, cream, 0, 0.11, 0, 0.14, 0.12, 0.07);
-      slab(truck, silver, 0.093, 0.085, 0, 0.065, 0.074, 0.07);
-      slab(truck, accent, 0, 0.095, 0.039, 0.138, 0.015, 0.008);
-      for (const x of [-0.045, 0.083]) ellipsoid(truck, charcoal, x, 0.045, 0.023, 0.03, 0.03, 0.022);
-      collar.position.set(0.065, 0.173, 0.04);
-      collar.rotation.x = 0.75;
-      ring(collar, charcoal, 0, 0, 0, 0.216, 0.038);
-      ring(collar, indicator, 0, 0.033, 0, 0.223, 0.011);
-      slab(collar, silver, 0, 0.01, 0.207, 0.139, 0.087, 0.046);
-      slab(collar, indicator, 0, 0.016, 0.232, 0.08, 0.023, 0.007);
-      for (const x of [-0.054, 0.054]) ellipsoid(collar, charcoal, x, 0.017, 0.23, 0.005, 0.005, 0.003);
-
-      // A working miniature smart lamp makes the remote color change visible
-      // in the same frame as the transmitter on the collar.
-      cylinder(sample, silver, 0.255, 0.016, -0.075, 0.067, 0.077, 0.027);
-      cylinder(sample, silver, 0.255, 0.101, -0.075, 0.009, 0.011, 0.163);
-      cylinder(sample, indicator, 0.255, 0.219, -0.075, 0.051, 0.087, 0.096);
-      ring(sample, charcoal, 0.255, 0.172, -0.075, 0.087, 0.003);
-      ring(sample, charcoal, 0.255, 0.267, -0.075, 0.051, 0.003);
-      return (t) => {
+      function spill(x,z,size,mat,height=.0004) {
+        const patch=part(sample,new THREE.PlaneGeometry(size,size),mat,x,height,z);
+        patch.rotation.x=-Math.PI/2;
+        patch.castShadow=patch.receiveShadow=false;
+      }
+      spill(-.145,0,.52,occlusion);
+      cylinder(sample,suede,-.145,.011,0,.176,.18,.032);
+      cylinder(sample,brass,-.145,.029,0,.176,.176,.004);
+      cylinder(sample,suede,-.145,.054,0,.12,.171,.047);
+      cylinder(sample,brass,-.145,.093,0,.069,.095,.042);
+      cylinder(form,suede,0,0,0,.15,.152,.111);
+      cylinder(form,leather,0,.058,0,.128,.148,.008);
+      cylinder(form,suede,0,.063,0,.128,.128,.003);
+      ring(form,brass,0,.064,0,.114,.0012);
+      part(form,new THREE.CylinderGeometry(.158,.158,.082,96,1,true),stitch,0,0,0);
+      for(const side of [-1,1]) {
+        ring(form,leather,0,side*.040,0,.155,.0034);
+        const keeper=new THREE.Group();
+        form.add(keeper);
+        keeper.rotation.y=side*.82;
+        slab(keeper,chrome,0,0,.157,.021,.089,.009,.004);
+        slab(keeper,leather,0,0,.161,.013,.080,.004,.002);
+        disc(keeper,brass,0,0,.164,.0053,.003);
+      }
+      const buckle = new THREE.Group();
+      form.add(buckle);
+      buckle.rotation.y=1.25;
+      for (let side of [-1,1]) {
+        slab(buckle,brass,side*.028,0,.156,.009,.092,.009,.004);
+        slab(buckle,brass,0,side*.045,.156,.062,.008,.009,.004);
+      }
+      slab(buckle,brass,0,0,.164,.064,.006,.006,.003);
+      slab(form,chrome,0,0,.155,.158,.09,.031,.014);
+      slab(form,lens,0,0,.165,.146,.081,.016,.007);
+      for (const side of [-1,1]) {
+        disc(form,chrome,side*.059,0,.174,.006,.002);
+        slab(form,charcoal,side*.059,0,.1753,.0075,.0015,.001,.0004).rotation.z=side*.56;
+      }
+      disc(form,chrome,0,0,.173,.055,.012);
+      disc(form,lens,0,0,.181,.052,.006);
+      ring(form,indicator,0,0,.184,.045,.004).rotation.x=0;
+      ring(form,diode,0,0,.187,.045,.0012).rotation.x=0;
+      // The enamel paw sits under the sensor's light ring.
+      ellipsoid(form,cream,0,-.010,.184,.018,.012,.002);
+      for (const index of [-1.5,-.5,.5,1.5]) {
+        const paw=ellipsoid(form,cream,index*.013,.021-Math.abs(index)*.008,.184,.0054,.0078,.002);
+        paw.rotation.z=-index*.34;
+      }
+      const lampX=.218, lampZ=-.035;
+      spill(lampX,lampZ,.37,occlusion);
+      spill(lampX,lampZ,.49,glow,.0009);
+      cylinder(sample,charcoal,lampX,.004,lampZ,.103,.104,.019);
+      cylinder(sample,brass,lampX,.016,lampZ,.098,.104,.009);
+      cylinder(sample,cream,lampX,.033,lampZ,.071,.098,.027);
+      cylinder(sample,brass,lampX,.048,lampZ,.042,.072,.008);
+      cylinder(sample,brass,lampX,.144,lampZ,.012,.017,.188);
+      cylinder(sample,charcoal,lampX,.213,lampZ,.039,.022,.04);
+      cylinder(sample,indicator,lampX,.224,lampZ,.12,.12,.004);
+      part(sample,new THREE.CylinderGeometry(.101,.129,.15,80,1,true),shade,lampX,.293,lampZ);
+      for(const [y,r] of [[.218,.129],[.368,.101]]) ring(sample,brass,lampX,y,lampZ,r,.003);
+      cylinder(sample,diode,lampX,.36,lampZ,.099,.101,.004);
+      ellipsoid(sample,brass,lampX,.368,lampZ,.012,.014,.012);
+      const aura=part(sample,new THREE.PlaneGeometry(.50,.40),glow,lampX,.28,lampZ-.14);
+      aura.castShadow=aura.receiveShadow=false;
+      return t => {
         if (stimulus && stimulusAt === null) stimulusAt = t;
-        const reaction = stimulus ? Math.max(0, t - stimulusAt) : 0;
-        truck.visible = stimulus === "mail truck";
-        truck.position.set(-0.57 + 0.25 * Math.min(1, reaction * 2), 0, 0.13);
-        tail.rotation.x = Math.sin(t * (stimulus ? 18 : 3)) * (stimulus ? 0.78 : 0.12);
-        dog.rotation.y = -0.24 * THREE.MathUtils.smoothstep(reaction, 0, 0.4);
-        indicator.color.copy(litBlue).lerp(litAmber, THREE.MathUtils.smoothstep(reaction, 0.25, 0.64));
+        const elapsed = stimulus ? Math.max(0,t-stimulusAt) : 0;
+        indicator.color.copy(litBlue).lerp(litAmber,THREE.MathUtils.smoothstep(elapsed,0,.30));
+        diode.color.copy(indicator.color).lerp(cream.color,.55);
+        shade.color.copy(litBlue).lerp(litAmber,THREE.MathUtils.smoothstep(elapsed,.18,.64));
+        glow.color.copy(shade.color);
+        glow.opacity=.52+.09*Math.sin(t*2)+.23*Math.exp(-((elapsed-.46)**2)/.036);
       };
     },
     tablet() {
@@ -335,6 +431,7 @@ export function productDisplay(materials) {
         animateSample = (Object.hasOwn(models, type) ? models[type] : models.sample)();
         currentType = type;
       }
+      stimulus = stimulusAt = null;
       demoStart = null;
       sample.rotation.set(0, 0, 0);
       indicator.color.set("#82c4aa");
@@ -358,7 +455,7 @@ export function productDisplay(materials) {
       const elapsed = time - demoStart;
       // A slow turn reveals the pleats, knit details or carton label without
       // swinging the readable tablet away from the viewer.
-      sample.rotation.y = Math.sin((Math.min(elapsed / 4.5, 1) * Math.PI) / 2) * (currentType === "tablet" ? 0.08 : 0.27);
+      sample.rotation.y = Math.sin((Math.min(elapsed / 4.5, 1) * Math.PI) / 2) * (currentType === "tablet" ? 0.08 : 0.27) + (currentType === "collar" ? .13 : 0);
       animateSample?.(elapsed);
     },
   };

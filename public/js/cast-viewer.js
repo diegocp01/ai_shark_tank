@@ -1,17 +1,28 @@
-// The portrait review uses the same actors and expression controls as the
-// show. It reads the public cast configuration and never starts an episode.
+// The portrait wall uses the same animated meshes and chair as the episode.
+// One renderer and an orbit shared by five viewports keep comparisons aligned.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createCharacter } from "./studio/character.js";
+import { leadingSide } from "./studio/gesture.js";
+import { restingPose } from "./studio/body.js";
+import { chairMaterials, loungeChair } from "./studio/set.js";
+import { contactTexture } from "./studio/textures.js";
+import { icon } from "./icons.js";
 
+const main = document.querySelector("main");
 const mount = document.querySelector("#portrait");
 const status = document.querySelector("#status");
 const angle = document.querySelector("#angle");
+const lineup = document.querySelector("#lineup");
 const actors = [...document.querySelectorAll("[data-actor]")];
 const modes = [...document.querySelectorAll("[data-mode]")];
+const gestures = [...document.querySelectorAll("[data-gesture]")];
+const frames = [...document.querySelectorAll("button[data-frame]")];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const compact = new URLSearchParams(location.search).get("quality") !== "high";
+const options = new URLSearchParams(location.search);
+const archive = options.get("quality") === "high";
+if (archive) document.querySelector("button[data-frame=hands]").hidden = true;
 
 async function start() {
   const response = await fetch("/api/config");
@@ -21,99 +32,274 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 0.96;
+  renderer.toneMappingExposure = .96;
+  renderer.autoClear = false;
   mount.append(renderer.domElement);
-  const camera = new THREE.PerspectiveCamera(20, 1, 0.02, 12);
-  const orbit = new OrbitControls(camera, renderer.domElement);
+  const camera = new THREE.PerspectiveCamera(10, 1, .02, 55);
+  const rig = new THREE.PerspectiveCamera();
+  rig.position.set(0, 0, 1);
+  const orbit = new OrbitControls(rig, renderer.domElement);
   orbit.enablePan = false;
-  orbit.minDistance = 0.68;
-  orbit.maxDistance = 2.5;
-  orbit.minPolarAngle = 0.98;
-  orbit.maxPolarAngle = 1.98;
-  scene.add(new THREE.HemisphereLight("#fceee7", "#e9cede", 0.86));
+  orbit.minDistance = .48;
+  orbit.maxDistance = 2.25;
+  orbit.minPolarAngle = 1.01;
+  orbit.maxPolarAngle = 1.97;
+  orbit.rotateSpeed = .55;
+  orbit.zoomSpeed = .81;
+
+  scene.add(new THREE.HemisphereLight("#fceee7", "#e9cede", .86));
   for (const [color, strength, x,y,z] of [
-    ["#fff1e2",2.65,-3,3.8,5], ["#d7e4ff",0.96,3,1,2], ["#ffdae0",2.1,1,1,-2]
+    ["#fff1e2",2.65,-3,3.8,5], ["#d7e4ff",.96,3,1,2], ["#ffdae0",2.1,1,1,-2],
   ]) {
     const light = new THREE.DirectionalLight(color, strength);
     light.position.set(x,y,z);
     scene.add(light);
   }
 
-  const clock = new THREE.Clock();
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(.89,.65),
+    new THREE.MeshBasicMaterial({map:contactTexture(),transparent:true,depthWrite:false}));
+  shadow.rotation.x = -Math.PI/2;
+  shadow.position.z = .044;
+  scene.add(shadow);
+  let chair = null;
   const cache = new Map();
-  let current, requested, mode = "neutral";
-  function setView(side) {
-    const distance = Math.max(1.35, 0.96 / camera.aspect);
-    const theta = side ? Math.PI/2 : 0.1;
-    camera.position.set(distance*Math.sin(theta), 0.04, distance*Math.cos(theta)).add(orbit.target);
+  const clock = new THREE.Clock();
+  let visible = [], selected = null, mode = "neutral";
+  let frame = frames.find(b => !b.hidden && b.dataset.frame === options.get("frame"))?.dataset.frame || "portrait";
+  let gesture = gestures.find(b => b.dataset.gesture === options.get("gesture"))?.dataset.gesture || "rest";
+  let serial = 0, lastFrame = -1, dirty = true, windows = [];
+  const target = new THREE.Vector3();
+
+  function size() {
+    const bounds = mount.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    renderer.setSize(mount.clientWidth, mount.clientHeight, false);
+    windows = visible.map(({button}) => {
+      const rect = selected ? bounds : button.parentElement.getBoundingClientRect();
+      const x = Math.round(rect.left - bounds.left);
+      const y = Math.round(bounds.bottom - rect.bottom);
+      return [x, y, Math.round(rect.right - bounds.left) - x, Math.round(bounds.bottom - rect.top) - y];
+    });
+    dirty = true;
+  }
+  const observer = new ResizeObserver(size);
+  observer.observe(mount);
+  actors.forEach(b => observer.observe(b.parentElement));
+
+  function setView(profile = false) {
+    const elevation = frame === "hands" ? (profile ? .20 : .41) : 0;
+    rig.position.set(profile ? 1 : 0, elevation, profile ? 0 : 1).normalize();
     orbit.update();
+    dirty = true;
   }
   orbit.addEventListener("change", () => {
-    angle.textContent = Math.abs(orbit.getAzimuthalAngle()) > 0.7 ? "Front" : "Profile";
+    angle.textContent = Math.abs(orbit.getAzimuthalAngle()) > .7 ? "Front" : "Profile";
+    dirty = true;
   });
   angle.onclick = () => setView(angle.textContent === "Profile");
-  new ResizeObserver(() => {
-    camera.aspect = mount.clientWidth / mount.clientHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(mount.clientWidth, mount.clientHeight, false);
-    setView(angle.textContent === "Front");
-  }).observe(mount);
+  const reset = document.querySelector("#reset");
+  reset.innerHTML = icon("restart");
+  reset.onclick = () => setView();
 
   function express(name) {
     mode = name;
-    current?.setExpression(name === "smile" ? "smile" : null);
-    current?.setSpeaking(name === "talk");
+    for (const {person} of visible) {
+      person.setExpression(name === "smile" ? "smile" : null);
+      person.setSpeaking(name === "talk");
+    }
     modes.forEach(button => button.setAttribute("aria-pressed", button.dataset.mode === name));
+    dirty = true;
   }
-  async function load(id) {
-    const shark = sharks.find(s => (s.look.model || s.look.portrait) === id);
-    const asset = compact ? null : shark.look.model;
-    const model = asset && await new GLTFLoader().loadAsync(`/models/${asset}/${asset}-rigged.glb`);
-    const a = createCharacter({ look:shark.look, color:shark.color, seed:1+sharks.indexOf(shark) });
-    scene.add(a.root);
-    a.root.visible = false;
-    if (model) a.attachSkin(model.scene);
-    return a;
+
+  function linkView() {
+    const url = new URL(location.href);
+    if (frame === "portrait") url.searchParams.delete("frame");
+    else url.searchParams.set("frame",frame);
+    if (frame === "hands" && gesture !== "rest") url.searchParams.set("gesture",gesture);
+    else url.searchParams.delete("gesture");
+    url.hash = selected?.dataset.actor || "lineup";
+    history.replaceState(null,"",url);
   }
-  async function select(button) {
+
+  // Freeze an actual moment of delivery so orbiting the camera never
+  // chases a moving wrist. Keep both hands in view when they rest together.
+  function showGesture(next) {
+    gesture = next;
+    for (const actor of visible) {
+      const {person,id} = actor;
+      person.setExpression(null);
+      person.setSpeaking(false);
+      person.update(0,.84,true);
+      if (next !== "rest") {
+        person.setSpeaking(true);
+        person.sayWord(next === "question" ? "why" : "$500,000",.84);
+        person.update(0,1.19,"cut");
+      }
+      const together = next === "rest" && ["barbara","kevin","lori"].includes(id);
+      const side = next === "rest" ? 1 : leadingSide(id);
+      const palm = s => person.root.getObjectByName("actor-hand"+(s>0?"L":"R"))
+        .localToWorld(new THREE.Vector3(0,-.061,.012));
+      const focus = palm(side);
+      if (together) focus.lerp(palm(-side),.5);
+      const supported = next === "rest" && !together;
+      actor.detail = {focus,side,span:together ? .31 : supported ? .224 : .255,
+        angle:supported ? .30 : together ? .10 : 0};
+    }
+    gestures.forEach(b=>b.setAttribute("aria-pressed",b.dataset.gesture===next));
+    linkView();
+    dirty = true;
+  }
+
+  function pose(next) {
+    frame = next;
+    main.dataset.frame = frame;
+    const hands = frame === "hands";
+    const sitting = frame === "seated" || hands;
+    document.querySelector("#expressions").hidden = hands;
+    document.querySelector("#gestures").hidden = !hands;
+    if (!hands) express(mode);
+    if (sitting && !chair) {
+      chair = loungeChair(chairMaterials());
+      scene.add(chair);
+    }
+    if (chair) chair.visible = sitting;
+    shadow.visible = frame === "standing" || frame === "seated";
+    shadow.scale.setScalar(sitting ? 1.65 : 1);
+    for (const {person, id} of visible) {
+      person.setPose(sitting ? restingPose[id] : "stand");
+      person.update(0, clock.elapsedTime, true);
+    }
+    frames.forEach(button => button.setAttribute("aria-pressed", button.dataset.frame === next));
+    if (hands) showGesture(gesture);
+    else linkView();
+    setView();
+  }
+
+  async function load(button) {
     const id = button.dataset.actor;
-    requested = button;
-    status.textContent = "Loading portrait…";
-    if (!cache.has(id)) cache.set(id, load(id));
+    const shark = sharks.find(s => (s.look.model || s.look.portrait) === id);
+    const asset = archive && shark.look.model;
+    const model = asset && await new GLTFLoader().loadAsync("/models/" + asset + "/" + asset + "-rigged.glb");
+    const person = createCharacter({ look:shark.look, color:shark.color, seed:1+sharks.indexOf(shark) });
+    scene.add(person.root);
+    person.root.visible = false;
+    if (model) person.attachSkin(model.scene);
+    await person.ready;
+    person.update(0, 0, true);
+    return {button, id, person, original:Boolean(model)};
+  }
+  function ensure(button) {
+    if (!cache.has(button)) cache.set(button, load(button).catch(error => {
+      cache.delete(button);
+      throw error;
+    }));
+    return cache.get(button);
+  }
+
+  async function select(button = null) {
+    const request = ++serial;
+    status.textContent = button ? "Loading portrait…" : "Loading the cast…";
     try {
-      const actor = await cache.get(id);
-      if (requested !== button) return;
-      if (current) current.root.visible = false;
-      current = actor;
-      current.root.visible = true;
-      const offset = compact ? 0 : ({ kevin:0.033, mark:0.022, barbara:-0.011 })[id] || 0;
-      orbit.target.set(0, 1.54 + offset, 0.035);
-      setView(false);
-      express(mode);
-      history.replaceState(null, "", "#" + id);
+      const people = await Promise.all((button ? [button] : actors).map(ensure));
+      if (request !== serial) return;
+      visible = people;
+      selected = button;
+      main.dataset.layout = button ? "solo" : "lineup";
+      lineup.hidden = !button;
+      document.querySelector("h1").textContent = button?.textContent || "Meet the cast";
       actors.forEach(el => el.setAttribute("aria-pressed", el === button));
-      document.querySelector("h1").textContent = button.textContent;
+      pose(frame);
+      size();
       status.textContent = "";
     } catch {
-      cache.delete(id);
-      if (requested === button) status.textContent = "Portrait unavailable. Select the name to retry.";
+      if (request === serial) status.textContent = "Portrait unavailable. Select a name to retry.";
     }
   }
-  actors.forEach(b => b.onclick = () => select(b));
-  modes.forEach(b => b.onclick = () => express(b.dataset.mode));
-  select(actors.find(b => "#" + b.dataset.actor === location.hash) ?? actors[0]);
-  const previewWords = ["Welcome", "to", "the", "tank"];
+  actors.forEach(button => button.onclick = () => select(selected === button ? null : button));
+  modes.forEach(button => button.onclick = () => express(button.dataset.mode));
+  gestures.forEach(button => button.onclick = () => showGesture(button.dataset.gesture));
+  frames.forEach(button => button.onclick = () => pose(button.dataset.frame));
+  lineup.onclick = () => select();
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && selected) select();
+  });
+  const initial = actors.find(b => "#" + b.dataset.actor === location.hash);
+  await select(initial || (archive && !location.hash ? actors[0] : null));
+
+  function aim({person, id, original, detail}, aspect, height) {
+    const label = (selected ? actors[0] : null)?.clientHeight || (height < 340 ? 40 : 60);
+    const room = THREE.MathUtils.clamp(label / height, .055, .24);
+    const tilt = Math.abs(Math.sin(orbit.getAzimuthalAngle()));
+    let span;
+    if (frame === "portrait") {
+      span = Math.max(.285/(1-room), (.171 + .060*tilt)/aspect);
+      if (original) {
+        const offset = ({ kevin:.033, mark:.022, barbara:-.011 })[id] || 0;
+        target.set(0, 1.54 + offset, .035);
+        span *= 1.45;
+      } else {
+        person.headPosition(target);
+        target.y -= span*(room*.43+.028);
+        target.z += .043*(1-tilt);
+      }
+    } else if (frame === "hands") {
+      span = Math.max(.264/(1-room), detail.span/aspect);
+      target.copy(detail.focus);
+      target.y -= span*room*.38;
+    } else {
+      const sit = frame === "seated";
+      const h = sit ? 1.52 : 2.01;
+      const fit = Math.min(...windows.map(([, , w, h]) => w/h));
+      span = Math.max(h/(1-room), (sit ? .882+.330*tilt : .70)/fit);
+      target.set(0, h*.486-room*span*.5, sit ? .084*tilt : .02);
+    }
+    const distance = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));
+    camera.position.copy(rig.position);
+    if (frame === "hands") {
+      // A slight three-quarter view separates the resting wrist from its
+      // support. Fade this offset out on the way to the profile.
+      camera.position.applyAxisAngle(camera.up,detail.angle*(1-tilt));
+      camera.position.x *= detail.side;
+    }
+    camera.position.multiplyScalar(distance).add(target);
+    camera.lookAt(target);
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }
+
+  const words = ["Welcome", "to", "the", "tank", "what", "are", "your", "sales"];
   let previousWord = -1;
   renderer.setAnimationLoop(() => {
-    const dt = Math.min(0.05, clock.getDelta());
-    const time = reducedMotion.matches && mode !== "talk" ? 1.2 : clock.elapsedTime;
-    const word = Math.floor(time * 3);
-    if (mode === "talk" && word !== previousWord) {
-      current?.sayWord(previewWords[word % previewWords.length], time);
-      previousWord = word;
-    }
-    current?.update(dt, time);
-    renderer.render(scene, camera);
+    const now = clock.getElapsedTime();
+    if (document.hidden || !visible.length || windows.length !== visible.length || (!dirty && now - lastFrame < 1/30)) return;
+    const still = frame === "hands" || (reducedMotion.matches && mode !== "talk");
+    if (still && !dirty) return;
+    const dt = Math.min(.1, now - lastFrame);
+    lastFrame = now;
+    dirty = false;
+    const time = still ? .5 : now;
+    const word = Math.floor(time * 3.1);
+    renderer.setScissorTest(false);
+    renderer.clear();
+    renderer.setScissorTest(true);
+    visible.forEach((actor, index) => {
+      const {person} = actor;
+      const [x,y,width,height] = windows[index];
+      if (width <= 0 || height <= 0) return;
+      if (frame !== "hands") {
+        if (mode === "talk" && word !== previousWord) person.sayWord(words[(word + index) % words.length], time);
+        person.update(dt, time, still);
+      }
+      if (chair?.visible) person.seatContacts(chair.userData.contacts);
+      aim(actor, width/height, height);
+      renderer.setScissor(x,y,width,height);
+      renderer.setViewport(x,y,width,height);
+      person.root.visible = true;
+      renderer.render(scene,camera);
+      person.root.visible = false;
+    });
+    previousWord = word;
   });
 }
+
 start().catch(() => { status.textContent = "To view the cast, check the server and enable WebGL 2."; });

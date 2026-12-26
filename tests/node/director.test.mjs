@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { beatTiming, CHARS_PER_SECOND, createDirector } from "../../public/js/director.js";
+import { beatTiming, CHARS_PER_SECOND, createDirector, listenerCut } from "../../public/js/director.js";
+
+it("cuts to the investor on a late sentence boundary only for a long directed answer",()=>{
+  const second="Every light show is an ad we don't pay for.";
+  const answer={kind:"answer",speakerId:"founder",targetId:"vera",
+    text:"Our customer is a young dog owner who treats their pup like a roommate and posts about them every day. "+second};
+  assert.equal(answer.text.slice(listenerCut(answer)),second);
+  for(const change of [{kind:"pitch"},{speakerId:"narrator"},{targetId:null},{text:second}]) {
+    assert.equal(listenerCut({...answer,...change}),Infinity);
+  }
+});
 
 const BEATS = [
   { id: "b1", kind: "narration", speakerId: "narrator", text: "Tonight in the tank.", effects: [] },
@@ -31,6 +41,14 @@ function totalMs(beat) {
 }
 
 describe("director", () => {
+  it("gives even a short offer two seconds to read at normal speed", () => {
+    for (const type of ["offer", "counter", "revise", "team"]) {
+      const offer = { ...BEATS[1], effects: [{type}] };
+      assert.ok(beatTiming(offer).holdMs >= 2000);
+    }
+    assert.ok(beatTiming(BEATS[0]).holdMs < 1500);
+  });
+
   it("types each line, lands its effects once, then finishes", () => {
     const { events, hooks } = record();
     const director = createDirector({ beats: BEATS, hooks, autoRun: false });
@@ -163,5 +181,53 @@ describe("director", () => {
     director.step(15_000);
     assert.equal(director.state.status, "finished");
     assert.deepEqual(timeouts, ["b1"]);
+  });
+});
+
+describe("seeking an existing episode", () => {
+  it("restores only the lines before the target and retains pause and speed", () => {
+    const {events, hooks} = record();
+    const d = createDirector({beats: BEATS, hooks, speed: 1.5, autoRun: false});
+    d.play();
+    d.pause();
+    d.seek(2);
+    assert.equal(d.state.status, "paused");
+    assert.equal(d.state.beat.id, "b3");
+    assert.equal(d.state.speed, 1.5);
+    assert.deepEqual(events.filter(([name]) => name === "onSeek").at(-1)[1], BEATS.slice(0, 2));
+    assert.ok(!events.some(([name]) => ["onSpeak", "onLanded"].includes(name)));
+    d.seek(-1);
+    assert.equal(d.state.index, 0);
+    assert.equal(d.state.elapsed, 0);
+    assert.equal(d.state.landed, false);
+    d.step(50000);
+    assert.equal(d.state.index, 0);
+    d.finish();
+    d.seek(3);
+    assert.equal(d.state.status, "playing");
+    assert.equal(d.state.beat.id, "b3");
+    d.step(totalMs(BEATS.at(-1)));
+    assert.equal(d.state.status, "finished");
+  });
+
+  it("ignores late speech completion even when the same line is being replayed", async () => {
+    const resolvers = [];
+    const d = createDirector({
+      beats: BEATS, autoRun: false,
+      hooks: { onSpeak: () => new Promise(resolve => resolvers.push(resolve)) },
+    });
+    d.play();
+    d.step(300);
+    d.seek(0);
+    d.step(300);
+    resolvers[0]();
+    await Promise.resolve();
+    assert.equal(d.state.speechDone, false);
+    resolvers[1]();
+    await Promise.resolve();
+    assert.equal(d.state.speechDone, true);
+    d.destroy();
+    d.seek(1);
+    assert.equal(d.state.status, "idle");
   });
 });

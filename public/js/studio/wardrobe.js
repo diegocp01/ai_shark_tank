@@ -2,26 +2,44 @@
 // the key light when a presenter turns. Coordinates are azimuth and height.
 import * as THREE from 'three';
 
-// Woven cloth has small diagonal twill ridges. The mipmapped repeat fades to
-// its average colour in wide shots and stays legible on a close lapel.
-export function suiting(color) {
-  const size = 64;
+// Woven twill in linear colour. The long strands vary along the warp, the
+// short diagonal ridges alternate direction every few millimetres. Mipmaps
+// preserve the average dye colour in the full panel and the wider shots.
+const patterns = new Map();
+function weave(pattern) {
+  const size = 128;
   const pixels = new Uint8Array(size * size * 4);
+  let state = 47;
+  const noise = () => ((state = (Math.imul(state,1664525)+1013904223) >>> 0) / 4294967296) - .5;
+  const warp = Array.from({length:size}, () => noise()*34);
+  const weft = Array.from({length:size}, () => noise()*27);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const thread = 237 + 7 * Math.cos((x+y)*Math.PI/4) + 5 * Math.cos((x-y)*Math.PI/2);
+      const direction = pattern === 'herringbone' && (x & 32) ? -1 : 1;
+      const ridge = 14 * Math.cos((x + direction*y)*Math.PI/4) + 8 * Math.cos((x-y)*Math.PI/2);
+      // Broken twill for cloth and narrow vertical ribs for knitwear.
+      const rib = pattern==="knit" ? 18*Math.cos(x*Math.PI/4 + .48*Math.sin(y*Math.PI/4)) : 0;
+      const line = pattern === "stripe" ? (x%32 < 2 ? 30 : -4) : 0;
+      const value = Math.min(255,214 + ridge + rib + warp[x] + weft[y] + 45*noise() + line);
       const i = (y*size+x)*4;
-      pixels.set([thread, thread, thread, 255], i);
+      pixels.set([value, value, value, 255], i);
     }
   }
   const tex = new THREE.DataTexture(pixels, size, size);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(13, 8);
+  tex.repeat.set(pattern==="knit"?14:10, 7);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
   tex.generateMipmaps = true;
   tex.needsUpdate = true;
-  return new THREE.MeshStandardMaterial({ color, map:tex, roughness:0.83 });
+  tex.userData.sharedPattern=true;
+  return tex;
+}
+
+export function suiting(color, pattern = "plain") {
+  if (!patterns.has(pattern)) patterns.set(pattern, weave(pattern));
+  return new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(1.09), map:patterns.get(pattern), roughness:0.82 });
 }
 
 export function torsoRadius(y) {

@@ -1,10 +1,10 @@
 # AI Shark Tank
 
 <p align="center">
-  <img src="static/image.jpg" alt="The founder walks through the aquarium entrance to pitch Barklight Labs" width="900" />
+  <img src="static/studio-lobby.jpg" alt="Barklight Labs selected in the studio with the five animated investors" width="960" />
 </p>
 
-`AI Shark Tank` is a Shark Tank episode you watch in the browser, filmed like the TV show: a 3D studio with the five AI sharks in their lounge chairs, an AI founder who walks in down the hallway, and every question, offer, counter, and handshake cut together from show-style camera angles. It plays full screen like a TV show, with the HUD hidden by default.
+Choose **Watch episode** for a complete scripted pitch in the browser. The founder walks through the aquarium, demonstrates a product and negotiates with five investors. You can go back to a question, inspect the offers on the table and replay any line from the final transcript. The scripted show runs locally without keys.
 
 Live mode uses **OpenAI + Anthropic**: GPT-6.2 Astra invents the startup idea. GPT-6.2 Sol Ultrafast develops the business, creates the HTML deck and plays the founder. Five named AI shark portrayals use GPT or Claude for their questions, offers and negotiation decisions. GPT-4o mini TTS supplies seven distinct synthetic voices. Businesses, numbers and portrayals are simulated, not real statements or endorsements. Tests and mock mode are fully scripted and offline.
 
@@ -21,73 +21,100 @@ npm start
 
 Open [http://127.0.0.1:5050](http://127.0.0.1:5050). The server loads ignored `.env.local` and `.env` files; a configured `OPENAI_API_KEY` selects live mode automatically. Live episodes require both `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in the server environment. Missing Anthropic configuration is reported before any episode-generation spending. Credentials stay server-side. `AI_SHARK_TANK_MODE=mock npm start` runs the complete offline demo; `AI_SHARK_TANK_MODE=live` enables both providers (`openai` remains a compatibility alias). The server binds to loopback only.
 
-**Budget test** asks GPT-6.2 Sol to invent a fresh pitch. It uses GPT-6 Luna for the founder, Mark, Kevin and Barbara, and Claude Haiku 5.5 for Lori and Daymond. It uses low reasoning effort, standard OpenAI processing, a local deck and device voices. Both keys are required. The **Test** button is always free.
+**Budget test** asks GPT-6.2 Sol to invent a fresh pitch. It uses GPT-6 Luna for the founder, Mark, Kevin and Barbara, and Claude Haiku 5.5 for Lori and Daymond. It uses low reasoning effort, standard OpenAI processing, a local deck and device voices. Both keys are required. **Watch episode** is the free, scripted Test mode. The paid buttons are in the separate **Generate a new episode** section.
 
 After Astra invents the idea, full API mode’s OpenAI cast and deck requests use exactly `model: "gpt-6.2-sol"`, `reasoning: { effort: "medium" }`, and `service_tier: "ultrafast"`. Returned metadata records the actual served tier. Errors are displayed rather than silently switching models or falling back to mock generation. See [live model documentation](https://developers.openai.com/api/docs/guides/latest-model) and [Ultrafast mode](https://developers.openai.com/api/docs/guides/ultrafast-mode).
 
 ### The cast
 
-Five AI portrayals use the real Shark Tank names below; one fictional founder presents. Their dialogue does not represent the real people. Internal actor IDs remain stable for animation and saved episodes.
+[Meet the cast](http://127.0.0.1:5050/cast.html) shows the same five 3D performers as the episode. Drag to orbit, scroll or pinch to zoom, and select a name to isolate one person. Try [seated poses](http://127.0.0.1:5050/cast.html?frame=seated), [hand gestures](http://127.0.0.1:5050/cast.html?frame=hands) or [Mark making an offer](http://127.0.0.1:5050/cast.html?frame=hands&gesture=offer#mark). The viewer loads local assets without starting an episode.
 
-| Seat | Persona | Look |
+<p align="center">
+  <img src="static/studio-panel.jpg" alt="Five distinct seated poses, from Kevin’s steepled fingers to Mark’s relaxed lean" width="960" />
+</p>
+
+| Seat | Focus | On set |
 | --- | --- | --- |
-| Kevin O’Leary | Cash Flow & Returns | The rigged Blender model of Kevin O'Leary: bald, gray temples, black suit, crimson pocket square |
-| Lori Greiner | Consumer Products | The rigged Blender model of Lori Greiner: blonde side-parted waves, black one-shoulder top |
-| Daymond John | Brand & Distribution | Shaved head, goatee, stud earrings, burgundy suit and patterned blue tie |
-| Barbara Corcoran | Founder & Sales | The rigged Blender model of Barbara Corcoran: blonde pixie cut, red dress, pearls |
-| Mark Cuban | Technology & Scale | The rigged Blender model of Mark Cuban: short dark hair, navy blazer, open collar, dark jeans |
+| Kevin O’Leary | Cash flow and returns | Black suit, narrow tie, fingers steepled above his lap |
+| Lori Greiner | Consumer products | Black knit dress, crossed knee, gold bracelet |
+| Daymond John | Brand and distribution | Double-breasted burgundy suit, patterned tie, wide stance |
+| Barbara Corcoran | Founder and sales | Tailored red suit, pearls, hands folded over one thigh |
+| Mark Cuban | Technology and scale | Open collar, navy jacket, one arm on the chair |
 
-Kevin O’Leary, Lori Greiner, Barbara Corcoran, and Mark Cuban use `public/models/<kevin|lori|barbara|mark>/<name>-rigged.glb`. They share an 18-bone contract plus `mouthOpen`, `blink`, `smile`, and `frown` morphs (see `assets/kevin/RIGGING.md` and each model's docs). `public/js/studio/skin.js` drives them from the same procedural joint rig as Daymond John, so they sit, gesture, cross their arms when they're out, turn to whoever is talking, talk, blink, and stand for the handshake. Any shark whose look names a `model` loads `/models/<model>/<model>-rigged.glb` the same way. Daymond and the founder use compact local anatomical heads, tailored garments and hands on the shared pose rig. The other judges also use these meshes in light mode or if a full model fails to load.
+Both episode quality settings use the same cast. The five faces are fitted to a supplied frontal reference. Profiles and moving expressions are approximations. Each head has its own eyelid contours, asymmetric lip line, teeth and jaw travel. The body rig uses independent limb lengths, shoulder slopes, clothing patterns and hand sizes. One fictional founder presents each business.
 
-[Open the cast viewer](http://127.0.0.1:5050/cast.html) to turn each judge, zoom in, and switch between rest, smile and simulated speech. The viewer uses the episode rigs and makes no generation requests. Add `?quality=high` in the cast viewer to inspect the original high-detail models. The high-detail faces, clothing and hair are fitted in the browser after the Blender models load. The two source studies below show the original exports.
+<p align="center">
+  <img src="static/studio-hands.jpg" alt="Six close-ups of fingers, cuffs and wrists during rest, a question and an offer" width="960" />
+</p>
+
+A continuous sleeve follows the upper arm and forearm. The hands use a fitted mesh with individual finger joints, nails and separate poses for resting, asking questions, making offers and shaking hands. When a deal lands, the investor shifts forward and stands. Both wrists follow the same moving point until the grip releases.
+
+The [archived Blender viewer](http://127.0.0.1:5050/cast.html?quality=high) still loads the original models for Kevin, Lori, Barbara and Mark. Their 18-bone rigs include `mouthOpen`, `blink`, `smile` and `frown` morphs (see [rigging notes](assets/kevin/RIGGING.md) and [neck repair history](docs/characters/neck-repair.md)).
 
 To review the Kevin asset on its own, open [http://127.0.0.1:5050/kevin.html](http://127.0.0.1:5050/kevin.html) (portrait and full-figure framing, three angles, orbit, zoom). The editable Blender sources are `assets/kevin/kevin.blend` and `assets/kevin/kevin-rigged.blend`.
 
 Barbara Corcoran’s reference-guided study is at [http://127.0.0.1:5050/barbara.html](http://127.0.0.1:5050/barbara.html), with portrait/full-figure views, orbit and four facial controls. It includes an editable [Blender source](assets/barbara/barbara.blend), a rigged GLB, and [build instructions and validation](docs/barbara/README.md).
 
-## How it works
+## Watch an episode
+
+1. Choose **Watch episode** to start Barklight Labs or the pitch currently on screen. **Episodes** opens ten scripted pitches, a custom idea field and the replay seed. **Surprise me** previews a different pitch.
+2. Move the pointer or tap to show the player. Drag the timeline to preview a speaker and chapter, then release to jump to that line. Rewinding restores the slide, offers and cast poses for that moment.
+3. Open **Deal board** or **Read slide** to pause and review what has aired. Close the panel to continue. The first pitch, product demo, offers and handshake use their own camera setups.
+4. Select **View results** for the verdict. Replay a highlight such as **First offer** or **Counteroffer**, or choose any line in **Episode transcript**. These jumps reuse the same episode. You can also download the report or slide deck, watch again or choose **Next pitch**.
 
 <p align="center">
-  <img src="static/lobby.jpg" alt="The studio with a selected Test pitch and the API and Test buttons" width="440" />
-  <img src="static/pitch.jpg" alt="Mark Cuban and Avery shake hands on the Barklight deal" width="440" />
+  <img src="static/studio-pitch.jpg" alt="Founder presenting a Barklight Labs slide in the studio" width="460" />
+  <img src="static/studio-verdict.jpg" alt="End of the scripted episode with the final terms, replay and transcript controls" width="460" />
 </p>
 
-1. **Choose API, Budget test or Test.** Both paid buttons invent a new pitch with one click. Test plays the pitch shown on the start screen. Open **Choose a Test episode** to select one of ten founders, enter your own idea or set a replay seed. **Surprise me** previews a different pitch and seed. Expand **The API cast** to see each actor’s provider and model.
-2. **API invents the show.** One click asks GPT to invent a fresh idea, develop its business and HTML pitch deck, then run the founder and five GPT/Claude judges through questions, offers and negotiation. API mode requires both server-side keys and uses generated OpenAI speech. Preparation shows the current step and can be canceled. The lobby uses a poster until an episode is ready. During playback the compact cast shares three local model files. The default renderer targets 24 fps.
-3. **Test stays offline.** The default pitch is Barklight Labs. Each preset has a product demo, an investor challenge, deterministic HTML slides and local browser voices. This bypasses all model, generated-deck and TTS services even on a server with both keys configured. Existing scripted share links can replay other fixtures.
-4. **Watch like TV.** The camera follows the pitch, questions, offers, negotiation and verdict. Captions and offer graphics are optional and off by default. Controls fade away; the cast roster appears only on the start screen.
-5. **Replay or download.** Show verdict opens the final terms and feasibility report, with replay, Markdown report and HTML deck downloads. Watch again reuses the loaded show. Next pitch returns to API / Test; choosing API again invents a new idea. API links reopen the start screen and never automatically spend credits.
-
-<p align="center">
-  <img src="static/verdict.jpg" alt="The end slate: final terms and the feasibility headline over the shark panel" width="600" />
-</p>
+**Budget test** and **API** request new paid episodes. **The API cast** lists the configured providers. Preparation shows progress and can be canceled. Share links never start paid generation automatically.
 
 ### Controls
 
 | Key | Action |
 | --- | --- |
-| `Space` | Play / pause |
-| `→` | Next line |
+| `Space` | Play or pause |
+| `←` / `→` | Previous or next line |
+| `Shift` + `←` or `R` | Restart |
 | `Shift` + `→` | Skip to the verdict |
-| `R` | Restart the episode |
 | `C` | Toggle captions |
-| `F` | Toggle full screen |
+| `I` | Toggle offer graphics |
+| `B` | Open or close the deal board |
+| `D` | Read the slides shown so far |
+| `F` | Toggle fullscreen where supported |
 
-The player appears on pointer movement, tap, or keyboard interaction and hides after 2.6 seconds, including while paused and on phones. Keyboard focus keeps the controls accessible. CC (or C) toggles captions; Info toggles offer graphics. Both preferences are remembered. Speeds go from 1× to 3×. API mode plays generated speech through Web Audio, prefetches the current and next lines, and supports pause/resume, skip and replay. Test mode uses installed local browser voices and never calls a TTS API. A failed live voice request disables speech with an error message; CC remains available.
+Controls fade after 2.6 seconds of inactivity during playback and remain available while paused or using the keyboard. Choose 1×, 1.5×, 2× or 3×. The player remembers caption and offer graphic preferences. Muting speech or losing a voice brings up captions automatically. You can turn them off with **CC**. The music and sound effects have a separate switch.
 
-The 3D studio renders with WebGL 2: aquarium doors, a city skyline, upholstered chairs, an illuminated backdrop and a rotating product display. The founder’s entrance, footfalls and camera cuts follow the episode clock. High quality adds depth of field, soft shadows, bloom and MSAA. The polished floor reflects the stage, and stationary meshes are batched by material. All textures are generated locally and fonts use the system stack. Rendering uses no CDN assets or remote fonts. OpenAI/Anthropic generation and OpenAI speech requests go through the local Express server; the browser never receives an API key. The character models remain stylized studies rather than photoreal scans. The default light mode reduces resolution and omits shadows. Use `?quality=high` for additional lighting effects. Both episode renderers use the compact cast. Without WebGL at all, the show still plays with captions and graphics.
+Scripted episodes use installed device voices and a locally synthesized score. At 1×, try Barklight Labs with seed 1. During the answers, Mark takes a note, Daymond reaches for his water, Kevin adjusts his tie and two investors exchange a look. The speaker and captions continue through these camera cuts. Turn on **Info** for the opening title and offer amounts. Reduced motion or playback above 2× skips the extra cuts.
+
+Device speech uses word cues when the installed voice supplies them. Without a voice the script clock drives the gestures and lips. Decoded audio uses the clip's volume and pauses to estimate word timing. API mode prefetches generated speech for the current and next lines. A failed speech request shows an error and leaves captions available.
+
+### Rendering and assets
+
+The lobby displays a local poster rendered from the cast. The WebGL 2 studio loads for playback. It uses a waterfront backdrop, animated aquarium, upholstered seats, a rotating product display and a shared clock for movement, sound and camera cuts. Portrait screens use separate panel views to keep faces legible.
+
+Hardware-accelerated desktop browsers default to high quality with depth of field, bloom, shadows, antialiasing and floor reflections. Touch devices and software renderers default to light mode. Use `?quality=high` or `?quality=low` to override. The frame caps are 60 fps in high quality, 30 fps in light mode and 24 fps on detected software renderers. Software high quality skips the focus pass, multisampling, floor reflections and extra lighting. Captions and graphics remain available if WebGL fails.
+
+The checked-in assets are ready for playback. To rebuild after editing the garment pattern or cast, use Python 3 with NumPy, the JavaScript dependencies and an installed Chrome browser.
+
+```bash
+python3 -B scripts/build_cast_jacket.py
+PLAYWRIGHT_CHANNEL=chrome node --import ./tests/offline.mjs scripts/render-lineup.mjs public/lineup.webp
+```
+
+The first command writes `public/models/cast/tailored.glb` with the wool jacket and both hands, using the bundled CC0 mesh in `assets/kevin/source/anatomical_hands_cc0.npz`. The second renders the lobby poster from the local 3D rigs. The cast and scenery use bundled files and procedural materials.
 
 ### Share links
 
 ```
-/?mode=test&pitch=ledgerloop&seed=7     replay a scripted fixture with Test
+/?mode=test&pitch=ledgerloop&seed=7     select a scripted fixture for Watch episode
 /?mode=api                             open the start screen (never auto-starts API)
 &autoplay=1                            autoplay scripted fixture links only
 &speed=2                               playback speed from 0.25 to 40
 &quality=low                           light renderer
 ```
 
-API and Budget test send only `{ "mode": "api" }` or `{ "mode": "budget" }` and generate a fresh idea on the server. Test sends `{ "mode": "test" }` for the default demo. A selected pitch or custom idea adds `pitchId` or `idea` and `seed` to the Test request.
+API and Budget test send only `{ "mode": "api" }` or `{ "mode": "budget" }` and generate a fresh idea on the server. Watch episode sends `{ "mode": "test" }` for the default demo. A selected pitch or custom idea adds `pitchId` or `idea` and `seed` to the scripted request.
 
 ## Episode format
 
@@ -142,18 +169,33 @@ src/lib/providers/index.js     Offline episode provider
 src/lib/openai/                OpenAI client, idea/pitch/deck providers and cached TTS
 src/lib/allTimeStatsStore.js   All-time archive (data/all-time-stats.json)
 src/shared/                    Formatting + deal-board reducer, shared with the browser
-public/index.html              Full-screen show, quiet lobby, optional captions and transient player
-public/styles.css              TV viewing mode and responsive controls
-public/js/app.js               Title screen, show, and end-slate controller
-public/js/director.js          Clock-driven playback engine (pure, unit-tested)
-public/js/openaiVoice.js       Web Audio playback, prefetch, pause/resume and cancellation
-public/js/studio/studio.js     3D renderer, blocking, and the camera director (shots and cuts)
-public/js/studio/set.js        Leather chairs, timber architecture, props, rug, reflections and lights
-public/js/studio/character.js  Rigged procedural 3D people (poses, walking, gestures, gaze, blinking, talking)
-public/js/studio/skin.js       Drives rigged GLB characters (Kevin, Lori, Barbara, Mark) from the procedural joint rig
-public/js/studio/textures.js   Local textures: outfits, woven rug, material detail, product board, wood, marble
-public/js/openaiVoice.js       OpenAI speech playback in API mode
-public/js/voice.js             Local browser speech in Test mode
+public/index.html              Lobby, episode picker, player and review dialogs
+public/lobby.css               Lobby and episode selection
+public/styles.css              Responsive controls, captions, slides, verdict and deal board
+public/cast.html               Interactive cast comparison and hand poses
+public/js/app.js               Lobby, episode, playback and verdict controller
+public/js/director.js          Playback clock, shots, seek and replay
+public/js/captions.js          Phrase timing and line breaks
+public/js/dealBoard.js         Review the current offers and decisions
+public/js/pitchDeck.js         Slide display, rasterizer and reader
+public/js/studio/studio.js     Renderer, actor blocking and cameras
+public/js/studio/set.js        Chairs, product display, rug, reflections and lights
+public/js/studio/character.js  Actor and pose system
+public/js/studio/acting.js     Listening reactions, staggered gaze and camera cuts
+public/js/studio/props.js      Notebook strokes, pen placement and water glass
+public/js/studio/speech-timing.js  Local timing estimates for decoded audio
+public/js/studio/cast-head.js  Live face, eyelids, lips and teeth
+public/js/studio/cast-shape.js Portrait meshes and expressions
+public/js/studio/cast-groom.js Hair and beard geometry
+public/js/studio/delivery.js   Mouth shapes, syllables and gesture timing
+public/js/studio/body.js       Body measurements, legs and shoes
+public/js/studio/gesture.js    Shoulder, elbow, wrist and finger poses
+public/js/studio/tailoring.js  Garments and cloth deformation
+public/js/studio/skin.js       Archived Blender rigs
+public/js/studio/score.js      Local score and sound synthesis
+public/js/openaiVoice.js       Speech playback, prefetch, pause and cancellation
+public/js/voice.js             Installed device speech
+scripts/cast_hands.py          Anatomical hands, finger articulation and nail detail
 tests/node/                    Engine, reducer, director, and HTTP API tests
 tests/e2e/                     Playwright tests against the real server
 ```
@@ -167,7 +209,7 @@ PLAYWRIGHT_CHANNEL=chrome PLAYWRIGHT_GPU=1 npm run test:e2e -- --workers=1  # In
 npm test            # both
 ```
 
-The Node suite pins exact golden episodes (for example, Barklight seed 1 always ends with Mark Cuban at $500,000 for 9.5%) and checks invariants across all ten pitches × 25 seeds. The e2e suite renders the 3D studio with SwiftShader, plays full episodes at high speed, and asserts the exact verdicts, camera setups (handshake shot, founder blocking), transcript, downloaded report, playback controls, voices (stubbed), and a phone layout with no horizontal scroll.
+The Node suite checks golden episodes, invariants across ten pitches and 25 seeds, playback history, lip motion, hand topology, armrest geometry and planted feet. Chromium tests cover full episodes, both cast viewers, gestures, contacts, speech fixtures, captions, the score, downloads, controls and phone layouts. They launch their own scripted server with temporary history and block external requests.
 
 ## Configuration
 
@@ -178,10 +220,8 @@ The Node suite pins exact golden episodes (for example, Barklight seed 1 always 
 
 ### HTML pitch decks
 
-Each episode includes a deck separate from its script. live mode generates the HTML; mock mode creates deterministic company, opportunity, traction and ask slides. Each slide is tied to a beat ID, advances on the physical studio display and resets on replay. **Download HTML deck** exports a self-contained presentation.
+Each episode includes a deck separate from its script. Live mode generates the HTML. Mock mode creates deterministic company, opportunity, traction and ask slides. Each slide is tied to a beat ID, advances on the physical studio display and resets on replay. **Download HTML deck** exports a self-contained presentation.
 
 The browser lays out sanitized HTML at 1280×720 and rasterizes it locally through SVG `foreignObject` into a Three.js texture, preserving camera perspective and occlusion. Slides support semantic HTML, inline typography, flex layouts and CSS metric cards. Scripts, external assets and unsupported styles are stripped. The server validates 1–8 slides, chronological beat cues and a 40,000-character limit per slide. Tests verify rendered pixels, timing, replay and downloads in installed Chrome.
 
 `createApp` accepts injected episode/deck providers and a speech service. All tests use scripted fixtures or explicit mock mode. The Node harness blocks external HTTP/fetch requests, Playwright blocks external browser requests and refuses to reuse a running server, and its server is forced to mock mode. No model or TTS API calls are used for testing. Former paid smoke-check entry points are disabled; stored OpenAI results are historical evidence from before this policy. The new multi-provider flow has been verified only with offline fixtures; live Anthropic access has not been tested.
-
-The actors turn at the neck and skull, keep their feet planted through the stride and reach for a shared handshake point. The necks exposed by Barbara and Lori’s dresses join the animated head and chest at matched boundaries. The Blender exports retain their original skeletons. Faces, gestures and finger poses are stylized. See the [character notes](docs/characters/neck-repair.md) for the source models and checks.

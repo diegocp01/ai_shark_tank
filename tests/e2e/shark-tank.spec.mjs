@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function enterTheTank(page) {
-  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByRole("button", { name: "Watch episode", exact: true }).click();
   await expect(page.locator("body")).toHaveAttribute("data-view", "show");
 }
 
@@ -34,7 +34,7 @@ test.describe("title screen", () => {
     await expect(page.locator(".stage canvas")).toHaveCount(0);
     await expect(page.locator(".stage")).toHaveAttribute("data-mood", "lobby");
     await expect(page.locator('#lobby .start-modes button')).toHaveCount(3);
-    await expect(page.getByRole('button', {name:'Test', exact:true})).toBeEnabled();
+    await expect(page.getByRole('button', {name:'Watch episode', exact:true})).toBeEnabled();
     await expect(page.getByRole('button', {name:'API', exact:true})).toBeDisabled();
     await expect(page.locator('#lobby input:visible, #lobby textarea:visible, #lobby select:visible')).toHaveCount(0);
     await expect(page.locator('.cast-row')).toHaveCount(6);
@@ -56,8 +56,11 @@ test.describe("title screen", () => {
     await page.locator("#test-button").click();
     await expect(page.locator("#stage")).toHaveAttribute("data-quality","high");
     await expect(page.locator("#stage canvas")).toBeVisible();
-    await expect.poll(() => assets.some(url => url.endsWith("broad.glb"))).toBe(true);
+    for (const file of ["lineup.png", "founders.png", "tailored.glb"]) {
+      await expect.poll(() => assets.some(url => url.endsWith("/models/cast/" + file))).toBe(true);
+    }
     expect(assets.some(url => url.endsWith("-rigged.glb"))).toBe(false);
+    expect(assets.some(url => /\/(oval|broad)\.glb$/.test(url))).toBe(false);
   });
 
   test("Surprise me and pitch selection prepare a scripted Test without starting a show", async ({ page }) => {
@@ -69,7 +72,7 @@ test.describe("title screen", () => {
     await expect(page.locator("#tonight-title")).toContainText("Barklight Labs");
     await page.getByRole("button", { name: "Surprise me" }).click();
     await expect(page.locator("#tonight-title")).not.toContainText("Barklight Labs");
-    await page.getByText("Choose a Test episode", { exact: true }).click();
+    await page.getByText("Episodes", { exact: true }).click();
     await page.getByRole("radio", { name: /LedgerLoop/ }).click();
     await page.getByLabel("Replay seed").fill("7");
     expect(posts).toEqual([]);
@@ -82,7 +85,7 @@ test.describe("title screen", () => {
   test("a custom idea and random seed create a reproducible scripted link", async ({ page }) => {
     const idea = "A rental service for picnic baskets";
     await page.goto("/?quality=low");
-    await page.getByText("Choose a Test episode", { exact: true }).click();
+    await page.getByText("Episodes", { exact: true }).click();
     await page.getByLabel("Pitch your own idea").fill(idea);
     await page.getByRole("button", { name: "Pick a random seed" }).click();
     const seed = Number(await page.getByLabel("Replay seed").inputValue());
@@ -160,6 +163,31 @@ test.describe("full episode", () => {
     await expect(page.locator(".stage")).toHaveAttribute("data-founder", /exit|offstage/);
   });
 
+  test("skipping to a no-deal verdict leaves the portrait panel clear", async ({page}) => {
+    await page.setViewportSize({width:320,height:568});
+    await page.addInitScript(() => {
+      localStorage.setItem("ai-shark-tank:mutedCaptions", "true");
+      localStorage.setItem("ai-shark-tank:graphics", "true");
+    });
+    await page.goto("/?pitch=sproutsy&seed=1&quality=low");
+    await enterTheTank(page);
+    await page.getByRole("button", {name:"Skip to verdict"}).click();
+    await page.getByRole("button", {name:"Close verdict"}).click();
+    await expect(page.locator("#stage")).toHaveAttribute("data-shot","panel");
+    await expect(page.locator("#lower-third")).toContainText("No deal");
+    await expect(page.locator("#caption")).toBeVisible();
+    for (const [width,height] of [[320,568],[390,844]]) {
+      await page.setViewportSize({width,height});
+      await page.mouse.move(40,100);
+      await expect.poll(async () => {
+        const [terms,result,caption,player] = await Promise.all(
+          ["#lower-third","#results","#caption","#transport"].map(id=>page.locator(id).boundingBox()));
+        return terms.y > height * .6 && caption.y + caption.height < terms.y &&
+          terms.x + terms.width < result.x && terms.y + terms.height < player.y;
+      }).toBe(true);
+    }
+  });
+
   test("Test starts with one click and returns to the start options", async ({ page }) => {
     await page.goto(`/?${FAST}`);
     const generated=page.waitForRequest(r=>r.url().endsWith('/api/episodes'));
@@ -175,6 +203,7 @@ test.describe("full episode", () => {
 
 test.describe("playback", () => {
   test("pause, next line, skip to verdict, and watch again", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("ai-shark-tank:mutedCaptions", "false"));
     await page.goto("/?pitch=odd-sox&seed=1");
     await enterTheTank(page);
 
@@ -259,7 +288,7 @@ test.describe("playback", () => {
 
     await expect(page.locator("body")).toHaveAttribute("data-view", "lobby");
     await expect(page.locator("#lobby .start-modes button")).toHaveCount(3);
-    await expect(page.getByRole("button", { name: "Test", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Watch episode", exact: true })).toBeEnabled();
   });
 });
 
@@ -273,7 +302,7 @@ test.describe("phone", () => {
     expect(overflow).toBeLessThanOrEqual(0);
     await page.screenshot({ path: testInfo.outputPath("phone-title.png") });
 
-    await page.getByRole("button", { name: "Test", exact: true }).tap();
+    await page.getByRole("button", { name: "Watch episode", exact: true }).tap();
     const dialog = await waitForVerdict(page);
     await expect(dialog.locator("h2")).toHaveText("Mark Cuban and Barbara Corcoran invest in Dumpling Dynasty");
 
@@ -285,6 +314,9 @@ test.describe("phone", () => {
 
 
 test("TV mode has no idle HUD, no automatic result popup, and no external requests", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage["ai-shark-tank:mutedCaptions"] ??= "false";
+  });
   const external = [];
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
@@ -311,4 +343,206 @@ test("TV mode has no idle HUD, no automatic result popup, and no external reques
   await expect(page.locator("body")).toHaveAttribute("data-captions", "true");
   await expect(page.locator("body")).toHaveAttribute("data-graphics", "true");
   expect(external).toEqual([]);
+});
+
+test("scrubbing and transcript replay restore the scene without creating another episode", async ({page}) => {
+  const posts = [], errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", req => { if (req.method() === "POST") posts.push(new URL(req.url()).pathname); });
+  await page.goto("/?pitch=barklight&quality=low");
+  const reply = page.waitForResponse(r => r.url().endsWith("/api/episodes"));
+  await enterTheTank(page);
+  await page.keyboard.press("Space");
+  const {episode} = await (await reply).json();
+  const offer = episode.beats.findIndex(beat => beat.kind === "offer");
+  expect(offer).toBeGreaterThan(0);
+  const slider = page.getByRole("slider", {name: "Jump to line"});
+  await slider.focus();
+  await slider.press("End");
+  await expect(page.locator("#stage")).toHaveAttribute("data-founder", "standing");
+  await expect(page.locator("#transcript li")).toHaveCount(episode.beats.length - 1);
+  await slider.fill(String(offer + 1));
+  await expect(page.locator("#stage")).toHaveAttribute("data-founder", "mark");
+  await expect(page.locator("#stage")).toHaveAttribute("data-shot", "shark-medium");
+  await expect(page.locator("#transcript li")).toHaveCount(offer);
+  await expect(page.locator("body")).toHaveAttribute("data-playback", "paused");
+  await page.getByRole("button", {name: "Previous line"}).click();
+  await expect(page.locator("#transcript li")).toHaveCount(offer - 1);
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator("#transcript li")).toHaveCount(offer - 2);
+  await page.getByRole("button", {name: "Skip to verdict"}).click();
+  await page.locator(".slate-transcript summary").click();
+  await page.locator('[data-line="2"]').click();
+  await expect(page.locator("body")).toHaveAttribute("data-playback", "playing");
+  await expect(page.locator("#stage")).toHaveAttribute("data-shot", "pitch-wide");
+  await expect(page.locator("#stage")).toHaveAttribute("data-deck-slide", "1");
+  await expect(page.locator("#transcript li")).toHaveCount(2);
+  // The verdict opener used to keep focus and act as a second skip.
+  await page.keyboard.press("Space");
+  await expect(page.locator("body")).toHaveAttribute("data-playback", "paused");
+  await expect(page.locator("#verdict")).toBeHidden();
+  await slider.focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator("body")).toHaveAttribute("data-playback", "playing");
+  expect(posts).toEqual(["/api/episodes"]);
+  expect(errors).toEqual([]);
+});
+
+test("muted viewing keeps captions through the next episode and respects an explicit opt-out", async ({page}) => {
+  await page.goto("/?pitch=barklight&quality=low");
+  const body = page.locator("body");
+  await enterTheTank(page);
+  await page.keyboard.press("Space");
+  await expect(body).toHaveAttribute("data-captions", "true");
+  await page.getByRole("button", {name: "Turn voices on"}).click();
+  await page.getByRole("button", {name: "Turn voices off"}).click();
+  await page.getByRole("button", {name: "Lobby", exact: true}).click();
+  await enterTheTank(page);
+  await page.keyboard.press("Space");
+  await page.getByRole("slider", {name: "Jump to line"}).fill("3");
+  await expect(page.locator("#caption")).toBeVisible();
+  await page.keyboard.press("c");
+  await expect(page.locator("#caption")).toBeHidden();
+  await page.reload();
+  await enterTheTank(page);
+  await expect(body).toHaveAttribute("data-captions", "false");
+});
+
+test("product graphics clear on the same frame as the cut to the first question", async ({page}) => {
+  await page.goto("/?pitch=barklight&quality=low");
+  const reply = page.waitForResponse(response => response.url().endsWith("/api/episodes"));
+  await enterTheTank(page);
+  await page.keyboard.press("Space");
+  const {episode} = await (await reply).json();
+  const demoIndex = episode.beats.findLastIndex(beat => beat.kind === "demo");
+  expect(demoIndex).toBeGreaterThan(0);
+  await page.keyboard.press("i");
+  await page.getByRole("slider", {name: "Jump to line"}).fill(String(demoIndex + 1));
+  const graphic = page.locator("#lower-third");
+  await expect(graphic).toContainText("Product demo");
+  await expect(graphic).toHaveCSS("opacity", "1");
+  expect(await page.evaluate(() => {
+    document.querySelector('[data-action="next"]').click();
+    return getComputedStyle(document.querySelector("#lower-third")).visibility;
+  })).toBe("hidden");
+});
+
+test("captions cover a missing local voice even if browser speech is unsupported", async ({page}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("ai-shark-tank:voice", "true");
+    Object.defineProperty(window, "speechSynthesis", { configurable: true, value: undefined });
+  });
+  await page.goto("/?quality=low");
+  await enterTheTank(page);
+  await expect(page.locator("#caption")).toBeVisible();
+  await expect(page.locator("#sub-text")).toContainText("Avery");
+});
+
+test("the deal board pauses, replays aired terms and forgets them when rewound", async ({ page }) => {
+  const posts = [];
+  page.on("request", req => { if (req.method() === "POST") posts.push(new URL(req.url()).pathname); });
+  await page.goto("/?pitch=barklight&quality=low&seed=1");
+  const reply = page.waitForResponse(r => r.url().endsWith("/api/episodes"));
+  await enterTheTank(page);
+  const {episode} = await (await reply).json();
+  const offer = episode.beats.findIndex(beat => beat.kind === "offer");
+  expect(offer).toBeGreaterThan(0);
+  const board = page.getByRole("dialog", {name:"Deal board"});
+  const body = page.locator("body");
+  await page.keyboard.press("b");
+  await expect(body).toHaveAttribute("data-playback", "paused");
+  await expect(board.locator('.board-row[data-status="waiting"]')).toHaveCount(5);
+  await expect(board.locator("[data-revisit]")).toHaveCount(0);
+  await expect(board).toContainText("$500K for 8%");
+  await page.keyboard.press("Escape");
+  await expect(body).toHaveAttribute("data-playback", "playing");
+  await page.keyboard.press("Space");
+  const slider = page.getByRole("slider", {name:"Jump to line"});
+  await slider.fill(String(offer + 2));
+  await expect(page.locator("#timecode")).not.toHaveText(/^00:00/);
+  await page.getByRole("button", {name:"Deal board"}).click();
+  const revisit = board.locator('[data-revisit="' + offer + '"]');
+  await expect(revisit).toHaveAttribute("data-status", "offer");
+  await expect(revisit).toContainText(episode.beats[offer].speakerName);
+  await revisit.click();
+  await expect(body).toHaveAttribute("data-playback", "playing");
+  await expect(page.locator("#transcript li")).toHaveCount(offer);
+  await page.keyboard.press("Space");
+  await expect(board).toBeHidden();
+  await expect(body).toHaveAttribute("data-playback", "paused");
+  await slider.press("Home");
+  await expect(slider).toHaveValue("1");
+  await expect(page.locator("#timecode")).toHaveText(/^00:00/);
+  await page.getByRole("button", {name:"Deal board"}).click();
+  await expect(board.locator("[data-revisit]")).toHaveCount(0);
+  await board.getByRole("button", {name:"Back to episode"}).click();
+  await expect(board).toBeHidden();
+  await expect(body).toHaveAttribute("data-playback", "paused");
+  expect(posts).toEqual(["/api/episodes"]);
+});
+
+test("a small phone keeps the pitch, captions, controls and deal board in view", async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  await page.addInitScript(() => {
+    localStorage.setItem("ai-shark-tank:captions", "true");
+    localStorage.setItem("ai-shark-tank:graphics", "true");
+  });
+  await page.goto("/?pitch=barklight&quality=low&seed=1");
+  await enterTheTank(page);
+  await page.keyboard.press("Space");
+  await expect(page.locator("#stage")).toHaveAttribute("data-shot", "panel");
+  await page.keyboard.press("b");
+  await expect(page.locator(".board-return")).toBeInViewport({ratio:.99});
+  await expect(page.locator(".board-row").last()).toBeInViewport({ratio:.99});
+  await page.keyboard.press("Escape");
+  await page.getByRole("slider", {name:"Jump to line"}).fill("3");
+  const inset = page.locator(".presentation-inset");
+  await expect(inset).toBeInViewport({ratio:.99});
+  await expect(page.locator("#caption")).toBeVisible();
+  await expect.poll(async () => {
+    const [slide, captions, controls] = await Promise.all([inset, page.locator("#caption"), page.locator("#transport")]
+      .map(element => element.boundingBox()));
+    return slide.y + slide.height < captions.y && captions.y + captions.height < controls.y &&
+      controls.x + controls.width <= 320;
+  }).toBe(true);
+  const bar = page.locator("#seek");
+  await bar.hover();
+  await expect(page.locator("#preview")).toBeInViewport({ratio:.99});
+  await expect(page.locator("#preview .board-portrait")).toBeVisible();
+  await page.getByRole("button", {name:"Read slide"}).click();
+  const slides=page.locator("#slide-reader");
+  await expect(slides).toBeVisible();
+  await expect(slides.locator("#slide-counter")).toHaveText("2 / 2");
+  await expect(slides.locator("[data-next]")).toBeDisabled();
+  await expect(slides).not.toContainText("Unit cost");
+  await page.keyboard.press("ArrowLeft");
+  await expect(slides.locator("#slide-counter")).toHaveText("1 / 2");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("body")).toHaveAttribute("data-playback","paused");
+  await expect(bar).toHaveValue("3");
+  await bar.fill("6");
+  await page.getByRole("button",{name:"Play",exact:true}).click();
+  await page.keyboard.press("d");
+  await expect(page.locator("body")).toHaveAttribute("data-playback","paused");
+  await expect(slides).toContainText("Unit cost");
+  await expect(slides.locator("#slide-counter")).toHaveText("4 / 4");
+  await expect(slides.getByText("Customer acquisition")).toBeInViewport();
+  await slides.getByRole("button",{name:"Resume"}).click();
+  await expect(page.locator("body")).toHaveAttribute("data-playback","playing");
+  await bar.fill("3");
+  await page.keyboard.press("d");
+  await expect(slides.locator("#slide-counter")).toHaveText("2 / 2");
+  await expect(slides).not.toContainText("Unit cost");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(page.locator("#verdict")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({width:568,height:320});
+  await page.mouse.move(80,120);
+  await expect.poll(async () => {
+    const [terms, result, caption, player] = await Promise.all(
+      ["#lower-third","#results","#caption","#transport"].map(id=>page.locator(id).boundingBox()));
+    return terms.x + terms.width < result.x && result.y + result.height < caption.y &&
+      caption.y > 155 && caption.y + caption.height < player.y;
+  }).toBe(true);
 });

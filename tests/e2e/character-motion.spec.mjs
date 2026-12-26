@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures.mjs';
+import { SHARK_PROFILES } from '../../src/lib/sharkProfiles.js';
 
 async function prepare(page) {
   await page.route('**/motion-test', route => route.fulfill({ contentType:'text/html', body:'<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>' }));
@@ -23,8 +24,10 @@ test('neck connection and motion stay bounded through gaze and state transitions
       if(i===420)actor.setWalking(false);
       if(i===480){actor.setHandshake(true);actor.setLookTarget(new THREE.Vector3(-8,.8,1));}
       actor.update(1/60,i/60);root.updateMatrixWorld(true);
-      const rotations=[];root.traverse(node=>{if(node.name.startsWith("actor-"))rotations.push(node.rotation.x,node.rotation.y,node.rotation.z);finite&&=node.matrixWorld.elements.every(Number.isFinite);});
-      if(previous)maxJump=Math.max(maxJump,...rotations.map((value,j)=>Math.abs(value-previous[j])));
+      // A palm turning through +/- pi can cross the Euler branch cut in a
+      // single frame. Measure the actual rotation of each joint in 3D.
+      const rotations=[];root.traverse(node=>{if(node.name.startsWith("actor-"))rotations.push(node.quaternion.clone());finite&&=node.matrixWorld.elements.every(Number.isFinite);});
+      if(previous)maxJump=Math.max(maxJump,...rotations.map((value,j)=>value.angleTo(previous[j])));
       previous=rotations;
       distances.push(neck.getWorldPosition(new THREE.Vector3()).distanceTo(head.getWorldPosition(new THREE.Vector3())));
       maxHeadTurn=Math.max(maxHeadTurn,Math.abs(head.rotation.y));maxNeckTurn=Math.max(maxNeckTurn,Math.abs(neck.rotation.y));
@@ -247,4 +250,353 @@ test('speaking imported actors never reactivate fallback geometry', async ({page
   });
   expect(result.leaked).toEqual([]);
   expect(result.proceduralMouthVisible).toBe(true);
+});
+
+test('the fallback face still speaks if both the portrait and garment assets fail', async ({page}) => {
+  await prepare(page);
+  const missing=new Set();
+  await page.route('**/models/cast/**',route=>{
+    missing.add(new URL(route.request().url()).pathname.split('/').pop());
+    return route.fulfill({status:404,body:''});
+  });
+  const state=await page.evaluate(async look=>{
+    const THREE=await import('three');
+    const {createCharacter}=await import('/js/studio/character.js');
+    const actor=createCharacter({look,pose:'sit'});
+    new THREE.Scene().add(actor.root);
+    await actor.ready;
+    const mouth=actor.root.getObjectByName('Fallback speaking mouth');
+    actor.update(1/60,0,true);
+    const closed=!mouth.visible;
+    actor.setSpeaking(true);
+    actor.sayWord('a',1);
+    actor.update(1/60,1.064);
+    const speaking=mouth.visible && mouth.scale.y>.2;
+    actor.setSpeaking(false);
+    actor.update(1/60,1.25);
+    return {closed,speaking,restored:!mouth.visible};
+  },SHARK_PROFILES.find(p=>p.look.model==='kevin').look);
+  for(const asset of ['lineup.png','broad.glb','tailored.glb']) expect(missing.has(asset)).toBe(true);
+  expect(state).toEqual({closed:true,speaking:true,restored:true});
+});
+
+test('five tailored actors have independent lip motion, closed wrists and supported sleeves', async ({page}) => {
+  await prepare(page);
+  const results = await page.evaluate(async profiles => {
+    const THREE = await import('three');
+    const {createCharacter} = await import('/js/studio/character.js');
+    const {buildFor, restingPose, SEAT} = await import('/js/studio/body.js');
+    const {gripFrame} = await import('/js/studio/performance.js');
+    const {motivation,performanceAt} = await import('/js/studio/acting.js');
+    const point = new THREE.Vector3();
+    // Signed distance to the leather pad and the timber immediately below
+    // it. Read each vertex after both the elbow morph and joint skinning.
+    const distance = (x,y,z,r) => Math.min(Math.max(x,y,z),0) +
+      Math.hypot(Math.max(0,x),Math.max(0,y),Math.max(0,z)) - r;
+    function clearance(meshes) {
+      let pad=Infinity, wood=Infinity, elbow=Infinity;
+      for (const mesh of meshes) {
+        const cut=mesh.geometry.attributes.seam;
+        for (let i=0;i<mesh.geometry.attributes.position.count;i++) {
+          mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld);
+          const x=Math.abs(Math.abs(point.x)-.323), z=Math.abs(point.z+.037);
+          if (x>.14 || z>.36) continue;
+          const depth=distance(x-.029, Math.abs(point.y-SEAT.arm+.018)-.002, z-.224,.016);
+          pad=Math.min(pad,depth);
+          // A wrist on the armrest can disguise a floating elbow.
+          if (cut && point.x>0 && cut.getW(i)>.096 && cut.getW(i)<.21) elbow=Math.min(elbow,depth);
+          wood=Math.min(wood,distance(x-.028, Math.abs(point.y-SEAT.arm+.056)-.003, z-.248,.022));
+        }
+      }
+      return {pad,wood,elbow};
+    }
+    return await Promise.all(profiles.map(async (look,i) => {
+      const name=look.model || look.portrait;
+      const actor=createCharacter({look,seed:i+1,pose:restingPose[name]});
+      // Actor assets are installed only while the actor is on set.
+      new THREE.Scene().add(actor.root);
+      await actor.ready;
+      const {root}=actor;
+      const head=root.getObjectByName('Sculpted head');
+      const coat=root.getObjectByName('Tailored Wool');
+      const hands=['L','R'].map(s=>root.getObjectByName('Anatomical Hand'+s));
+      const measurements=buildFor(look,i+1);
+      let stretch=0;
+      function checkLengths() {
+        for(const side of ['L','R']) {
+          const joint=part=>root.getObjectByName('actor-'+part+side).getWorldPosition(new THREE.Vector3());
+          const wrist=joint('hand'), elbow=joint('elbow'), shoulder=joint('shoulder');
+          stretch=Math.max(stretch,Math.abs(wrist.distanceTo(elbow)-measurements.forearm),
+            Math.abs(shoulder.distanceTo(elbow)-measurements.arm));
+        }
+      }
+      const {row,width,center}=head.userData.lip;
+      const lipGap=()=>{
+        const idx=row*width+center;
+        const top=head.getVertexPosition(idx,point).y;
+        return top-head.getVertexPosition(idx+width,point).y;
+      };
+      actor.update(.033,.84,true);
+      root.updateMatrixWorld(true);
+      const rest=lipGap();
+      checkLengths();
+      const contact=clearance([coat,...hands]);
+      const fingertips=name==='kevin' ? hands.map((hand,i)=>{
+        let gap=Infinity;
+        for(let v=0;v<hand.geometry.attributes.position.count;v++) {
+          hand.getVertexPosition(v,point).applyMatrix4(hand.matrixWorld);
+          gap=Math.min(gap,i===0 ? point.x : -point.x);
+        }
+        return gap;
+      }) : [];
+      actor.setSpeaking(true);
+      actor.sayWord('a',1);
+      actor.update(.066,1.066);
+      root.updateMatrixWorld(true);
+      const open=lipGap();
+      const raised=clearance([coat,...hands]);
+      const full=head.geometry.drawRange.count;
+      const whiskers=root.getObjectByName('Goatee');
+      const beard=whiskers && {
+        followsJaw:whiskers.morphTargetInfluences === head.morphTargetInfluences,
+        delta:whiskers.geometry.morphAttributes.position[0].array.reduce((d,n)=>Math.max(d,Math.abs(n)),0),
+        full:whiskers.geometry.drawRange.count,
+      };
+      actor.setWide(true);
+      const distant=head.geometry.drawRange.count;
+      if(beard) beard.wide=whiskers.geometry.drawRange.count;
+      const inWide=lipGap();
+      // Behind a seated actor, the lower-detail hairstyle must still lie
+      // outside the skull. Cast along local Y through the visible crown.
+      const crown=root.getObjectByName("Crown");
+      const coverage=[];
+      if (crown) {
+        const ray=new THREE.Raycaster();
+        ray.ray.direction.set(0,-1,0).transformDirection(head.matrixWorld);
+        for (const x of [-.022,.001,.023]) for (const z of [-.053,-.034,-.011,.012]) {
+          ray.ray.origin.set(x,.23,z).applyMatrix4(head.matrixWorld);
+          const hair=ray.intersectObject(crown,false)[0];
+          const skull=ray.intersectObject(head,false)[0];
+          coverage.push(hair && skull ? skull.distance-hair.distance : -1);
+        }
+      }
+      actor.setWide(false);
+      if(beard) beard.close=whiskers.geometry.drawRange.count;
+      const restored=head.geometry.drawRange;
+      const detail={full,distant,inWide,coverage,restored:restored.start===0 && restored.count===full};
+      actor.sayWord('ee',1.1);
+      actor.update(.066,1.166);
+      const spread=head.morphTargetInfluences[6];
+      // Keep the sides of the dental arch inside the cheek even when
+      // the actor purses their lips. Test the deformed skin at the corners.
+      const enamel=root.getObjectByName('Maxillary arch').geometry.attributes.position;
+      const surface=[];
+      for (let j=0;j<enamel.count;j++) {
+        surface.push([enamel.getX(j),enamel.getY(j),enamel.getZ(j)]);
+      }
+      let cornerGap=Infinity;
+      for (const [j,word] of ['o','oo','w','f','ee'].entries()) {
+        actor.sayWord(word,1.21+.12*j);
+        actor.update(.064,1.274+.12*j);
+        for(const side of [-1,1]) for (let x=24;x<=36;x++) {
+          for(let y=-2;y<=3;y++) {
+            head.getVertexPosition((row+y)*width+center+x*side,point);
+            for(const [tx,ty,tz] of surface) {
+              if (Math.abs(tx-point.x)<.0006 && Math.abs(ty-point.y)<.0006) {
+                cornerGap=Math.min(cornerGap,point.z-tz);
+              }
+            }
+          }
+        }
+      }
+      actor.setSpeaking(false);
+      actor.update(.033,2,true);
+      const closed=lipGap();
+      const turns=[];
+      let exchange;
+      if(name==='lori'||name==='daymond') {
+        // Rehearse both halves of the Barklight two-shot, including the
+        // delayed response and the return to the founder. Sample the actual
+        // skinned sleeve rather than assuming the elbow sphere is supported.
+        const lori=name==='lori', side=lori?1:-1;
+        const cue=motivation({kind:'answer',index:11,speakerId:'founder',targetId:'luna'},
+          {kind:'exchange',id:'luna',partner:'max'},lori?'luna':'max',i,null,2);
+        const founder=new THREE.Vector3(0,1.58,3);
+        const neighbour=new THREE.Vector3(1.2*side,1.24,0);
+        const wrists=hands.map(hand=>hand.parent);
+        const fixed=wrists.map(w=>w.getWorldPosition(new THREE.Vector3()));
+        const spine=root.getObjectByName('actor-spine');
+        exchange={turn:0,slide:0,elbowGap:0,drift:0};
+        actor.direct(cue);
+        for(let frame=0;frame<=144;frame++) {
+          const time=2+frame/30;
+          actor.setLookTarget(performanceAt(cue,time).glance>.48?neighbour:founder);
+          actor.update(1/30,time);
+          exchange.turn=Math.max(exchange.turn,side*spine.rotation.y);
+          for(const [k,w] of wrists.entries()) {
+            exchange.slide=Math.max(exchange.slide,w.getWorldPosition(point).distanceTo(fixed[k]));
+          }
+          if(frame%6)continue;
+          root.updateMatrixWorld(true);
+          const sample=clearance([coat,...hands]);
+          turns.push(sample);
+          if(!lori)exchange.elbowGap=Math.max(exchange.elbowGap,sample.elbow);
+        }
+        exchange.drift=Math.abs(spine.rotation.y);
+        actor.direct(null);
+        actor.setLookTarget(null);
+        actor.update(.033,2,true);
+      }
+      for(const sign of [-1,1]) {
+        actor.setPose('sitLean');
+        actor.setSpeaking(true);
+        actor.setLookTarget(new THREE.Vector3(sign*3,1.5,.02));
+        for(let step=0;step<30;step++) {
+          actor.update(.066,2+step*.066);
+          checkLengths();
+          if(step%7!==0)continue;
+          root.updateMatrixWorld(true);
+          turns.push(clearance([coat,...hands]));
+        }
+      }
+      actor.setSpeaking(false);
+      let chinDrift=0;
+      if (name==='mark' || name==='barbara') {
+        actor.setThinking(true);
+        const skull=root.getObjectByName('actor-skull');
+        const wrist=root.getObjectByName('actor-handR');
+        const targets=[];
+        for(const sign of [-1,1]) {
+          actor.setLookTarget(new THREE.Vector3(sign*3,1.62,1.95));
+          for(let step=0;step<30;step++) actor.update(.066,4+targets.length*2+step*.066);
+          checkLengths();
+          // Measure the brace in skull space so moving the wrist with a
+          // turning jaw is distinguishable from pinning it to the chair.
+          targets.push(wrist.getWorldPosition(new THREE.Vector3())
+            .sub(skull.getWorldPosition(point))
+            .applyQuaternion(skull.getWorldQuaternion(new THREE.Quaternion()).invert()));
+        }
+        chinDrift=targets[0].distanceTo(targets[1]);
+        actor.setThinking(false);
+      }
+      actor.setPose('stand');
+      const mark=new THREE.Vector3(-.16,1.04,.35);
+      const {offset}=gripFrame(new THREE.Vector3().fromArray(measurements.hand));
+      actor.setHandshake(true,mark);
+      let gripError=0;
+      for(let frame=0;frame<45;frame++) {
+        const now=8+frame/30;
+        actor.update(1/30,now);
+        checkLengths();
+        if(frame>=37) {
+          const goal=offset.clone().applyQuaternion(root.quaternion).add(mark);
+          goal.y+=Math.sin(now*7.6)*.017;
+          const wrist=root.getObjectByName('actor-handR').getWorldPosition(point);
+          gripError=Math.max(gripError,wrist.distanceTo(goal));
+        }
+      }
+      return {name,rest,open,contact,fingertips,raised,spread,closed,turns,exchange,stretch,gripError,chinDrift,detail,cornerGap,beard,
+        joints:hands.map(m=>m.skeleton.bones.length)};
+    }));
+  }, SHARK_PROFILES.map(s => s.look));
+  for (const r of results) {
+    for(const gap of r.fingertips) expect(Math.abs(gap),'steeple at the midline').toBeLessThan(.001);
+    expect(r.stretch,r.name+' upper arm and forearm lengths').toBeLessThan(1e-6);
+    expect(r.gripError,r.name+' handshake during the pump').toBeLessThan(.001);
+    expect(r.chinDrift,r.name+' hand follows jaw through a head turn').toBeLessThan(.001);
+    expect(r.detail.distant).toBeLessThan(r.detail.full*.32);
+    expect(r.detail.inWide).toBe(r.open);
+    if (["lori","barbara","mark"].includes(r.name)) {
+      expect(r.detail.coverage).toHaveLength(12);
+      expect(Math.min(...r.detail.coverage),r.name+" hair covers the crown in the wide cut").toBeGreaterThan(0);
+    }
+    if(r.name==='daymond') {
+      expect(r.beard.followsJaw).toBe(true);
+      expect(r.beard.delta).toBeGreaterThan(.003);
+      expect(r.beard.wide).toBe(0);
+      expect(r.beard.close).toBeGreaterThan(0);
+      expect(r.beard.close).toBe(r.beard.full);
+    }
+    expect(r.detail.restored).toBe(true);
+    expect(r.rest,r.name).toBeCloseTo(0,6);
+    expect(r.closed,r.name).toBeCloseTo(0,6);
+    expect(r.open,r.name).toBeGreaterThan(.006);
+    expect(r.spread,r.name).toBeGreaterThan(.5);
+    expect(Number.isFinite(r.cornerGap),r.name).toBe(true);
+    expect(r.cornerGap,r.name+' covers the side teeth').toBeGreaterThan(0);
+    if (r.exchange) {
+      expect(r.exchange.turn,r.name+' turns from the rib cage').toBeGreaterThan(.24);
+      expect(r.exchange.drift,r.name+' faces the founder again').toBeLessThan(.085);
+      expect(r.exchange.slide,r.name+' keeps resting hands planted').toBeLessThan(.002);
+      if(r.name==='daymond')expect(r.exchange.elbowGap,'elbow stays on armrest').toBeLessThan(.008);
+    }
+    if (r.name==='mark') expect(Math.abs(r.contact.elbow),'Mark rests his elbow').toBeLessThan(.004);
+    expect(r.joints).toEqual([2,2]);
+    for (const {pad,wood} of [r.contact,r.raised,...r.turns]) {
+      expect(pad,r.name+' pad compression').toBeGreaterThan(-.004);
+      expect(wood,r.name+' clears wood').toBeGreaterThan(0);
+    }
+    if (['mark','daymond'].includes(r.name)) expect(Math.abs(r.contact.pad)).toBeLessThan(.004);
+  }
+  expect(new Set(results.map(r=>r.open.toFixed(5))).size).toBe(5);
+});
+
+test('folded hands separate during the rise and open before the handshake', async ({page}) => {
+  await prepare(page);
+  const profiles = SHARK_PROFILES.map(({look})=>look)
+    .filter(look=>['kevin','barbara','lori'].includes(look.model));
+  profiles.push({faceShape:'oval',top:'suit'});
+  const results=await page.evaluate(async profiles=>{
+    const THREE=await import('three');
+    const {createCharacter}=await import('/js/studio/character.js');
+    const {chairRise,restingPose}=await import('/js/studio/body.js');
+    const {readPalm}=await import('/js/studio/hand-contact.js');
+    return Promise.all(profiles.map(async look=>{
+      const actor=createCharacter({look,pose:restingPose[look.model] || 'stand',seed:77382607});
+      new THREE.Scene().add(actor.root);
+      await actor.ready;
+      const hands=['L','R'].map(s=>actor.root.getObjectByName('actor-hand'+s));
+      // Sample the centres of the two palms and five moving fingers.
+      // Touching skin is expected. Overlapping bone centres aren't.
+      const pads=Array.from({length:28},()=>new THREE.Vector3());
+      let palm=Infinity, finger=Infinity, opening=0, t=0;
+      function sample(snap=false) {
+        actor.update(1/30,t+=1/30,snap);
+        readPalm(hands[0],pads);
+        readPalm(hands[1],pads,14);
+        for(let i=0;i<14;i++) for(let j=14;j<28;j++) {
+          const distance=pads[i].distanceTo(pads[j]);
+          if(i<4 && j<18) palm=Math.min(palm,distance);
+          finger=Math.min(finger,distance);
+        }
+      }
+      sample(true);
+      if(look.model) {
+        for(let frame=1;frame<=60;frame++) {
+          actor.setRise(chairRise(frame/60));
+          sample();
+          if(frame===41) opening=pads[1].distanceTo(pads[15]);
+        }
+      }
+      actor.setPose('stand',true);
+      actor.setSpeaking(true);
+      actor.sayWord('$500,000',t);
+      for(let frame=0;frame<55;frame++) {
+        if(frame===25) actor.setSpeaking(false);
+        sample();
+      }
+      actor.setHandshake(true,new THREE.Vector3(0,1.04,.384));
+      for(let frame=0;frame<60;frame++) {
+        if(frame===28) actor.setHandshake(false);
+        sample();
+      }
+      return {name:look.model || 'founder',palm,finger,opening};
+    }));
+  },profiles);
+  expect(results).toHaveLength(4);
+  for (const r of results) {
+    expect(r.palm,r.name+' palm clearance').toBeGreaterThan(.029);
+    expect(r.finger,r.name+' finger clearance').toBeGreaterThan(.007);
+    if(r.name!=='founder') expect(r.opening,r.name+' released clasp').toBeGreaterThan(.16);
+  }
 });

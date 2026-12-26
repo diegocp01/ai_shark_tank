@@ -1,10 +1,12 @@
+import { splitCaptions } from "./captions.js";
 import { createOpenAIVoice } from "./openaiVoice.js";
 import { createVoice } from "./voice.js";
 import { deckSlideAtBeat } from "/shared/deckTimeline.js";
-import { renderPitchDeck } from "./pitchDeck.js";
+import { bindSlideReader, renderPitchDeck } from "./pitchDeck.js";
 import { applyBeat, createBoard } from "/shared/board.js";
 import { formatMoneyFull, formatMoneyShort, formatOfferFull, formatPercent } from "/shared/format.js";
-import { createDirector } from "./director.js";
+import { CHARS_PER_SECOND, createDirector, episodeTimeline, listenerCut } from "./director.js";
+import { bindDealBoard } from "./dealBoard.js";
 import { icon } from "./icons.js";
 import { createStudioSound } from "./studio/sound.js";
 
@@ -38,8 +40,14 @@ const elements = {
   transport: $("#transport"),
   progress: $("#progress"),
   progressFill: $("#progress-fill"),
+  seek: $("#seek"),
+  preview: $("#preview"),
+  results: $("#results"),
+  chapter: $("#player-chapter"),
   speed: $("#speed"),
   verdict: $("#verdict"),
+  dealBoard: $("#deal-board"),
+  slideReader: $("#slide-reader"),
   toast: $("#toast"),
   announcer: $("#announcer"),
   transcript: $("#transcript"),
@@ -62,18 +70,23 @@ const state = {
   voiceOn: true,
   captions: false,
   graphics: false,
-  playedMs: 0,
-  clockStartedAt: null,
+  timeline: [],
   loading: false,
+  seeking: false,
+  voiceFailed: false,
+  captionOverride: null,
 };
 
 let studio = null;
 let productionRequest = null;
 let voice = null;
 let deviceVoice = null;
+const compactCaptions = matchMedia("(max-width: 599px)");
 let captionPhrases = [];
+let captionLine = "";
+let captionOffset = -1;
 const sound = createStudioSound();
-const timers = { toast: null, verdict: null, lowerThird: null, controls: null };
+const timers = { toast: null, controls: null };
 // Like a TV graphic, a lower-third goes out with the cut: it is cleared when
 // this test passes for the next beat (null = stays up).
 let lowerThirdUntil = null;
@@ -140,22 +153,8 @@ function setView(view) {
 
 function formatClock(ms) {
   const total = Math.floor(ms / 1000);
-  return [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60].map((part) => String(part).padStart(2, "0")).join(":");
+  return [Math.floor(total / 60), total % 60].map((part) => String(part).padStart(2, "0")).join(":");
 }
-
-function runClock(running) {
-  if (running && !state.clockStartedAt) {
-    state.clockStartedAt = performance.now();
-  } else if (!running && state.clockStartedAt) {
-    state.playedMs += performance.now() - state.clockStartedAt;
-    state.clockStartedAt = null;
-  }
-}
-
-window.setInterval(() => {
-  const played = state.playedMs + (state.clockStartedAt ? performance.now() - state.clockStartedAt : 0);
-  elements.timecode.textContent = formatClock(played);
-}, 250);
 
 // --- URL -------------------------------------------------------------------------
 
@@ -218,10 +217,14 @@ function previewSelection() {
 
   elements.stage.dataset.pitch = pitch?.id || "custom";
   if (pitch) {
-    elements.tonightTitle.textContent = `${pitch.startupName} · seeking ${formatMoneyShort(pitch.askUsd)} for ${formatPercent(pitch.equityPct)}`;
+    $("#episode-number").textContent = "Episode " + String(state.config.pitches.indexOf(pitch)+1).padStart(2,"0");
+    $("#episode-terms").textContent = `${formatMoneyShort(pitch.askUsd)} for ${formatPercent(pitch.equityPct)}`;
+    elements.tonightTitle.textContent = pitch.startupName;
     elements.tonightDetail.textContent = pitch.tagline;
   } else {
     const idea = state.selection.idea;
+    $("#episode-number").textContent = "Custom episode";
+    $("#episode-terms").textContent = "";
     elements.tonightTitle.textContent = "Your pitch";
     elements.tonightDetail.textContent = idea ? `${idea[0].toUpperCase()}${idea.slice(1)}` : "Describe a startup and the sharks take it from there.";
   }
@@ -278,11 +281,22 @@ function renderCast() {
 
 function configureVoice(mode) {
   voice?.cancel();
+  state.voiceFailed = false;
   voice = mode === "api" ? createOpenAIVoice({
-    onError(message) { state.voiceOn = false; voice.cancel(); renderTransport(); showToast(message); },
+    onError(message) {
+      state.voiceOn = false;
+      state.voiceFailed = true;
+      voice.cancel();
+      renderCaptions(true);
+      renderTransport();
+      showToast(message);
+    },
     onActivity(active, speakerId) { if (state.director?.state.status === "playing") studio.setSpeaker(active ? speakerId : null); },
   }) : deviceVoice;
   state.voiceOn = Boolean(voice?.supported && recall("voice", true));
+  // Remember an explicit CC choice in silent playback independently of
+  // the viewer's usual preference with voices on.
+  state.captionOverride = voice?.supported && !state.voiceOn ? recall("mutedCaptions", true) : null;
 }
 
 function showLobbyError(message) {
@@ -291,11 +305,17 @@ function showLobbyError(message) {
 }
 
 function hideLobbyError() {
+  $("#seed-error").hidden = true;
   elements.lobbyError.hidden = true;
 }
 
 function setRollLoading(loading) {
   state.loading = loading;
+  $("#preparation").hidden = !loading;
+  for (const item of document.querySelectorAll(".masthead,.title-card,.studio-footer")) item.inert = loading;
+  $("#browse").disabled = !state.config;
+  $("#cast-details").disabled = !state.config;
+  if (loading) $("#preparation-title").textContent = state.mode === "test" ? elements.tonightTitle.textContent : "Creating your episode";
   $("#test-options").inert = loading || !state.config;
   elements.shuffleButton.disabled = loading || !state.config;
   elements.apiButton.disabled = loading || !state.config?.modes.api.available;
@@ -304,27 +324,28 @@ function setRollLoading(loading) {
   elements.testButton.disabled = loading || !state.config;
   elements.apiButton.setAttribute("aria-busy", String(loading && state.mode === "api"));
   elements.testButton.setAttribute("aria-busy", String(loading && state.mode === "test"));
-  elements.startStatus.textContent = loading ? (state.mode === "api" ? "Inventing an idea, building the deck, and preparing the cast. This can take a few minutes…" : state.mode === "budget" ? "Sol is inventing a pitch. Luna and Haiku will play the cast…" : "Preparing the scripted show…") : state.config?.modes.api.reason || "";
+  elements.startStatus.textContent = loading ? (state.mode === "api" ? "Inventing an idea, building the deck, and preparing the cast. This can take a few minutes…" : state.mode === "budget" ? "Sol is inventing a pitch. Luna and Haiku will play the cast…" : "Preparing the scripted show…") : "";
+  $("#availability").textContent = state.config?.modes.api.reason || "";
   $("#cancel-production").hidden = !loading || !productionRequest;
+  if (loading) $("#cancel-production").focus({preventScroll:true});
+  for(const button of [elements.apiButton,elements.budgetButton]) {
+    const mode = button===elements.apiButton ? "api" : "budget";
+    const spec = state.config?.modes[mode];
+    button.title = spec?.available ? "Generate a new paid episode" : spec?.reason || "Unavailable in this studio";
+  }
 }
 
 // --- Broadcast graphics -------------------------------------------------------------
 
-function showLowerThird({ kicker, title, color = "#f6c55b", duration = 4200, until = null }) {
-  window.clearTimeout(timers.lowerThird);
+function showLowerThird({ kicker, title, color = "#f6c55b", until = null }) {
   lowerThirdUntil = until;
   elements.ltKicker.textContent = kicker;
   elements.ltTitle.textContent = title;
   elements.lowerThird.style.setProperty("--lt-color", color);
   elements.lowerThird.classList.add("is-visible");
-
-  if (duration > 0) {
-    timers.lowerThird = window.setTimeout(() => elements.lowerThird.classList.remove("is-visible"), duration);
-  }
 }
 
 function hideLowerThird() {
-  window.clearTimeout(timers.lowerThird);
   lowerThirdUntil = null;
   elements.lowerThird.classList.remove("is-visible");
 }
@@ -351,62 +372,60 @@ function graphicForEffect(effect) {
     case "counter":
       return { kicker: `${state.episode.pitch.founder.name} · Counter-offer`, title: termsFor(effect.offer), color: state.episode.pitch.founder.accent };
     case "out":
-      return { kicker: namesFor(ids), title: "I'm out", color: "#ff6b6b", duration: 2600 };
+      return { kicker: namesFor(ids), title: "I'm out", color: "#ff6b6b" };
     case "deal":
-      return { kicker: `Deal · ${namesFor(ids)}`, title: termsFor(effect.offer), color: "#f6c55b", duration: 0 };
+      return { kicker: `Deal · ${namesFor(ids)}`, title: termsFor(effect.offer), color: "#f6c55b" };
     case "no_deal":
-      return { kicker: "No deal", title: state.episode.pitch.startupName, color: "#ff6b6b", duration: 0 };
+      return { kicker: "No deal", title: state.episode.pitch.startupName, color: "#ff6b6b" };
     default:
       return null;
   }
 }
 
 function setCaption(beat) {
-  captionPhrases = splitCaptions(beat.text || "");
+  captionLine = beat.text || "";
+  captionOffset = -1;
+  captionPhrases = splitCaptions(captionLine, compactCaptions.matches ? 54 : 86);
   const role = beat.speakerId === "founder" ? "Founder" : beat.speakerRole;
   elements.subName.textContent = beat.speakerId === "narrator" ? "Narrator" : `${beat.speakerName} · ${role}`;
   elements.caption.style.setProperty("--who", beat.speakerId === "narrator" ? "#f6c55b" : colorFor(beat.speakerId));
   elements.subText.textContent = "";
-  elements.caption.classList.add("is-visible");
-  elements.caption.classList.remove("is-thinking");
+  elements.caption.classList.remove("is-visible");
 }
 
-// Hold each caption phrase in place, including while the spoken line finishes.
-function splitCaptions(line) {
-  const maxLength = window.innerWidth < 600 ? 54 : 82;
-  const chunks = [];
-  let words = [];
-  let start = 0;
-  for (const match of line.matchAll(/\S+/g)) {
-    const word = match[0];
-    if (words.length && match.index + word.length - start > maxLength) {
-      chunks.push({ start, text: words.join(" ") });
-      words = [];
-    }
-    if (!words.length) start = match.index;
-    words.push(word);
-    if (/[.!?]$/.test(word) && match.index - start > maxLength * 0.4) {
-      chunks.push({ start, text: words.join(" ") });
-      words = [];
-    }
+function setCaptionText(offset) {
+  captionOffset = offset;
+  const phrase = captionPhrases.findLast(part => part.start <= offset);
+  const label = phrase?.text || "";
+  if (elements.subText.textContent !== label) {
+    elements.subText.textContent = label;
+    elements.caption.classList.toggle("is-visible", Boolean(label));
   }
-  if (words.length) chunks.push({ start, text: words.join(" ") });
-  if (chunks.length > 1 && !chunks.at(-1).text.includes(" ")) {
-    const tail = chunks.pop();
-    const previous = chunks.at(-1);
-    const split = previous.text.lastIndexOf(" ", previous.text.length - 14);
-    if (split > 0) {
-      chunks.push({ start: previous.start + split + 1, text: previous.text.slice(split + 1) + " " + tail.text });
-      previous.text = previous.text.slice(0, split);
-    } else previous.text += " " + tail.text;
-  }
-  return chunks;
 }
 
-function setCaptionText(text) {
-  elements.caption.classList.remove("is-thinking");
-  const phrase = captionPhrases.findLast(part => part.start <= text.length);
-  elements.subText.textContent = phrase?.text || "";
+function chapter(beat) {
+  switch (beat.kind) {
+    case "entrance": case "narration": return "Opening";
+    case "pitch": return "The pitch";
+    case "demo": return "Product demo";
+    case "question": case "answer": return "Questions";
+    case "verdict": return "The verdict";
+    default: return "Negotiation";
+  }
+}
+
+function previewLine(line) {
+  const beat = state.episode.beats[line - 1];
+  return `Line ${line} · ${chapter(beat)} · ${beat.speakerName} · ${formatClock(state.timeline[line-1])}`;
+}
+
+function fillProgress(lines) {
+  if (state.seeking) return;
+  elements.progressFill.style.width = `${100 * lines / state.episode.beats.length}%`;
+  const i = Math.floor(lines);
+  const ms = state.timeline[i]+(lines-i)*((state.timeline[i+1]||state.timeline[i])-state.timeline[i]);
+  const stamp = `${formatClock(ms)} / ${formatClock(state.timeline.at(-1))}`;
+  if (elements.timecode.textContent !== stamp) elements.timecode.textContent = stamp;
 }
 
 function renderProgress(index) {
@@ -415,7 +434,23 @@ function renderProgress(index) {
   elements.progress.setAttribute("aria-valuemax", String(total));
   elements.progress.setAttribute("aria-valuenow", String(done));
   elements.progress.setAttribute("aria-valuetext", `Line ${done} of ${total}`);
-  elements.progressFill.style.width = total ? `${(done / total) * 100}%` : "0%";
+  const line = Math.min(total, done + 1);
+  elements.seek.max = total;
+  if (!state.seeking) elements.seek.value = line;
+  elements.seek.setAttribute("aria-valuetext", previewLine(line));
+  elements.chapter.textContent = `${chapter(state.episode.beats[line - 1])} · ${line} / ${total}`;
+  fillProgress(done);
+}
+
+// A failed voice must not leave the viewer with a silent pitch. The CC
+// control always reflects the visible state and can dismiss the fallback.
+function renderCaptions(missing = elements.body.dataset.missingVoice === "true") {
+  const enabled = state.captionOverride ?? (state.captions || missing);
+  elements.body.dataset.missingVoice = String(missing);
+  elements.body.dataset.captions = String(enabled);
+  const button = elements.transport.querySelector('[data-action="captions"]');
+  button.setAttribute("aria-pressed", String(enabled));
+  button.setAttribute("aria-label", enabled ? "Hide captions" : "Show captions");
 }
 
 function renderTransport() {
@@ -424,17 +459,17 @@ function renderTransport() {
   const playing = status === "playing";
   toggle.innerHTML = icon(playing ? "pause" : "play");
   toggle.setAttribute("aria-label", playing ? "Pause" : status === "finished" ? "Show verdict" : "Play");
+  toggle.title = status === "finished" ? "Show verdict (Space)" : "Play / pause (Space)";
+  elements.results.hidden = status !== "finished";
   elements.body.dataset.playback = status;
   elements.speed.innerHTML = SPEEDS.concat(SPEEDS.includes(state.speed) ? [] : [state.speed])
     .map((speed) => `<button type="button" data-speed="${speed}" aria-pressed="${speed === state.speed}">${speed}×</button>`)
     .join("");
-  elements.body.dataset.captions = String(state.captions);
+  renderCaptions();
   elements.body.dataset.graphics = String(state.graphics);
-  for (const [action, enabled, label] of [["captions", state.captions, "captions"], ["graphics", state.graphics, "offer graphics"]]) {
-    const button = elements.transport.querySelector(`[data-action="${action}"]`);
-    button.setAttribute("aria-pressed", String(enabled));
-    button.setAttribute("aria-label", `${enabled ? "Hide" : "Show"} ${label}`);
-  }
+  const info = elements.transport.querySelector('[data-action="graphics"]');
+  info.setAttribute("aria-pressed", String(state.graphics));
+  info.setAttribute("aria-label", state.graphics ? "Hide offer graphics" : "Show offer graphics");
   $("#compact-speed").replaceChildren(...Array.from(elements.speed.children, button => {
     const option = new Option(button.textContent, button.dataset.speed);
     option.selected = Number(option.value) === state.speed;
@@ -444,6 +479,10 @@ function renderTransport() {
   fullscreen.hidden = !document.fullscreenEnabled;
   fullscreen.innerHTML = icon(document.fullscreenElement ? "windowed" : "fullscreen");
   fullscreen.setAttribute("aria-label", document.fullscreenElement ? "Leave fullscreen" : "Enter fullscreen");
+  const previewButton = $("#sound-preview");
+  previewButton.innerHTML = icon(state.soundOn ? "voiceOn" : "voiceOff");
+  previewButton.setAttribute("aria-pressed", String(state.soundOn));
+  previewButton.title = state.soundOn ? "Mute studio sound" : "Enable studio sound";
   const scoreButton = elements.transport.querySelector('[data-action="score"]');
   scoreButton.innerHTML = icon("music");
   scoreButton.setAttribute("aria-pressed", String(state.soundOn));
@@ -462,9 +501,74 @@ function revealControls() {
   timers.controls = window.setTimeout(() => elements.body.classList.remove("controls-visible"), 2600);
 }
 
+function bindScrubber() {
+  const {seek, preview} = elements;
+  let lastBeat;
+  function showPreview(value) {
+    const line = Math.min(Number(seek.max), Math.max(1, value));
+    const beat = state.episode.beats[line - 1];
+    if (beat !== lastBeat) {
+      const shark = sharkById(beat.speakerId);
+      const portrait = shark ? `<span class="board-portrait" data-shark="${escapeHtml(shark.id)}" aria-hidden="true"></span>` : "";
+      preview.innerHTML = `${portrait}<span class="cue">
+          <strong>${escapeHtml(beat.speakerName)}</strong>
+          <span><time>${formatClock(state.timeline[line - 1])}</time> ${chapter(beat)} · ${line}</span>
+        </span>`;
+      lastBeat = beat;
+    }
+    preview.style.left = `clamp(119px, ${100 * (line - 1) / Math.max(1, seek.max - 1)}%, 100% - 119px)`;
+    preview.hidden = false;
+  }
+  function reset() {
+    preview.hidden = true;
+    state.seeking = false;
+    if (state.director) renderProgress(state.director.state.status === "finished" ? state.episode.beats.length - 1 : state.director.state.index - 1);
+  }
+  seek.addEventListener("pointermove", event => {
+    if (state.seeking || event.pointerType !== "mouse") return;
+    const rect = seek.getBoundingClientRect();
+    showPreview(1 + Math.round((seek.max - 1) * (event.clientX - rect.left) / rect.width));
+  });
+  seek.addEventListener("pointerleave", () => { if (!state.seeking) preview.hidden = true; });
+  seek.addEventListener("input", () => {
+    state.seeking = true;
+    showPreview(seek.valueAsNumber);
+    elements.progressFill.style.width = `${100 * (seek.value - 1) / Math.max(1, seek.max - 1)}%`;
+  });
+  seek.addEventListener("change", () => {
+    preview.hidden = true;
+    state.seeking = false;
+    state.director?.seek(seek.valueAsNumber - 1);
+    revealControls();
+  });
+  seek.addEventListener("pointercancel", reset);
+  // Dragging back to the same line doesn't fire a change event. Let the
+  // native control commit first, then release any uncommitted preview.
+  seek.addEventListener("pointerup", () => requestAnimationFrame(() => {
+    if (state.seeking) reset();
+  }));
+  seek.addEventListener("blur", () => { if (state.seeking) reset(); });
+}
+
 // --- End slate ---------------------------------------------------------------------
 
 const DIFFICULTY = { easy: "Easy", medium: "Medium", hard: "Hard" };
+
+// Keep the pivotal decisions one click away even on episodes with a
+// long transcript. The replay buttons only seek within this episode.
+function replayMoments({beats,result}) {
+  const first=beats.find(b=>b.effects.some(e=>e.type==='offer' || e.type==='team'));
+  const counter=beats.findLast(b=>b.effects.some(e=>e.type==='counter' || e.type==='revise'));
+  const exit=beats.findLast(b=>b.effects.some(e=>e.type==='out'));
+  const closing=beats.find(b=>b.effects.some(e=>e.type==='deal'||e.type==='no_deal'));
+  const moments=[
+    [first||beats.find(b=>b.kind==='demo'),first?'First offer':'Demo'],
+    [counter||exit,counter?'Counteroffer':'Last exit'],
+    [closing,result.outcome==='deal'?'The deal':'Decision'],
+  ].filter(([b])=>b).sort(([a],[b])=>a.index-b.index);
+  return moments.map(([beat,label])=>`<button type="button" data-moment="${beat.index}"
+    aria-label="Replay ${label.toLowerCase()}">${icon('play')}<span>${label}</span><small>${formatClock(state.timeline[beat.index])}</small></button>`).join('');
+}
 
 function renderVerdict() {
   const { result, report, pitch } = state.episode;
@@ -486,10 +590,14 @@ function renderVerdict() {
   elements.verdict.innerHTML = `
     <div class="slate" data-outcome="${result.outcome}">
       <button class="slate-close" type="button" data-action="close-verdict" aria-label="Close verdict">${icon("close")}</button>
-      <span class="slate-stamp">${isDeal ? (result.dealType === "Multi-Shark Deal" ? "Multi-shark deal" : "Deal") : "No deal"}</span>
+      <div class="slate-meta">
+        <span class="slate-stamp">${isDeal ? (result.dealType === "Multi-Shark Deal" ? "Multi-shark deal" : "Deal") : "No deal"}</span>
+        <span>${escapeHtml(pitch.founder.name)} · Founder</span>
+      </div>
       <h2 id="verdict-title">${escapeHtml(result.headline)}</h2>
       <p class="slate-terms">${isDeal ? escapeHtml(formatOfferFull(result.offer)) : "No deal"}</p>
       <p class="slate-note">${escapeHtml(note)}</p>
+      <div class="slate-moments" role="group" aria-label="Replay highlights">${replayMoments(state.episode)}</div>
       <ul class="slate-facts">
         <li>Feasibility <b>${report.feasibilityPercent}%</b></li>
         <li>Good business? <b>${report.isGoodBusiness === "yes" ? "Yes" : "No"}</b></li>
@@ -500,24 +608,31 @@ function renderVerdict() {
       <div class="slate-actions">
         <button class="primary" type="button" data-action="replay">${icon("restart")}Watch again</button>
         <button type="button" data-action="new-pitch">${icon("next")}Next pitch</button>
-        <button type="button" data-action="download-report">${icon("download")}Download report</button>
-        <button type="button" data-action="download-deck">${icon("download")}Download HTML deck</button>
       </div>
       <div class="slate-links">
-        <button type="button" data-action="copy-link">Copy link</button>
-        <button type="button" data-action="copy-caption">Copy caption</button>
+        <button type="button" data-action="download-report">${icon("download")}Download report</button>
+        <button type="button" data-action="download-deck">${icon("download")}Download HTML deck</button>
+        ${state.mode === "test" ? `<button type="button" data-action="copy-link">${icon("link")}Copy link</button>` : ""}
+        <button type="button" data-action="copy-caption">${icon("copy")}Copy caption</button>
       </div>
+      <details class="slate-transcript">
+        <summary>Episode transcript</summary>
+        <ol>${state.episode.beats.map((beat, index) => `<li>
+          <button type="button" data-line="${index}" title="Play from line ${index + 1}">
+            ${icon("play")}<span><strong>${escapeHtml(beat.speakerName)}</strong>${escapeHtml(beat.text)}</span>
+          </button></li>`).join("")}</ol>
+      </details>
     </div>`;
 }
 
 function openVerdict() {
-  window.clearTimeout(timers.verdict);
   renderVerdict();
 
   if (!elements.verdict.open) {
     elements.verdict.showModal();
   }
 
+  elements.verdict.scrollTop = 0;
   elements.verdict.querySelector('[data-action="replay"]')?.focus({ preventScroll: true });
 }
 
@@ -530,24 +645,52 @@ function closeVerdict() {
 // --- Show --------------------------------------------------------------------------
 
 function resetShow() {
-  for (const key of ["verdict", "lowerThird"]) {
-    window.clearTimeout(timers[key]);
-  }
-
   hideLowerThird();
   voice?.cancel();
   sound.clear();
-  state.playedMs = 0;
-  state.clockStartedAt = null;
-  elements.caption.classList.remove("is-visible", "is-thinking");
+  state.timeline = episodeTimeline(state.episode.beats);
+  state.seeking = false;
+  elements.preview.hidden = true;
+  $("#player-title").textContent = state.episode.pitch.startupName;
+  $("#teaser-title").textContent = state.episode.pitch.startupName;
+  elements.timecode.textContent = formatClock(0);
+  elements.caption.classList.remove("is-visible");
   elements.transcript.innerHTML = "";
   studio.reset();
-  studio.setPitch(stagePitch(state.episode.pitch), state.episode.seed);
-  studio.setDeck(state.deckCanvases);
+  studio.setDeck(state.deckCanvases, state.deck);
   voice?.prepare?.(state.episode, state.speech);
   studio.placeFounder("offstage");
   state.board = createBoard(state.episode);
   renderProgress(-1);
+}
+
+function appendLine(beat) {
+  const item = document.createElement("li");
+  item.textContent = `${beat.speakerName}: ${beat.text}`;
+  elements.transcript.append(item);
+}
+
+// Rebuild only persistent state. Do not synthesize audio, restart the pitch,
+// emit old sound cues or announce skipped dialogue to a screen reader.
+function restoreScene(history) {
+  hideLowerThird();
+  studio.reset();
+  studio.placeFounder(history.some(beat => beat.kind === "entrance") ? "mark" : "offstage");
+  elements.transcript.replaceChildren();
+  state.board = createBoard(state.episode);
+  for (const beat of history) {
+    appendLine(beat);
+    state.board = applyBeat(state.board, beat);
+  }
+  applyStatuses();
+  const final = history.flatMap(beat => beat.effects).findLast(e => ["deal", "no_deal"].includes(e.type));
+  if (final) {
+    if (final.type === "deal") {
+      studio.handshake(final.sharkIds[0], 0);
+      studio.releaseHandshake();
+    }
+    showLowerThird(graphicForEffect(final));
+  }
 }
 
 function applyStatuses(previous) {
@@ -564,21 +707,33 @@ function buildDirector() {
   let voiceCaptionBeat = null;
   let lastWord = -1;
   let revealOffset = -1;
+  let sequence = 0;
+  let duration;
+  let fraction = 0;
+  let reposition = true;
+  let reactionAt = Infinity;
 
-  function trackWords(beat, offset, spoken) {
+  function trackWords(beat, offset, spoken, timing) {
     const start = beat.text.lastIndexOf(" ", Math.max(0, offset - 1)) + 1;
-    if (start !== lastWord) {
+    if (timing) studio.voiceLevel(beat.speakerId,timing);
+    if (start !== lastWord && offset<beat.text.length && (!timing || timing.span>0)) {
       lastWord = start;
       const word = beat.text.slice(start).split(/\s/, 1)[0];
-      studio.sayWord(beat.speakerId, word);
+      const span=timing?.span ?? (spoken ? undefined : (word.length+.9)/CHARS_PER_SECOND);
+      studio.sayWord(beat.speakerId, word, span);
     }
     if (beat.kind === "demo") {
       const cue = /mail truck|treat drawer/i.exec(beat.text);
       if (cue && offset >= cue.index) studio.demoCue(cue[0]);
     }
+    if (offset >= reactionAt && offset < beat.text.length) {
+      reactionAt = Infinity;
+      studio.cutToListener(beat.targetId,beat.index);
+    }
     if (spoken && revealOffset >= 0 && offset >= revealOffset) state.director.reveal(beat);
   }
   let jumpedToEnd = false;
+  let codaAt = Infinity;
 
   state.director = createDirector({
     beats: state.episode.beats,
@@ -587,16 +742,41 @@ function buildDirector() {
       onAdvance(ms) {
         voice?.tick?.();
         studio.advance(ms);
+        codaAt-=ms;
+        if(codaAt<=0) {
+          codaAt=Infinity;
+          const won=state.episode.result.outcome==='deal';
+          if(!won)studio.setShot('panel');
+          if(state.speed<=2)sound.cue(won?'closing':'reflection');
+        }
+        const { index, stage, elapsed } = state.director.state;
+        const { preMs, typeMs, holdMs } = duration;
+        const offset = stage === "pre" ? 0 : stage === "typing" ? preMs : preMs + typeMs;
+        // Landing an offer can extend a hold. The playhead should never
+        // slide backwards while waiting for a voice or an on-air reaction.
+        fraction = Math.max(fraction,Math.min(.99, (offset + elapsed) / (preMs + typeMs + holdMs)));
+        fillProgress(index + fraction);
+      },
+      onSeek(history) {
+        restoreScene(history);
+        reposition = true;
+        jumpedToEnd = false;
+        pitchIntroShown = false;
       },
       onStatus(status) {
         studio.setPlayback(state.speed, status);
-        runClock(status === "playing");
         renderTransport();
       },
       onBeatStart(beat, { index, timing, silent }) {
-        elements.body.dataset.missingVoice = String(Boolean(state.voiceOn && voice?.canSpeak && !voice.canSpeak(beat.speakerId)));
+        duration = timing;
+        fraction = 0;
+        ++sequence;
+        codaAt=Infinity;
+        const missing = !voice?.supported || state.voiceFailed || (state.voiceOn && voice.canSpeak && !voice.canSpeak(beat.speakerId));
+        renderCaptions(Boolean(missing));
         voiceCaptionBeat = null;
         lastWord = -1;
+        reactionAt = Infinity;
         const effect = beat.effects?.[0];
         const term = effect?.offer ? formatPercent(effect.offer.equityPct) : null;
         revealOffset = term ? beat.text.lastIndexOf(term) : effect?.type === "out" ? beat.text.toLowerCase().lastIndexOf("out") : -1;
@@ -606,17 +786,21 @@ function buildDirector() {
         if (silent) {
           return;
         }
-        if (state.voiceOn) { voice?.prefetch?.(beat); voice?.prefetch?.(state.episode.beats[index + 1]); }
+        const paused = state.director.state.status === "paused";
+        if (state.voiceOn && !paused) { voice?.prefetch?.(beat); voice?.prefetch?.(state.episode.beats[index + 1]); }
 
         if (lowerThirdUntil?.(beat)) {
           hideLowerThird();
         }
 
-        if (index === 0) sound.cue("opening");
+        if (index === 0 && !paused) sound.cue("opening");
+        if (!paused && state.speed<=2 && ['ask','counter','team','revise'].includes(beat.kind))sound.cue('tension');
+        if (beat.kind==='verdict')codaAt=timing.preMs+Math.max(940,timing.typeMs-1450);
         const slide = state.deck?.slides[deckSlideAtBeat(state.deck, index)];
         const shot = beat.kind === "answer" && slide?.beatId === beat.id
           ? { name: "deck" } : studio.shotForBeat(beat);
-        studio.setShot(shot.name, shot.focus, shot.variant);
+        const covered=studio.directBeat(beat,state.episode.beats,shot,timing);
+        if (!covered && shot.name!=="deck" && sharkById(beat.targetId)) reactionAt = listenerCut(beat);
         setCaption(beat);
 
         if (beat.kind === "entrance") {
@@ -625,8 +809,6 @@ function buildDirector() {
           studio.walkTo("mark", timing.preMs);
         } else if (timing.thinks) {
           studio.setSpeaker(beat.speakerId, { phase: "thinking", lookAt: beat.targetId });
-          elements.caption.classList.add("is-thinking");
-          elements.subText.textContent = "…";
         } else {
           studio.setSpeaker(beat.speakerId, { phase: voice?.live && state.voiceOn ? "waiting" : "speaking", lookAt: beat.targetId });
         }
@@ -636,7 +818,6 @@ function buildDirector() {
             kicker: "Product demo",
             title: state.episode.pitch.productName,
             color: state.episode.pitch.founder.accent,
-            duration: 0,
             until: next => next.kind !== "demo",
           });
         }
@@ -647,18 +828,19 @@ function buildDirector() {
             kicker: `${pitch.startupName} · ${pitch.founder.name}, founder`,
             title: `Seeking ${formatMoneyFull(pitch.askUsd)} for ${formatPercent(pitch.equityPct)}`,
             color: pitch.founder.accent,
-            duration: 0,
             until: (next) => next.kind !== "pitch",
           });
         }
 
+        if (paused && beat.kind !== "entrance") setCaptionText(0);
         if (beat.kind === "verdict" && state.episode.result.outcome !== "deal") {
           studio.walkTo("offstage", 2600);
         }
+        if (paused || reposition) studio.snapPose();
+        reposition = false;
       },
       onTypingStart(beat) {
-        elements.caption.classList.add("is-visible");
-        setCaptionText("");
+        setCaptionText(0);
         if (beat.kind === "entrance") {
           studio.placeFounder("mark");
           studio.setShot("founder-close", "founder");
@@ -668,35 +850,32 @@ function buildDirector() {
       onType(beat, text) {
         if (voiceCaptionBeat !== beat) {
           trackWords(beat, text.length, false);
-          setCaptionText(text);
+          setCaptionText(text.length);
         }
       },
       onLanded(beat, { silent }) {
         const previous = state.board;
         state.board = applyBeat(state.board, beat);
         applyStatuses(previous);
-        const item = document.createElement("li");
-        item.textContent = `${beat.speakerName}: ${beat.text}`;
-        elements.transcript.append(item);
+        appendLine(beat);
 
         if (silent) {
           jumpedToEnd = true;
           return;
         }
 
-        if (voiceCaptionBeat !== beat) setCaptionText(beat.text);
+        if (voiceCaptionBeat !== beat) setCaptionText(beat.text.length);
         elements.announcer.textContent = `${beat.speakerName}: ${beat.text}`;
 
         // Let the viewer see a listener absorb an offer before the reply.
-        if (beat.kind === "offer" && beat.index % 2 === 0) studio.setShot("founder-close", "founder", 1);
-        if (beat.kind === "counter" && sharkById(beat.targetId)) studio.setShot("shark-close", beat.targetId);
+        if (beat.effects.some(e=>['offer','team','revise','counter'].includes(e.type))) studio.landedReaction(beat);
         for (const effect of beat.effects) {
-          sound.cue(effect.type);
+          if (state.director.state.status==="playing") sound.cue(effect.type);
           const graphic = graphicForEffect(effect);
 
           if (graphic) {
             const isFinal = effect.type === "deal" || effect.type === "no_deal";
-            showLowerThird({ ...graphic, duration: isFinal ? 0 : 6000, until: isFinal ? null : () => true });
+            showLowerThird({ ...graphic, until: isFinal ? null : () => true });
           }
 
           if (effect.type === "deal") {
@@ -710,40 +889,64 @@ function buildDirector() {
       onSpeak(beat, speed) {
         if (!state.voiceOn) return null;
         if (!voice.available || (voice.canSpeak && !voice.canSpeak(beat.speakerId))) return null;
-        voiceCaptionBeat = beat;
+        // Some installed voices never emit word boundaries. Keep animating
+        // pronunciation and captions on the script clock until a cue arrives.
+        voiceCaptionBeat = voice.live ? beat : null;
         const director = state.director;
-        const onWord = offset => {
-          if (state.director !== director || director.state.beat !== beat) return;
+        const version = sequence;
+        const onWord = (offset,timing) => {
+          if (state.director !== director || version !== sequence) return;
           voiceCaptionBeat = beat;
           if (!voice.live) director.speechProgress(beat);
-          trackWords(beat, offset, !voice.live);
-          setCaptionText(beat.text.slice(0, offset));
+          trackWords(beat, offset, !voice.live,timing);
+          setCaptionText(offset);
         };
         const speech = voice.live ? voice.speak(beat.speakerId, beat.text, speed, beat.id, onWord)
           : voice.speak(beat.speakerId, beat.text, speed, onWord);
-        return speech.then(() => {
-          if (state.director === director && director.state.beat === beat && voiceCaptionBeat === beat) {
-            setCaptionText(beat.text);
+        return speech.then(result => {
+          if (state.director === director && version === sequence) {
+            if (!state.voiceOn && !state.voiceFailed) {
+              voiceCaptionBeat = null;
+              return;
+            }
+            if (result === "unavailable" || state.voiceFailed) {
+              voiceCaptionBeat = null;
+              renderCaptions(true);
+              setCaptionText(Math.max(0, lastWord));
+              return;
+            }
+            if (voiceCaptionBeat !== beat) return;
+            setCaptionText(beat.text.length);
             trackWords(beat, beat.text.length, false);
             studio.setSpeaker(null);
           }
         });
       },
-      onSpeechTimeout: voice.live ? undefined : () => voice.cancel(),
+      onSpeechTimeout: voice.live ? undefined : () => {
+        voiceCaptionBeat = null;
+        renderCaptions(true);
+        voice.cancel();
+      },
       onPause() {
-        sound.clear();
+        sound.pause();
         voice?.pause();
       },
       onResume() {
+        if(voice?.live)lastWord=-1;
+        sound.resume();
         voice?.resume();
       },
       onSkip(beat) {
+        ++sequence;
         if (beat.kind === "entrance") studio.placeFounder("mark");
         sound.clear();
         voice?.cancel();
       },
       onFinish() {
+        ++sequence;
         if (jumpedToEnd) {
+          studio.reset();
+          applyStatuses();
           const verdict = state.episode.beats.at(-1);
           const deal = state.episode.result.outcome === "deal";
           const winner = state.episode.result.sharkIds?.[0];
@@ -755,12 +958,13 @@ function buildDirector() {
             studio.setShot("panel");
           }
           setCaption(verdict);
-          setCaptionText(verdict.text);
+          setCaptionText(verdict.text.length);
           const finalEffect = state.episode.beats.flatMap(beat => beat.effects).findLast(e => ["deal", "no_deal"].includes(e.type));
-          if (finalEffect) showLowerThird({ ...graphicForEffect(finalEffect), duration: 0 });
+          if (finalEffect) showLowerThird(graphicForEffect(finalEffect));
         }
         renderProgress(state.episode.beats.length - 1);
         studio.setSpeaker(null);
+        if (jumpedToEnd) studio.snapPose();
         renderTransport();
       },
     },
@@ -777,11 +981,20 @@ function playEpisode() {
   revealControls();
 }
 
-async function prepareStudio() {
-  if (studio) return;
-  const { createStudio } = await import("./studio/studio.js");
-  studio = createStudio({ mount: elements.stage, onFootfall: sound.footfall });
-  studio.setSharks(state.config.sharks);
+async function prepareStudio(episode) {
+  let panelReady;
+  if (!studio) {
+    const { createStudio } = await import("./studio/studio.js");
+    studio = createStudio({ mount: elements.stage, onFootfall: sound.footfall });
+    panelReady = studio.setSharks(state.config.sharks);
+  }
+  // Load the local meshes before starting the clock or rendering the first shot.
+  await Promise.all([panelReady, studio.setPitch(stagePitch(episode.pitch), episode.seed)]);
+  if (panelReady) {
+    elements.startStatus.textContent = "Lighting the stage…";
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await studio.prime();
+  }
 }
 
 async function productionResult(response) {
@@ -812,8 +1025,9 @@ async function rollCameras(mode = "test") {
   if (mode === "test") {
     const seed = readSeed();
     if (seed === null) {
-      showLobbyError(`Choose a whole number from 1 to ${state.config.limits.maxSeed} for the replay seed.`);
-      $("#casting").open = true;
+      $("#seed-error").textContent = "Choose a whole number from 1 to " + state.config.limits.maxSeed + " for the replay seed.";
+      $("#seed-error").hidden = false;
+      if (!$("#casting").open) $("#browse").click();
       elements.seedInput.focus();
       return;
     }
@@ -823,6 +1037,7 @@ async function rollCameras(mode = "test") {
       Object.assign(body, { pitchId, seed });
     }
   }
+  $("#casting").close();
   state.mode = mode;
   sound.activate();
   configureVoice(mode);
@@ -839,6 +1054,7 @@ async function rollCameras(mode = "test") {
       body: JSON.stringify(body),
     });
     const payload = await productionResult(response);
+    if (productionRequest.signal.aborted) return;
 
     if (!response.ok || !payload?.episode) {
       throw new Error(payload?.detail || "The studio could not produce that episode.");
@@ -847,8 +1063,7 @@ async function rollCameras(mode = "test") {
     $("#cancel-production").hidden = true;
     elements.startStatus.textContent = "Setting up the studio…";
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    await prepareStudio();
-    const deckCanvases = await renderPitchDeck(payload.deck);
+    const [deckCanvases] = await Promise.all([renderPitchDeck(payload.deck), prepareStudio(payload.episode)]);
     state.deck = payload.deck;
     state.deckCanvases = deckCanvases;
     state.speech = payload.speech;
@@ -871,7 +1086,6 @@ function backToLobby() {
   state.director = null;
   voice?.cancel();
   hideLowerThird();
-  window.clearTimeout(timers.verdict);
   elements.caption.classList.remove("is-visible");
   studio.reset();
   studio.setDeck([]);
@@ -880,9 +1094,8 @@ function backToLobby() {
   state.deckCanvases = [];
   state.episode = null;
   sound.clear();
-  $("#casting").open = false;
-  state.playedMs = 0;
-  state.clockStartedAt = null;
+  $("#casting").close();
+  state.timeline = [];
   syncUrl();
   setView("lobby");
   previewSelection();
@@ -921,14 +1134,29 @@ function handleTransportAction(action) {
     case "next":
       director?.next();
       break;
+    case "previous":
+      director?.seek(director.state.index - 1);
+      break;
     case "finish":
       director?.finish();
       openVerdict();
+      break;
+    case "board":
+      openBoard();
       break;
     case "restart":
       playEpisode();
       break;
     case "captions":
+      state.captionOverride = elements.body.dataset.captions !== "true";
+      if (state.voiceOn || !voice?.supported || state.voiceFailed) {
+        state.captions = state.captionOverride;
+        remember("captions", state.captions);
+      } else {
+        remember("mutedCaptions", state.captionOverride);
+      }
+      renderCaptions();
+      break;
     case "graphics":
       state[action] = !state[action];
       remember(action, state[action]);
@@ -950,6 +1178,11 @@ function handleTransportAction(action) {
     case "voice":
       if (!voice?.supported) break;
       state.voiceOn = !state.voiceOn;
+      state.voiceFailed = false;
+      // Muting reveals captions without overwriting the saved CC choice.
+      state.captionOverride = state.voiceOn ? null : true;
+      if (!state.voiceOn) remember("mutedCaptions", true);
+      renderCaptions(Boolean(state.voiceOn && voice.canSpeak && !voice.canSpeak(director?.state.beat.speakerId)));
       remember("voice", state.voiceOn);
       if (state.voiceOn) void voice?.unlock?.().catch(() => {});
 
@@ -968,7 +1201,50 @@ function handleTransportAction(action) {
   }
 }
 
+// Closing a dialog normally returns focus to its opener. After a replay,
+// that could make Space skip straight to the verdict or reopen the board.
+function focusPlayback() {
+  elements.transport.focus({ preventScroll: true });
+}
+
+const openBoard = bindDealBoard(elements.dealBoard, state, { escapeHtml, revealControls, focusPlayback });
+const openSlides = bindSlideReader(elements.slideReader, $("#read-slide"), state, {icon,revealControls});
+
 function bindEvents() {
+  compactCaptions.addEventListener("change", () => {
+    captionPhrases = splitCaptions(captionLine, compactCaptions.matches ? 54 : 86);
+    if (captionOffset >= 0 && state.view === "show") setCaptionText(captionOffset);
+  });
+  bindScrubber();
+  elements.results.addEventListener("click", openVerdict);
+  let firstTap = false;
+  elements.stage.addEventListener("pointerdown", event => {
+    firstTap = event.pointerType === "touch" && state.director?.state.status === "playing" &&
+      !elements.body.classList.contains("controls-visible");
+  });
+  elements.stage.addEventListener("click", () => {
+    if (!firstTap && state.view === "show") handleTransportAction("toggle");
+    firstTap = false;
+  });
+  $("#sound-preview").addEventListener("click", () => handleTransportAction("score"));
+  $("#browse").addEventListener("click", () => {
+    $("#casting").showModal();
+    $(".title-card").setAttribute("aria-hidden", "true");
+    $("#pitch-list [aria-checked=true]")?.focus({preventScroll:true});
+  });
+  $("#cast-details").addEventListener("click", () => $("#cast-roster").showModal());
+  $("#casting").addEventListener("close", () => $(".title-card").removeAttribute("aria-hidden"));
+  $("#play-selection").addEventListener("click", () => void rollCameras());
+  for (const sheet of document.querySelectorAll(".studio-sheet")) {
+    const dismiss=sheet.querySelector("[data-dismiss]");
+    dismiss.innerHTML=icon("close");
+    dismiss.addEventListener("click",()=>sheet.close());
+    sheet.addEventListener("click",event=>{
+      if (event.target!==sheet) return;
+      const rect=sheet.getBoundingClientRect();
+      if (event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom) sheet.close();
+    });
+  }
   $("#cancel-production").addEventListener("click", () => productionRequest?.abort());
   function setSpeed(speed) {
     state.speed = speed;
@@ -1053,6 +1329,14 @@ function bindEvents() {
   });
 
   elements.verdict.addEventListener("click", (event) => {
+    const replay = event.target.closest("[data-line],[data-moment]");
+    if (replay) {
+      closeVerdict();
+      state.director.seek(Number(replay.dataset.line ?? replay.dataset.moment));
+      focusPlayback();
+      revealControls();
+      return;
+    }
     if (event.target === elements.verdict) {
       closeVerdict();
       return;
@@ -1076,9 +1360,11 @@ function bindEvents() {
         break;
       case "replay":
         playEpisode();
+        focusPlayback();
         break;
       case "new-pitch":
         backToLobby();
+        $("#browse").click();
         break;
       default:
         break;
@@ -1086,12 +1372,24 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (event) => {
+    if (elements.slideReader.open || event.target.closest?.("#slide-reader")) return;
+    if (elements.dealBoard.open) {
+      if (event.key.toLowerCase()==="b") elements.dealBoard.close();
+      return;
+    }
     if (state.view !== "show" || elements.verdict.open) {
       return;
     }
 
-    if (event.target.closest?.("select")) return;
-    if (event.key === " " && event.target.closest?.("button, input, textarea")) {
+    // Preserve the range control's native arrows. Single-letter player
+    // shortcuts stay available immediately after dragging the timeline.
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.target === elements.seek) {
+      const jump = event.shiftKey && ["ArrowLeft", "ArrowRight"].includes(event.key);
+      if (!jump && !/^[a-z ]$/i.test(event.key)) return;
+      if (jump) event.preventDefault();
+    } else if (event.target.closest?.("select, input, textarea") ||
+        (event.key === " " && event.target.closest?.("button"))) {
       return;
     }
 
@@ -1099,11 +1397,19 @@ function bindEvents() {
 
     if (event.key === " ") {
       event.preventDefault();
-      handleTransportAction("toggle");
+      if (!event.repeat) handleTransportAction("toggle");
     } else if (event.key === "ArrowRight" && event.shiftKey) {
       handleTransportAction("finish");
     } else if (event.key === "ArrowRight") {
       handleTransportAction("next");
+    } else if (event.key === "ArrowLeft") {
+      handleTransportAction(event.shiftKey ? "restart" : "previous");
+    } else if (event.key.toLowerCase() === "i") {
+      handleTransportAction("graphics");
+    } else if (event.key.toLowerCase() === "b") {
+      handleTransportAction("board");
+    } else if (event.key.toLowerCase() === "d") {
+      openSlides();
     } else if (event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey) {
       handleTransportAction("fullscreen");
     } else if (event.key.toLowerCase() === "c" && !event.metaKey && !event.ctrlKey) {
@@ -1119,7 +1425,8 @@ function bindEvents() {
 function renderStaticLabels() {
   elements.shuffleButton.innerHTML = icon("dice") + "Surprise me";
   elements.seedDice.innerHTML = icon("dice");
-  for (const [action, name] of Object.entries({ restart: "restart", toggle: "play", next: "next", finish: "verdict", exit: "exit" })) {
+  $("#play-selection").innerHTML = icon("play")+"Watch episode";
+  for (const [action, name] of Object.entries({ restart: "restart", previous: "next", toggle: "play", next: "next", finish: "verdict", board: "board", exit: "exit" })) {
     elements.transport.querySelector(`[data-action="${action}"]`).innerHTML = icon(name);
   }
 
@@ -1141,7 +1448,6 @@ async function boot() {
 
   const url = readUrl();
   state.speed = url.speed ?? 1;
-  state.voiceOn = Boolean(voice?.supported && recall("voice", true));
   state.captions = Boolean(recall("captions", false));
   state.graphics = Boolean(recall("graphics", false));
   state.soundOn = Boolean(recall("sound", true));

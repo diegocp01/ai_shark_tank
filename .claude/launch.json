@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "shark-tank",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["server.js"],
+      "port": 5050,
+      "env": { "AI_SHARK_TANK_STATS_PATH": ".claude/dev-stats.json" }
+    }
+  ]
+}

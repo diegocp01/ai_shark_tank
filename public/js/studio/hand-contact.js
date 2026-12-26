@@ -1,0 +1,146 @@
+// Very short range occlusion. The two palm capsules and five digits move
+// with the anatomical hand even with no shadow map or screen-space pass.
+import * as THREE from 'three';
+import { legSurface } from './skin-detail.js';
+
+const palms = new WeakMap();
+const patterns = new WeakMap();
+// Centres in the unposed left-hand pattern, millimetres. The last ten
+// stations follow the proximal joints and the fleshy pads under the nails.
+const stations = [
+  [0,-16,1], [-3,-65,2], [-26,-65,1], [16,-71,1],
+  [29,-52,25], [34,-85,35], [17,-102,3], [16,-147,12],
+  [-2,-106,1], [-4,-157,13], [-17,-101,0], [-20,-146,12],
+  [-29,-86,3], [-28,-115,16],
+];
+
+// Average the local displacement on the ring around each station once
+// for the imported pattern. Each instance then needs just 14 weighted
+// points, independent of the resolution of its hand mesh.
+function samplePattern(geometry, side) {
+  if (patterns.has(geometry)) return patterns.get(geometry);
+  const vertex = new THREE.Vector3(), movement = new THREE.Vector3();
+  const position = geometry.attributes.position;
+  const shapes = geometry.morphAttributes.position;
+  const samples = stations.map(([x,y,z], i) => {
+    const origin = new THREE.Vector3(side*x,y,z).multiplyScalar(.001);
+    const deltas = shapes.map(() => new THREE.Vector3());
+    const extent = i < 4 ? .017 : .012;
+    let sum = 0;
+    for (let k = 0; k < position.count; k++) {
+      vertex.fromBufferAttribute(position,k);
+      const w = 1 - vertex.distanceToSquared(origin)/(extent*extent);
+      if (w <= 0) continue;
+      sum += w*w;
+      shapes.forEach((shape, j) => {
+        movement.fromBufferAttribute(shape,k);
+        if (!geometry.morphTargetsRelative) movement.sub(vertex);
+        deltas[j].addScaledVector(movement,w*w);
+      });
+    }
+    if (sum > 0) for (const delta of deltas) delta.divideScalar(sum);
+    return {origin, deltas};
+  });
+  patterns.set(geometry, samples);
+  return samples;
+}
+
+export function trackPalm(palm, geometry) {
+  const samples = samplePattern(geometry, palm.side);
+  const points = samples.map(() => new THREE.Vector3());
+  palms.set(palm.hand, points);
+  return () => {
+    const weights = palm.anatomical.morphTargetInfluences;
+    palm.hand.updateWorldMatrix(true,false);
+    for (let i = 0; i < samples.length; i++) {
+      const {origin, deltas} = samples[i];
+      const p = points[i].copy(origin);
+      for (let k = 0; k < deltas.length; k++) {
+        if (weights[k]) p.addScaledVector(deltas[k], weights[k]);
+      }
+      p.applyMatrix4(palm.hand.matrixWorld);
+    }
+  };
+}
+
+export function readPalm(joint, points, offset = 0) {
+  const source = palms.get(joint);
+  if (source) {
+    for (let i = 0; i < source.length; i++) points[offset+i] = source[i];
+  } else {
+    for (let i = 0; i < stations.length; i++) points[offset+i].setFromMatrixPosition(joint.matrixWorld);
+  }
+}
+
+// The diffuse shadow is wider than a physical finger. The closest edge
+// carries a much tighter contact, particularly along a row of fingertips.
+const distanceField = `
+  float padLight(vec3 p, vec3 a, vec3 b, float radius) {
+    vec3 d=b-a;
+    float t=clamp(dot(p-a,d)/max(.00001,dot(d,d)),0.,1.);
+    float gap=length(a+t*d-p);
+    return .72*smoothstep(radius*.75,radius*2.,gap)
+          +.28*smoothstep(radius*.9,radius*3.35,gap);
+  }
+`;
+
+export function shadeHand(shader, points) {
+  shader.uniforms.opposite = {value:points};
+  shader.vertexShader = distanceField + `
+    uniform vec3 opposite[14];
+    varying float handShade;
+  ` + shader.vertexShader.replace('#include <project_vertex>',`
+    #include <project_vertex>
+    vec3 handPos=(modelMatrix*vec4(transformed,1.)).xyz;
+    float shade=padLight(handPos,opposite[0],opposite[1],.023);
+    if(distance(handPos,opposite[1]) < .165) {
+      shade=min(shade,padLight(handPos,opposite[2],opposite[3],.016));
+      shade=min(shade,padLight(handPos,opposite[4],opposite[5],.0115));
+      for(int j=6;j<14;j+=2) {
+        shade=min(shade,padLight(handPos,opposite[j],opposite[j+1],.0095));
+      }
+    }
+    // An overlying finger occludes the palm underneath, with less
+    // darkening on the back of the finger that faces the studio lights.
+    vec3 outward=inverseTransformDirection(transformedNormal,viewMatrix);
+    float side=dot(outward,normalize(opposite[1]-handPos+vec3(.00001)));
+    handShade=mix(.54,.26,smoothstep(-.69,.49,side))*(1.-shade)+shade;
+  `);
+}
+
+export function shadeLap(pelvis,limbs) {
+  const pads = Array.from({length:28}, () => new THREE.Vector3());
+  function contacts(shader) {
+    shader.uniforms.pads = {value:pads};
+    shader.vertexShader = distanceField + `
+      uniform vec3 pads[28];
+      varying float contactLight;
+      float lapShadow(vec3 p, int i) {
+        if(distance(p,pads[i+1]) > .165) return 1.;
+        float shade=padLight(p,pads[i],pads[i+1],.026);
+        shade=min(shade,padLight(p,pads[i+2],pads[i+3],.023));
+        for(int j=4;j<14;j+=2) {
+          shade=min(shade,padLight(p,pads[i+j],pads[i+j+1],.013));
+        }
+        return shade;
+      }
+    ` + shader.vertexShader.replace('#include <project_vertex>',`
+      #include <project_vertex>
+      vec3 lapPoint=(modelMatrix*vec4(transformed,1.)).xyz;
+      contactLight=.32+.68*min(lapShadow(lapPoint,0),lapShadow(lapPoint,14));
+    `);
+    shader.fragmentShader = 'varying float contactLight;\n' + shader.fragmentShader.replace(
+      '#include <opaque_fragment>', 'outgoingLight *= contactLight;\n#include <opaque_fragment>');
+  }
+  pelvis.traverse(node => {
+    if (node.name==='Leg') node.material.onBeforeCompile = shader => {
+      contacts(shader);
+      legSurface(shader);
+    };
+    else if (['Pressed trousers','Pencil skirt'].includes(node.name)) node.material.onBeforeCompile = contacts;
+  });
+  return () => {
+    readPalm(limbs.handL,pads);
+    readPalm(limbs.handR,pads,14);
+  };
+}

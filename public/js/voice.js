@@ -75,10 +75,10 @@ export function createVoice({ sharks = [] } = {}) {
         // A missing voice must not hold the episode on one line indefinitely.
         let startTimeout;
         let started = false;
-        function finish() {
+        function finish(result) {
           clearTimeout(startTimeout);
           if (currentLine === line) currentLine = null;
-          resolve();
+          resolve(result);
         }
         const line = {
           finish,
@@ -89,9 +89,10 @@ export function createVoice({ sharks = [] } = {}) {
             clearTimeout(startTimeout);
             if (!started) {
               startTimeout = setTimeout(() => {
-                if (currentLine === line) synth.cancel();
-                finish();
-              }, 8000);
+                if (currentLine !== line) return;
+                finish("unavailable");
+                synth.cancel();
+              }, 3600);
             }
           },
         };
@@ -103,11 +104,15 @@ export function createVoice({ sharks = [] } = {}) {
         utterance.onboundary = (event) => {
           if (currentLine === line && event.name === "word") onWord?.(event.charIndex);
         };
-        utterance.onend = finish;
-        utterance.onerror = finish;
+        utterance.onend = () => finish();
+        utterance.onerror = () => finish("unavailable");
         line.expectStart();
         if (synth.paused) synth.resume();
-        synth.speak(utterance);
+        try {
+          synth.speak(utterance);
+        } catch {
+          finish("unavailable");
+        }
       });
     },
     pause() {

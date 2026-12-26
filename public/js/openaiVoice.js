@@ -1,9 +1,11 @@
+import {speechTrack} from './studio/speech-timing.js';
+
 // Server-owned speech text and voices. Only opaque show tokens and beat IDs
 // cross this boundary; the API key never reaches the browser.
 export function createOpenAIVoice({ onError = () => {}, onActivity = () => {} } = {}) {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   let context, session, source, active, paused = false, serial = 0;
-  const cache = new Map(), pending = new Map();
+  const cache = new Map(), pending = new Map(), tracks=new WeakMap();
   function audioContext() { return context ||= new AudioContext(); }
   async function unlock() { if (AudioContext) await audioContext().resume(); }
   function stopSource() {
@@ -52,23 +54,27 @@ export function createOpenAIVoice({ onError = () => {}, onActivity = () => {} } 
       session = speech;
     },
     prefetch(beat) { if (session && beat && !paused) void load(beat.id).catch(() => {}); },
-    // TTS provides audio without word timings. Estimate caption position from
-    // the decoded clip, and let its real end signal release investment decisions.
+    // Use the same audio clock as the source, including resume offsets.
     tick() {
       if (!source || !active?.onWord || paused) return;
       const elapsed = active.offset + (context.currentTime - active.startedAt) * active.speed;
-      active.onWord(Math.min(active.length, Math.floor(active.length * elapsed / active.buffer.duration)));
+      const timing=active.track(elapsed);
+      active.onWord(timing.offset,timing);
     },
     speak(speakerId, text, speed = 1, beatId, onWord) {
       complete(); const turn = ++serial;
       return new Promise(resolve => {
-        active = { resolve, speakerId, length: text.length, onWord, speed: Math.min(2, Math.max(.6, speed)), offset: 0, buffer: null };
+        active = { resolve, speakerId, onWord, speed: Math.min(2, Math.max(.6, speed)), offset: 0, buffer: null };
         const task = active;
         void (async () => {
           try {
             if (!paused) await unlock();
             const buffer = await load(beatId);
             if (turn !== serial || active !== task) return;
+            if(onWord) {
+              if(!tracks.has(buffer))tracks.set(buffer,speechTrack(buffer,text));
+              task.track=tracks.get(buffer);
+            }
             task.buffer = buffer; play();
           } catch (error) {
             if (turn !== serial || active !== task) return;

@@ -80,7 +80,7 @@ function strands() {
 
 const { smoothstep, clamp } = THREE.MathUtils;
 
-export function dressHair(face, old, cropped, eye, head, chest) {
+export function dressHair(face, old, cropped, eye, head, chest, compact = false) {
   const skull = face.skeleton.bones.indexOf(head);
   const body = face.skeleton.bones.indexOf(chest);
   if (skull < 0 || body < 0) return;
@@ -96,8 +96,8 @@ export function dressHair(face, old, cropped, eye, head, chest) {
 
   function layer(guides, side, rear) {
     const curves = guides.map((path) => new THREE.CatmullRomCurve3(path.map((p) => new THREE.Vector3(...p))));
-    const columns = cropped ? 34 : 18,
-      rows = cropped ? 26 : 45;
+    const columns = compact ? (cropped ? 26 : 15) : (cropped ? 34 : 18);
+    const rows = compact ? (cropped ? 18 : 32) : (cropped ? 26 : 45);
     const points = curves.map(() => new THREE.Vector3());
     const loft = new THREE.CatmullRomCurve3(points);
     const p = new THREE.Vector3(),
@@ -107,7 +107,7 @@ export function dressHair(face, old, cropped, eye, head, chest) {
     const wisps = rear ? 0 : cropped ? 38 : 25;
     for (let i = -wisps; i <= columns; i++) {
       const loose = i < 0;
-      const radial = loose ? 5 : 10;
+      const radial = loose ? 5 : compact ? 7 : 10;
       const seed = i + side * 9;
       const first = pos.length / 3;
       const short = cropped ? 0.12 : !rear && side < 0 ? 0.29 : 0.15;
@@ -142,6 +142,18 @@ export function dressHair(face, old, cropped, eye, head, chest) {
           const wave = smoothstep(-p.y, 60, 170);
           p.x += side * wave * 13 * Math.sin(seed * 0.21 + 0.045 * p.y);
           p.z += wave * 11 * Math.cos(seed * 0.26 + 0.043 * p.y);
+        }
+        if (compact) {
+          // The episode skull is shallower than the full Blender head. Pull
+          // the temple locks in, then let them clear the coat at the clavicle.
+          p.z -= cropped ? 10 : 7;
+          p.x *= cropped ? .96 : .935;
+          if (!cropped && !rear) {
+            // Sweep the fringe clear of both eyelids.
+            p.x += side * 15 * Math.exp(-((p.y / 45) ** 2));
+            p.z += smoothstep(-p.y, 112, 216) * 52;
+            p.x += side * 6 * smoothstep(-p.y, 90, 180);
+          }
         }
         const taper = 1 - 0.99 * smoothstep(t, cropped ? 0.82 : 0.72, 1);
         const width = loose ? (1.3 + 0.92 * Math.cos(seed)) * sweep + 0.026 : Math.max(3.1, step * 1.36) * taper;

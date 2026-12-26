@@ -1,0 +1,220 @@
+"""Fit the local CC0 MakeHuman hands to the episode wrist and finger rig.
+
+Measurements are in millimetres in the left hand's frame, with +Y towards
+the fingertips and +Z facing into the palm. Convert to Three's Y-up at export.
+"""
+import numpy as np
+
+
+def ease(v, a, b):
+    t = np.clip((v - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def bell(x, sigma):
+    return np.exp(-(x / sigma)**2)
+
+
+def extend_wrist(points, quads):
+    """Find the open wrist ring and continue the same surface through the cuff."""
+    edges = np.column_stack((quads.ravel(), np.roll(quads, -1, axis=1).ravel()))
+    _, first, count = np.unique(np.sort(edges, axis=1), axis=0, return_index=True, return_counts=True)
+    boundary = edges[first[count == 1]]
+    next_index = {a: b for a, b in boundary}
+    ring = [boundary[0, 0]]
+    for _ in range(len(boundary)-1):
+        ring.append(next_index[ring[-1]])
+    assert next_index[ring[-1]] == ring[0] and len(set(ring)) == len(boundary)
+    x, y, z = points[ring].T
+    phi = np.unwrap(np.arctan2(x / 17, (z-6) / 13))
+    angle = np.arange(len(ring)) * np.sign(phi[-1] - phi[0]) * np.pi * 2 / len(ring)
+    angle += (phi - angle).mean()
+    # Match the narrowest part of the radius and ulna to the base of the palm.
+    x, y, z = points.T.copy()
+    proximal = 1-ease(y, 0, 47)
+    x *= 1 + .36 * proximal
+    z = (z - 5*proximal) * (1 + .20*proximal)
+    # The ulnar and radial styloids flare just before the palm. Support
+    # the outer radius of the bend as the two wrist bones rotate.
+    x += (1.8*bell(x-21,8)-1.35*bell(x+22,9))*bell(y-2,10)
+    z *= 1+.065*bell(y-5,10)
+    points = np.column_stack((x, y, z))
+    points[ring] = np.column_stack((26.8*np.sin(angle), -15+0*angle, 18.8*np.cos(angle)))
+    old = np.asarray(ring)
+    for up, width, depth in [(22,27.4,19.7), (34,29.1,21.9), (51,30.5,23)]:
+        new = np.arange(len(ring)) + len(points)
+        loop = np.column_stack((width*np.sin(angle), -up+0*angle, depth*np.cos(angle)))
+        points = np.vstack((points, loop))
+        quads = np.vstack((quads, np.column_stack((np.roll(old,-1), old, new, np.roll(new,-1)))))
+        old = new
+    return points, quads
+
+
+def subdivide(points, quads):
+    """One Catmull-Clark pass over the authored quad loops, including nails."""
+    centres = points[quads].mean(axis=1)
+    edges = np.sort(np.stack((quads, np.roll(quads, -1, axis=1)), axis=-1).reshape(-1,2))
+    pairs, inv, adjacent = np.unique(edges, axis=0, return_inverse=True, return_counts=True)
+    inv = inv.reshape(quads.shape)
+    mid = points[pairs].mean(axis=1)
+    added = 2 * mid
+    np.add.at(added, inv, centres[:,None,:])
+    added /= (2+adjacent[:,None])
+    added[adjacent==1] = mid[adjacent==1]
+    degree = np.bincount(quads.ravel(), minlength=len(points))[:,None]
+    corners = np.zeros_like(points)
+    np.add.at(corners, quads, centres[:,None,:] + 2*mid[inv])
+    adjusted = (corners/degree + (degree-3)*points)/degree
+    boundary = pairs[adjacent==1].ravel()
+    adjusted[boundary] = points[boundary]
+    n = len(points)
+    centre_indices = np.broadcast_to(np.arange(len(quads))[:,None]+n+len(mid), quads.shape)
+    refined = np.stack((quads, n+inv, centre_indices, n+np.roll(inv,1,axis=1)), axis=-1)
+    return np.vstack((adjusted,added,centres)), refined.reshape(-1,4)
+
+
+def hand_patterns(source, side):
+    letter = "l" if side==1 else "r"
+    raw = source[letter+"_vertices"][:,[0,2,1]] * [73,84,-76*side]
+    quad = source[letter+"_indices"].reshape(-1,4).astype(int)
+    points, quad = subdivide(*extend_wrist(raw, quad))
+    x, y, z = points.T
+    # Little finger, ring, middle, index. The rays do not all start or
+    # end at the same station. The thumb pivots separately across the palm.
+    rays = np.array([[-31,62,-40,110], [-17,69,-26,138], [-1,74,-4,148], [16,73,24,139]])
+    centres = np.array([a+(c-a)*np.clip((y-b)/(d-b),0,1) for a,b,c,d in rays])
+    # Blend neighbouring rays across interdigital skin. A hard nearest-ray
+    # classification would stretch a single triangle when the index extends.
+    weights = np.exp(-((centres-x)/(8.2-5.5*ease(y,80,100)))**2)
+    weights /= np.maximum(1e-40,weights.sum(axis=0))
+    knuckle, base, tip, end = rays.T @ weights
+    centre = (centres*weights).sum(axis=0)
+    thumb = ease(x,23,35)*ease(z,10,20)
+    fingers = 1-thumb
+    long = ease(y,base-5,end-6)*fingers
+    pad = ease(y,base+1,base+19)*fingers
+    dorsal = 1-ease(z,-4,4)
+    tendon = np.zeros_like(x)
+    valley = np.zeros_like(x)
+    for a,b,c,d in rays:
+        line = a*(.50+np.clip(y/b,0,1)*.50)
+        tendon += bell(x-line,3.7) * bell(y-37,32)
+        valley += bell(x-line+6,3.6) * bell(y-42,29)
+    condyle = bell(y-base+1,6.2)*bell(x-knuckle,6.8)*dorsal
+    # Gather the metacarpals at rest. Preserve the width of each distal pad.
+    xx = x - .295*(centre+4)*long + (x-centre)*.13*pad - 3*thumb
+    zz = z - 1.55*condyle - .92*tendon*dorsal + .42*valley*dorsal
+    zz += (z-3)*.15*pad
+    # Bony heads of the phalanges and their narrower shafts. Keep the two
+    # crease coordinates in millimetres so the shader need not infer finger
+    # position from the changing orientation of a curled hand.
+    proximal = y-base-(end-base)*.456
+    distal = y-base-(end-base)*.745
+    joint = (.67*bell(proximal,5.5)+.43*bell(distal,3.9)-.23*bell(proximal+11,6))*pad
+    xx += joint*np.clip((x-centre)/5,-1,1)
+    zz -= joint*dorsal
+    ridges = np.column_stack((x-centre,proximal,distal,pad))
+    # Nails, knuckle creases, palmar cushions and small changes of pigment.
+    # Bind the nail plate to the distal phalanx. The thumb faces laterally.
+    # The final coordinate separates the nail from the pad on the other side.
+    distal_depth = np.array([7.1,4.1,5.8,8.4]) @ weights
+    nail = np.column_stack(((x-tip)/4.3, (y-end+7.4)/5.96,
+                            (z-distal_depth+.26*(end-y))/2.5))
+    on_thumb = thumb > .5
+    nail[on_thumb] = np.column_stack(((z-31.8)/5.1, (y-76.2)/6.25, (45-x)/3))[on_thumb]
+    ridges[on_thumb] = np.column_stack((z-28, y-56, y-61, .65*ease(y,40,51)))[on_thumb]
+    nail = np.clip(nail, -4, 4)
+    line = .62*bell(y-(base+(end-base)*.46),2.0)+.49*bell(y-(base+(end-base)*.75),1.35)
+    fold = line * pad * (.47+.53*dorsal)
+    pigment = .80+.05*tendon*dorsal-.053*valley*dorsal-.14*fold-.12*bell(y+4,12)
+    pigment -= .11*bell(y-base,11)*(1-bell(x-knuckle,7))*(1-thumb)
+    pigment += .061*ease(zz,4,15)-.062*thumb*bell(y-53,22)
+    tone = .135*condyle+.085*long+.064*fold
+    tint = np.column_stack((pigment+.47*tone,pigment-.52*tone,pigment-.29*tone))
+    tint = np.clip(tint,0,1)
+    # Bend from the fingertip back to the knuckle, rotating cross sections
+    # through each hinge. Smoothing weights cover only a few mm around it.
+    def curl_fingers(angles):
+        px, py, pz = xx.copy(), y.copy(), zz.copy()
+        for station, depth, bends in zip((.745, .456, 0), (4, 2, .4), angles):
+            joint = base + (end-base)*station
+            angle = np.deg2rad(bends @ weights) * ease(y,joint-6,joint+6)*fingers
+            cos, sin = np.cos(angle), np.sin(angle)
+            dy, dz = py-joint, pz-depth
+            py, pz = joint+dy*cos-dz*sin, depth+dy*sin+dz*cos
+        return px, py, pz
+
+    def export(px, py, pz):
+        return np.column_stack((side*px, -py*(1+.121*ease(y,-14,59)), pz*1.047))*.001
+
+    def pose(flexion, point=False):
+        px, py, pz = curl_fingers(np.outer([38,69,52], flexion))
+        # Opposition of the thumb on a grip. Let it fall slightly toward the
+        # forefinger when the palm opens to present an idea.
+        oppose = np.mean(flexion)
+        distal = thumb*ease(y,34,79)
+        px -= (5+18*oppose)*distal
+        px += (1.4 if point else 3*oppose)*fingers*long
+        py -= 4*oppose*distal
+        pz += (2+13*oppose)*distal
+        # Fit the casting rig. Physical lengths and hand width are independent.
+        return export(px,py,pz)
+
+    def handshake():
+        # The fingers wrap the hypothenar edge of a second palm. Give the
+        # index room above the other three and bring the thumb across the
+        # back of the receiving hand, clear of the web between the digits.
+        px, py, pz = curl_fingers(np.array([
+            [32.9, 31.1, 31.5, 22.6],  # distal, little through index
+            [53.7, 69.4, 67.7, 47.2],
+            [32.2, 46.9, 33.4, 16.7],
+        ]))
+        digits = [px, py, pz]
+        root = [26,30,16]
+        for turn, axis, pivot in [(50.5,2,[34,61,31]), (-28.5,2,root), (20.2,0,root), (2.7,1,root)]:
+            angle = np.deg2rad(turn) * thumb * ease(y,pivot[1]-11,pivot[1]+9)
+            c, s = np.cos(angle), np.sin(angle)
+            m, n = (axis+1)%3, (axis+2)%3
+            p, q = digits[m]-pivot[m], digits[n]-pivot[n]
+            digits[m] = pivot[m]+p*c-q*s
+            digits[n] = pivot[n]+p*s+q*c
+        digits[0] += 1.45*long*fingers
+        return export(*digits)
+    rest = pose([.102,.061,.047,.023])
+    relaxed = pose([.54,.46,.365,.26])
+    grip = pose([.97,.98,.93,.87])
+    # Close the thumb over the curled index. Pivot at the base so that the
+    # tip clears the distal joint without lengthening the thumb.
+    angle = np.deg2rad(11.7)*thumb*ease(y,30,52)
+    c, s = np.cos(angle), np.sin(angle)
+    a, b = -grip[:,1]-.040, grip[:,2]-.016
+    grip[:,1] = -a*c+b*s-.040
+    grip[:,2] = a*s+b*c+.016
+    indicate = pose([.75,.71,.67,.022], True)
+    # Keep the pads of the index, middle and ring fingers on the same
+    # contact plane when the two hands meet. The little fingers fall away.
+    steeple = pose([.30,.1464,.0847,.129])
+    steeple[:,2] += .00466*thumb*ease(y,31,68)
+
+    # The thumb opposes the curved index for a precision gesture. In an
+    # open hand the thumb releases and the outer fingers spread laterally.
+    pinch = pose([.44,.38,.29,.748])
+    pinch[:,0] -= side*.0054*thumb*ease(y,31,68)
+    pinch[:,2] += .0064*thumb*ease(y,31,74)
+    present = pose([.30,.16,.036,.079])
+    fan = np.array([-16.5,-6,1,12]) @ weights
+    present[:,0] += side*.001*(fan*long+15*thumb*ease(y,32,78))
+    present[:,2] -= .007*thumb*ease(y,34,78)
+    faces = np.vstack((quad[:,[0,1,2]],quad[:,[0,2,3]]))
+    a,b,c = rest[faces].transpose(1,0,2)
+    if np.sum(a*np.cross(b,c)) < 0:
+        faces = faces[:,::-1]
+    shapes = {
+        "relax":relaxed, "grip":grip, "indicate":indicate, "handshake":handshake(),
+        "steeple":steeple, "pinch":pinch, "present":present,
+    }
+    if side < 0:
+        # The palm rests across a curved thigh. The index finger drapes
+        # down its inside face while the little finger rests on the crown.
+        shapes["support"] = pose([.188, .218, .386, .716])
+    return rest, faces, tint, nail, ridges, shapes

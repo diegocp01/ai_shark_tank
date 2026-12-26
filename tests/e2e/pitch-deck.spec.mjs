@@ -5,10 +5,13 @@ test("HTML deck is generated, rendered in the set, synced, downloadable and rese
   const errors = [], external = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("request", request => { if (/^https?:/.test(request.url()) && new URL(request.url()).hostname !== "127.0.0.1") external.push(request.url()); });
-  await page.addInitScript(() => localStorage.setItem("ai-shark-tank:voice", "false"));
+  await page.addInitScript(() => {
+    localStorage.setItem("ai-shark-tank:voice", "false");
+    localStorage.setItem("ai-shark-tank:mutedCaptions", "false");
+  });
   await page.goto("/?quality=low&pitch=barklight");
   const response = page.waitForResponse(r => r.url().endsWith("/api/episodes") && r.request().method() === "POST");
-  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByRole("button", { name: "Watch episode", exact: true }).click();
   const { deck } = await (await response).json();
   await expect(page.locator("body")).toHaveAttribute("data-view", "show");
   await page.keyboard.press("Space");
@@ -50,7 +53,7 @@ test("HTML deck is generated, rendered in the set, synced, downloadable and rese
   await page.getByRole("button", { name: "Skip to verdict" }).press("Enter");
   await page.getByRole("button", { name: "Next pitch", exact: true }).click();
   await expect(page.locator("#stage")).toHaveAttribute("data-deck-slides", "0");
-  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByRole("button", { name: "Watch episode", exact: true }).click();
   await expect(page.locator("#stage")).toHaveAttribute("data-deck-slides", String(deck.slides.length));
   await expect(page.locator("#stage")).toHaveAttribute("data-pitch", "barklight");
   expect(errors).toEqual([]);
