@@ -1,4 +1,4 @@
-import {test,expect} from './fixtures.mjs';
+import {test,expect,waitForStudio} from './fixtures.mjs';
 
 test('reaction shots preserve the speaker, pause, and clear when replaying a decision',async ({page})=>{
   const errors=[],starts=[];
@@ -11,6 +11,7 @@ test('reaction shots preserve the speaker, pause, and clear when replaying a dec
   });
   await page.goto('/?pitch=barklight&seed=1&quality=low');
   await page.locator('#test-button').click();
+  await waitForStudio(page);
   const stage=page.locator('#stage');
   await expect(page.locator('body')).toHaveAttribute('data-playback','playing');
   await expect(stage).toHaveAttribute('data-action','teaser');

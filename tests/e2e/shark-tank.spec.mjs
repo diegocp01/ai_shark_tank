@@ -54,7 +54,7 @@ test.describe("title screen", () => {
     const assets = [];
     page.on("request", request => { if (request.url().includes("/models/")) assets.push(request.url()); });
     await page.goto("/?quality=high");
-    await page.locator("#test-button").click();
+    await enterTheTank(page);
     await expect(page.locator("#stage")).toHaveAttribute("data-quality","high");
     await expect(page.locator("#stage canvas")).toBeVisible();
     for (const file of ["lineup.png", "founders.png", "tailored.glb"]) {

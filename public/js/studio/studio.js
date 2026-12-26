@@ -13,6 +13,7 @@ import { createPortraitPanel } from "./portrait-panel.js";
 import { slideInset } from "../pitchDeck.js";
 import { CLASP, STAND_FORWARD, castFounder, chairRise, restingPose } from "./body.js";
 import { GREETING, planHandshake } from "./performance.js";
+import { softwareFrameQueue } from "./software-frames.js";
 import { firstNote } from './props.js';
 import { coverage, cutAt, motivation, performanceAt } from "./acting.js";
 import { createCharacter } from "./character.js";
@@ -107,8 +108,8 @@ export function createStudio({ mount, onFootfall }) {
   }
 
   const gl = renderer.getContext();
-  const info = gl.getExtension("WEBGL_debug_renderer_info");
-  const software = info && /SwiftShader|llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+  const queue = softwareFrameQueue(gl);
+  const software = Boolean(queue);
   const quality = requestedQuality() || (software || matchMedia("(pointer: coarse)").matches ? "low" : "high");
   // Keep the first frame responsive on CPU renderers, even with high effects selected.
   const frameInterval = 1 / (software ? 24 : quality === "high" ? 60 : 30);
@@ -780,7 +781,10 @@ export function createStudio({ mount, onFootfall }) {
 
   function drawFrame() {
     const delta = clock.getDelta();
-    if (mood === "lobby" || document.hidden || (playbackStatus === "paused" && sinceFrame !== Infinity)) return;
+    // A software renderer can spend seconds redrawing the final panel
+    // behind the results. Keep that frame until a resize, seek or replay.
+    const held = playbackStatus === "paused" || (software && playbackStatus === "finished");
+    if (mood === "lobby" || document.hidden || (held && sinceFrame !== Infinity)) return;
     sinceFrame += delta;
 
     // A small scheduling tolerance prevents a 16.6 ms refresh from
@@ -790,6 +794,7 @@ export function createStudio({ mount, onFootfall }) {
     }
 
     const cut = sinceFrame === Infinity;
+    if (queue && !queue.ready(cut)) return;
     const wallDt = Math.min(0.25, cut ? delta : sinceFrame);
     if (playbackStatus === "finished") time += wallDt;
     const dt = Math.min(0.5, time - renderedTime);
@@ -850,6 +855,7 @@ export function createStudio({ mount, onFootfall }) {
     } else {
       renderer.render(scene, camera);
     }
+    if (mood === "show") queue?.submitted();
   }
 
   return {
@@ -857,7 +863,7 @@ export function createStudio({ mount, onFootfall }) {
       // Compile the opening shot and upload the meshes behind the title.
       // The director, sound and subtitles must start together after that.
       if (mood !== "lobby" || document.hidden) return;
-      mood="show";
+      mood="priming";
       try {
         setShot("panel");
         // Start all variants together so expensive skin and garment shaders
@@ -1154,6 +1160,7 @@ export function createStudio({ mount, onFootfall }) {
     },
     setMood(next) {
       mood = next;
+      if (mood === "lobby") queue?.clear();
       renderer.setAnimationLoop(mood === "show" ? drawFrame : null);
       if (focusPass) focusPass.enabled = mood === "show" && !software;
       mount.dataset.mood = next;
@@ -1196,6 +1203,7 @@ export function createStudio({ mount, onFootfall }) {
       setShot("establishing");
     },
     destroy() {
+      queue?.clear();
       renderer.setAnimationLoop(null);
       observer?.disconnect();
       portraitInsert?.remove();

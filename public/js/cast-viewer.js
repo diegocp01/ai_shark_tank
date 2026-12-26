@@ -5,6 +5,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createCharacter } from "./studio/character.js";
 import { leadingSide } from "./studio/gesture.js";
+import { softwareFrameQueue } from "./studio/software-frames.js";
 import { stageDeal } from "./cast-deal.js";
 import { castFounder, restingPose } from "./studio/body.js";
 import { chairMaterials, loungeChair } from "./studio/set.js";
@@ -48,8 +49,8 @@ async function start() {
   // transparency before that first clear, including for a single still.
   renderer.setClearColor(0x000000,0);
   const gl = renderer.getContext();
-  const info = gl.getExtension("WEBGL_debug_renderer_info");
-  const software = info && /SwiftShader|llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+  const queue = softwareFrameQueue(gl);
+  const software = Boolean(queue);
   renderer.setPixelRatio(Math.min(devicePixelRatio, software ? 1 : 2));
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = .96;
@@ -389,20 +390,10 @@ async function start() {
 
   const words = ["Welcome", "to", "the", "tank", "what", "are", "your", "sales"];
   let previousWord = -1;
-  let pending = null, nextIdle = 0;
   renderer.setAnimationLoop(() => {
     const now = clock.getElapsedTime();
     if (document.hidden || !visible.length || windows.length !== visible.length || (!dirty && now - lastFrame < 1/30)) return;
-    // Five software-rendered portraits can cost more than a full second.
-    // Keep at most one draw in flight so stale poses never queue in front
-    // of a click. Leave a little time for input after a slow idle frame.
-    if (pending) {
-      if (gl.clientWaitSync(pending, 0, 0) === gl.TIMEOUT_EXPIRED) return;
-      gl.deleteSync(pending);
-      pending = null;
-      nextIdle = now + Math.min(.25, (now - lastFrame) * .35);
-    }
-    if (!dirty && !deal && now < nextIdle) return;
+    if (queue && !queue.ready(dirty || Boolean(deal))) return;
     const still = deal ? !deal.playing : frame === "hands" || (reducedMotion.matches && mode !== "talk");
     if (still && !dirty) return;
     const dt = Math.min(.1, now - lastFrame);
@@ -438,7 +429,7 @@ async function start() {
         person.root.visible = false;
       }
     });
-    if (software) pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    queue?.submitted();
     previousWord = word;
   });
 }
