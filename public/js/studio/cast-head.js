@@ -224,7 +224,7 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
       // A quiet acknowledgement draws one corner and lifts the cheek
       // without holding the jaw open during the whole handshake.
       const warmth=greeting*expression;
-      const grin=expression-(p===portraits.daymond?.45:p===portraits.kevin?.26:.76)*warmth;
+      const grin=expression-(p===portraits.daymond?.45:p===portraits.kevin?.26:.60)*warmth;
       const gap = p===portraits.kevin ? 0 : p===portraits.mark ? .32 : p===portraits.daymond ? .33 : .21;
       const open = mouth + (1-mouth) * grin * gap * (1-.9*greeting);
       const close = Math.max(blink,.169*expression,narrow);
@@ -239,8 +239,8 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
       keys[7]=inquiry;
       keys[8]=bite;
       keys[9]=open*round;
-      keys[10]=Math.min(1,asym+.38*warmth)*(1-.73*round)*(1-.62*grin);
-      keys[11]=Math.min(1,cheek+.4*asym+.6*narrow+.38*warmth);
+      keys[10]=Math.min(1,asym+.52*warmth)*(1-.73*round)*(1-.62*grin);
+      keys[11]=Math.min(1,cheek+.4*asym+.6*narrow+.54*warmth);
       gaze(yaw,pitch);
       speak(open,grin,round);
     },

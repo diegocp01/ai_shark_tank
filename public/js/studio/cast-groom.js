@@ -304,8 +304,11 @@ function scalp(p,name,sample,surface,mat,shape) {
       const curlOver=Math.exp(-(((z+96)/104)**2))*topFade;
       if(wave) {
         const arc=Math.exp(-(((z-52)/64)**2));
+        // The crest runs off-centre. Let the sides fall away above
+        // the temples so the forward sweep has no flat corners.
+        const slope=ramp(Math.abs(x+16),28,133);
         crest+=15*curlOver+(arc*14-15*ramp(z,62,123))*topFade*(1-ramp(t,.53,.97))
-          +1.84*topFade*wavelet*fade;
+          +(2.26*wavelet-15*slope)*topFade*fade;
       }
       z-=rise*brush*.28;
       x-=rise*brush*.27;
@@ -344,7 +347,7 @@ function scalp(p,name,sample,surface,mat,shape) {
     const volume=crown*(4+part*(11+.043*x+2*Math.sin(x*.16+z*.041)));
     const feather=swept?Math.max(ends,.81*ramp(t,.872,1)*(1-ramp(f,.92,1.3))):ends;
     return {x,y:y-(grey ? 0 : 2*root)-styled*1.2-volume-crest,z,s:grey?x*.26:s,t:grey?110+.08*y:texY,patch:chart,comb,fade:feather,anchor,
-      light:lerp(wave?.46:1,grey ? .9 : (wave?.38:.84)+.18*tone,ramp(f,.56,1.4))*(1-crown*(.10+.33*(1-part)))};
+      light:lerp(wave?.414:1,grey ? .9 : (wave?.314:.84)+.18*tone,ramp(f,.56,1.4))*(1-crown*(.10+.33*(1-part)))};
   }
   // The first few millimetres of height sweep a large radius around
   // the crown. A linear descent lets a distant triangle pass through
@@ -940,7 +943,8 @@ export function dressPanelHair({p,name,group,mat,shape,skeleton,sample,surface})
   }[name] || [0x1b1110,0x412b21,0x584035,0x61463c,0x774d38];
   const fibres=()=>{
     const tone=new THREE.Color(swatches[Math.floor(rand()*swatches.length)]).toArray();
-    return p.study ? tone.map((x,i)=>x*p.hairTint[i]) : tone;
+    const dye=name==='broad' && p.style==='short' ? .63 : 1;
+    return p.study ? tone.map((x,i)=>x*p.hairTint[i]*dye) : tone;
   };
   const fine=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:name==='lori'?.23:.31,depthWrite:false});
   fine.onBeforeCompile=fibreShader;
