@@ -38,17 +38,18 @@ const stance = {
 const fit = {
   // Bicep, sleeve (at cuff) and shoulder padding vary independently. Girth
   // and taper apply to the torso, so the waist never changes the arm size.
-  // Sternum height and abdominal projection are in metres in the pattern.
+  // Sternum height, abdominal projection and forward displacement of
+  // the joint under the occiput from the collar are in metres.
   kevin:   { width:.978, height:1.022, depth:1.14, girth:1.085, taper: .087, chest:.012, sternum:.317, abdomen:.019, sleeve:1.03, bicep:1.008, pad:.91,
-    leg:1.035, hip:.096, thigh:1.07, ankle:.057, shoe:1, spread:.072, stance:.041, tilt:-.018, skull:[1.070,1.025,1.04], rise:-.001 },
+    leg:1.035, hip:.096, thigh:1.07, ankle:.057, shoe:1, spread:.072, stance:.041, tilt:-.018, skull:[1.070,1.025,1.04], rise:.004, projection:.030 },
   daymond: { width:1.022, height:.952, depth:1.185, girth:1.082, taper:-.057, chest:.025, sternum:.309, abdomen:.016, sleeve:1.055, bicep:1.016, pad:1,
-    leg:.971, hip:.098, thigh:1.115, ankle:.057, shoe:.975, spread:.166, stance:.058, tilt:.013, skull:[1.068,1.023,1.054], rise:-.002 },
-  mark:    { width:1.066, height:1.116, depth:1.06, girth:.977, taper:-.082, chest:.019, sternum:.326, abdomen:.007, sleeve:.99, bicep:.947, pad:.72,
-    leg:1.122, hip:.095, thigh:1.014, ankle:.057, shoe:1.09, spread:.009, stance:.077, tilt:.03, skull:[1.073,1.019,1.065], rise:.000 },
+    leg:.971, hip:.098, thigh:1.115, ankle:.057, shoe:.975, spread:.166, stance:.058, tilt:.013, skull:[1.068,1.023,1.054], rise:.002, projection:.027 },
+  mark:    { width:1.066, height:1.116, depth:1.121, girth:1.022, taper:-.059, chest:.033, sternum:.326, abdomen:.024, sleeve:1.015, bicep:.972, pad:.74,
+    leg:1.122, hip:.095, thigh:1.014, ankle:.057, shoe:1.09, spread:.009, stance:.077, tilt:.03, skull:[1.073,1.008,1.095], rise:.004, projection:.032 },
   lori:    { width:.842, height:.97, depth:.994, girth:1.0, taper:-.177, chest:.051, sternum:.281, abdomen:.005, sleeve:.866, bicep:.756, pad:.12,
-    leg:.995, hip:.085, thigh:.947, ankle:.095, shoe:1, spread:-.036, stance:.008, tilt:-.023, skull:[1.069,1.004,1.03], rise:.001 },
+    leg:.995, hip:.085, thigh:.947, ankle:.095, shoe:1, spread:-.036, stance:.008, tilt:-.023, skull:[1.069,1.004,1.03], rise:.007, projection:.021 },
   barbara: { width:.794, height:.933, depth:.932, girth:1.01, taper:-.126, chest:.035, sternum:.275, abdomen:.009, sleeve:.94, bicep:.784, pad:.84,
-    leg:.949, hip:.083, thigh:.892, ankle:.095, shoe:.948, spread:-.09, stance:.015, tilt:.011, skull:[1.039,.991,1.01], rise:-.008 },
+    leg:.949, hip:.083, thigh:.892, ankle:.095, shoe:.948, spread:-.09, stance:.015, tilt:.011, skull:[1.039,.991,1.01], rise:-.002, projection:.024 },
 };
 
 export function buildFor(look,seed=1) {
@@ -65,11 +66,12 @@ export function buildFor(look,seed=1) {
   const palm=slim?[.934,.957,.93]:[1.024,1.056,1.03];
   return {
     width:(slim?.844:.979)+frame, height:(slim?.996:1.061)+length*.63,
-    depth:(slim?.957:1.035)+frame+.45*mass, girth:1+frame*.7+mass, taper:(slim?-.1:-.036)+frame+.75*mass,
-    chest:slim?.021:.012, sternum:slim?.288:.312, abdomen:.007+.067*mass, sleeve:(slim?.934:1)+frame, leg:(slim?.986:1)+length,
-    bicep:(slim?.84:.954)+frame+.61*mass, pad:look.top==='dress'||look.top==='turtleneck'?.15:.77,
+    depth:(slim?.957:1.035)+frame+.45*mass, girth:1+frame*.7+mass, taper:(slim?-.124:-.068)+frame+.79*mass,
+    chest:slim?.027:.021, sternum:slim?.288:.312, abdomen:.007+.067*mass, sleeve:(slim?.934:1)+frame, leg:(slim?.986:1)+length,
+    bicep:(slim?.84:.906)+frame+.61*mass, pad:look.top==='dress'||look.top==='turtleneck'?.15:.77,
     hip:slim?.085:.092, thigh:(slim?.944:1)+frame+.71*mass, heel, ankle:heel?.095:.057, shoe:slim?.97:1,
-    spread:0, stance:slim?.014:.051, tilt:0, skull:slim?[1.036,1,1]:[1.075,1.012,1.04], rise:.004,
+    spread:0, stance:slim?.014:.051, tilt:0, skull:slim?[1.036,1,1]:[1.075,.99,1.101],
+    rise:.008+.003*carriage, projection:(slim?.022:.026)-.0025*carriage,
     shift:slim?-.027:.019, step:slim?.063:-.050, turnout:(slim?.134:.165)+.036*carriage, turn:slim?-.08:.054,
     arm:(slim?.299:.312)*(1+reach), forearm:(slim?.238:.259)*(1+.63*reach+.37*length),
     stoop:(slim?.045:.067)+.013*carriage, slope:(slim?.012:.016)+.004*carriage,
@@ -625,6 +627,8 @@ export function solveLeg(body,lateral,step,down,yaw,sole) {
 }
 
 export const STAND_FORWARD = .42;
+// Standing marks, the clasp and the camera share the same centre line.
+export const CLASP = { reach: .433, height: 1.039 };
 
 // Find the floor with each foot, bring the shoulders over the knees, then
 // lift and unfold. The pelvis and the stage use the same transfer clock.

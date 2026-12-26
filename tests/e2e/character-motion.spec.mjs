@@ -286,7 +286,7 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
   const results = await page.evaluate(async profiles => {
     const THREE = await import('three');
     const {createCharacter} = await import('/js/studio/character.js');
-    const {buildFor, restingPose, SEAT} = await import('/js/studio/body.js');
+    const {buildFor, restingPose, SEAT, CLASP} = await import('/js/studio/body.js');
     const {gripFrame} = await import('/js/studio/performance.js');
     const {motivation,performanceAt} = await import('/js/studio/acting.js');
     const point = new THREE.Vector3();
@@ -530,18 +530,45 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
           gripError=Math.max(gripError,wrist.distanceTo(goal));
         }
       }
+      // The actual deal has both actors reaching the same station on the
+      // centre line. Check each build at both extremes of the pump.
+      mark.set(0,CLASP.height,CLASP.reach);
+      actor.setHandshake(true,mark);
+      const neck=root.getObjectByName('actor-neck');
+      const atlas=root.getObjectByName('actor-head');
+      const sight=new THREE.Vector3(0,1.62,2*CLASP.reach-.114);
+      actor.setLookTarget(sight);
+      let collarError=0,sightError=0;
+      for (const beat of [0.5,1.5]) {
+        const time=(24+beat)*Math.PI/7.6;
+        actor.update(1/30,time,true);
+        checkLengths();
+        const goal=offset.clone().applyQuaternion(root.quaternion).add(mark);
+        goal.y+=Math.sin(time*7.6)*.017;
+        const wrist=root.getObjectByName('actor-handR').getWorldPosition(point);
+        gripError=Math.max(gripError,wrist.distanceTo(goal));
+        const skull=root.getObjectByName('actor-skull');
+        const line=sight.clone().sub(skull.getWorldPosition(point));
+        line.applyQuaternion(skull.getWorldQuaternion(new THREE.Quaternion()).invert());
+        sightError=Math.max(sightError,Math.abs(Math.atan2(line.y,line.z)));
+        const joint=atlas.getWorldPosition(point).sub(neck.getWorldPosition(new THREE.Vector3()));
+        joint.applyQuaternion(neck.getWorldQuaternion(new THREE.Quaternion()).invert());
+        collarError=Math.max(collarError,Math.abs(joint.length()-.105),Math.abs(joint.z-measurements.projection));
+      }
       const {morphTargetDictionary:poses,morphTargetInfluences:weights}=hands[1];
       const grip={clasp:weights[poses.handshake],write:weights[poses.write],invalid:Object.hasOwn(weights,'undefined')};
       actor.setHandshake(false);
       actor.update(.033,10,true);
       grip.released=weights[poses.handshake];
-      return {name,rest,open,contact,fingertips,raised,spread,closed,turns,exchange,stretch,gripError,grip,chinDrift,detail,cornerGap,beard,
+      return {name,rest,open,contact,fingertips,raised,spread,closed,turns,exchange,stretch,gripError,collarError,sightError,grip,chinDrift,detail,cornerGap,beard,
         joints:hands.map(m=>m.skeleton.bones.length)};
     }));
   }, SHARK_PROFILES.map(s => s.look));
   for (const r of results) {
     for(const gap of r.fingertips) expect(Math.abs(gap),'steeple at the midline').toBeLessThan(.001);
     expect(r.stretch,r.name+' upper arm and forearm lengths').toBeLessThan(1e-6);
+    expect(r.sightError,r.name+' faces the partner at eye level').toBeLessThan(.032);
+    expect(r.collarError,r.name+' skull remains seated on the neck').toBeLessThan(1e-6);
     expect(r.gripError,r.name+' handshake during the pump').toBeLessThan(.001);
     expect(r.grip.invalid,r.name+' all finger targets are named').toBe(false);
     expect(r.grip.clasp,r.name+' wraps fingers around the other palm').toBe(1);
@@ -662,9 +689,9 @@ test('every scripted founder reaches the shared grip without stretching and rele
   const results=await page.evaluate(async pitches=>{
     const T=await import('three');
     const {createCharacter}=await import('/js/studio/character.js');
-    const {castFounder,buildFor}=await import('/js/studio/body.js');
+    const {castFounder,buildFor,CLASP}=await import('/js/studio/body.js');
     const {gripFrame}=await import('/js/studio/performance.js');
-    const mark=new T.Vector3(0,1.04,.35);
+    const mark=new T.Vector3(0,CLASP.height,CLASP.reach);
     const clock=t=>Math.sin(t*7.6)*.017;
     const results=[];
     for(const pitch of pitches) {

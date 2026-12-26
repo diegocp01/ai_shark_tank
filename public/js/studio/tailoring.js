@@ -46,7 +46,7 @@ function weave(body,x,y,z,arm,open) {
   const centre=.20+.017*ramp(y,-.06,.243);
   const upper=bell(y-.279,.115);
   const size=lerp(body.sleeve,body.bicep,ramp(y,.072,.231));
-  const sleeve=(size-1-.13*bell(y-.16,.075)-.054*bell(y-.314,.084)
+  const sleeve=(size-1-.074*bell(y-.16,.075)-.069*bell(y-.314,.084)
     -.024*bell(y-.05,.084)+.052*(1-ramp(y,-.088,-.052)))*arm;
   const inner=bell(a-.136,.04)*bell(y-.275,.084);
   // Cloth lies over the plane of the sternum and spans the rib cage.
@@ -78,12 +78,24 @@ function weave(body,x,y,z,arm,open) {
   // Preserve the deltoid and triceps while the cloth draws in above
   // the elbow. The change in radius dies out before the forearm.
   const deltoid=bell(y-.349,.051);
-  const muscle=arm*(.096*deltoid+.071*bell(y-.245,.050)-.044*bell(y-.189,.032));
+  const muscle=arm*(.044*deltoid+.028*bell(y-.245,.048)-.018*bell(y-.189,.038));
   width+=muscle*(a-centre);
   width+=wrinkle*(a-centre)*18;
   width+=forearm*(a-centre)*21;
   let depth=z+z*spread+(z+.004)*sleeve;
-  depth+=muscle*(z+.006);
+  // Front and back of the sleeve have different ease. The biceps
+  // peak above the crease. A straighter run of cloth covers the triceps.
+  depth+=muscle*(z+.006)-arm*(z+.006)*(.053*upper+.066*bell(y-.211,.064));
+  const hinge=arm*ramp(a,.187,.244);
+  const shear=y-.252+.46*z+.12*(a-.226)+.007*side;
+  const ridgeFold=bell(shear,.019)-.9*bell(shear-.022,.012);
+  const valley=bell(shear+.059-.74*z,.013)-.81*bell(shear+.079-.74*z,.01);
+  const scye=bell(y-.31,.061)*bell(a-.214,.054);
+  const pullBack=y-.341-.57*(a-.187)+.312*z-.011*side;
+  const backFold=(bell(pullBack,.014)-.82*bell(pullBack+.018,.011))*scye;
+  const rumple=(.0054*ridgeFold+.0041*valley)*hinge+.0045*arm*backFold;
+  width+=rumple;
+  depth+=(.003*backFold*torso+ramp(-z,.012,.062)*rumple)*-.79;
   depth+=front*torso*(chest+abdomen-.007*hollow-(fitted?.008:.003)*under);
   depth+=arm*(.0046*bell(y-.241,.053)*front-.0038*bell(y-.286,.076)*(1-front));
   depth+=front*torso*(body.taper*.14*waist+.006*bell(y-.158,.16));
@@ -95,7 +107,15 @@ function weave(body,x,y,z,arm,open) {
   const dorsal=ramp(-z,.026,.142);
   const bow=bell(y-.288,.133)*(.017+.036*(body.girth-1));
   const nape=bell(y-.409,.036)*.0056;
-  depth+=torso*dorsal*(.021*bell(y-.132,.147)+.021*bell(y+.117,.082)+bow+nape);
+  depth+=torso*dorsal*(.029*bell(y-.11,.098)+.015*bell(y+.117,.082)+.51*bow+nape);
+  // Fold the back into the waist with two unequal diagonal ripples
+  // between the side darts. Keep ease over the blades and hips.
+  const waistLine=y-.141+.39*a+.007*side+.015*Math.sin(11*x);
+  const flanks=torso*ramp(-z,.051,.098)*bell(a-.104,.068);
+  const drag=bell(waistLine,.02)-.65*bell(waistLine-.024,.011);
+  const lower=bell(waistLine+.029+.31*a,.018)-.61*bell(waistLine+.049+.31*a,.012);
+  depth+=flanks*(.008*drag+.006*lower);
+  width-=flanks*(.0055*drag+.0032*lower);
   // The two side panels are suppressed at the waist. Fabric spanning the
   // shoulder blades pulls into a diagonal fold above each rear dart.
   const scapula=bell(y-.337,.113)*bell(a-.105,.058);
@@ -103,7 +123,7 @@ function weave(body,x,y,z,arm,open) {
   const foldBack=y-.227-.72*(a-.112)+.008*side;
   const diagonal=bell(a-.13,.057)*(bell(foldBack,.019)-.61*bell(foldBack-.024,.023));
   depth+=torso*ramp(-z,.035,.116)*(
-    -.0066*scapula+.0038*backDart+.0041*diagonal+.0029*bell(a,.012));
+    -.009*scapula+.005*backDart+.0081*diagonal+.0037*bell(a,.012));
   // Compression at the elbow, front darts and soft diagonal drape down
   // from the armhole. These also break up the highlight on smooth sleeves.
   const dart=bell(a-(.099+.07*y),.0055)*bell(y-.18,.145);
@@ -132,8 +152,8 @@ function weave(body,x,y,z,arm,open) {
   // Carry the line from the trapezius to the sleeve seam. The old
   // shoulder pad peaked beyond the joint when the humerus rotated.
   const trap=bell(a-.132,.055)*ramp(y,.348,.442);
-  const shoulderLift=cap*(.006-body.slope*ramp(a,.078,.238))+
-    (.009+.005*body.pad)*trap+body.pad*(pad*.003+(.003*roping-.001*join)*ramp(y,.348,.429));
+  const shoulderLift=cap*(.002-body.slope*ramp(a,.078,.238))+
+    (.003+.003*body.pad)*trap+body.pad*(pad*.008+(.006*roping-.002*join)*ramp(y,.348,.429));
   width+=body.pad*(cap*.002+.0074*bell(a-.228,.029)*ramp(y,.366,.414));
   const ridge=bell(arm-.577,.103)*ramp(y,.27,.396);
   const seam=.0031*bell(arm-.45,.083)+.0016*join;

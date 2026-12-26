@@ -593,6 +593,7 @@ export async function installPortrait({ head, look, materials, seed, stillNeeded
   const pivot = head.parent, neck = pivot.parent, socket = neck.parent;
   const bindPosition = new THREE.Vector3().copy(neck.position).add(pivot.position).add(head.position)
     .addScaledVector(group.position,head.scale.y);
+  bindPosition.z -= pivot.position.z;
   const bindFrame = new THREE.Matrix4().compose(bindPosition,new THREE.Quaternion(),
     new THREE.Vector3().multiplyVectors(head.scale,group.scale));
   neckBase.matrixAutoUpdate = false;

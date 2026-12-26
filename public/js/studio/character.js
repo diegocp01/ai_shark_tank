@@ -770,8 +770,12 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
   const socket = group(spine, [0, .47, .005]);
   socket.scale.set(1, 1, 1).divide(spine.scale);
   const neck = group(socket);
-  const headPivot = group(neck, [0, 0.105, 0]);
-  const head = group(headPivot, [0, .055 + body.rise, -.009]);
+  // Set the atlas joint ahead of the collar. Preserve the cervical
+  // length and overall stature when varying the slope of the nape.
+  const projection = person ? body.projection : 0;
+  const height = Math.sqrt(.105**2 - projection**2);
+  const headPivot = group(neck, [0, height, projection]);
+  const head = group(headPivot, [0, .16 + body.rise - height, -.009]);
   head.scale.set(...body.skull);
   let face;
   const limbs = {};
@@ -1184,7 +1188,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       // when listening. Release the weight before reaching or standing.
       const settle=seatBlend*(1-acting.reach)*(1-think)*(1-state.reach)*(1-(transfer?.lean??0));
       const forward=person==='lori'?.076:person==='daymond'?.052:0;
-      const incline = settle*(forward+.082*exchange) + acting.slump*(seatBlend+planted*.36)+body.stoop*(planted+.58*seatBlend)+.064*state.reach+transferLean;
+      const incline = settle*(forward+.082*exchange) + acting.slump*(seatBlend+planted*.36)+body.stoop*(planted+.58*seatBlend)+.084*state.reach+transferLean;
       const emphasis = gesture*.055+think*.034;
       // Keep the supporting shoulder over the armrest through a turn.
       // Otherwise rolling both actors inward lifts the far elbow off its pad.
@@ -1194,10 +1198,17 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       // The tall sitter carries part of his weight on his left elbow.
       // Shift the rib cage toward that armrest before solving either arm.
       const supportLean = person==="mark" ? .053*seatBlend*(1-.76*talking)*(1-think)*(1-state.reach) : 0;
+      // Turn the right shoulder into the grip. Counter-rotate at the neck
+      // to maintain eye contact while leaving the feet on their marks.
+      // Even a sitter whose right shoulder rested behind the left
+      // needs it in front at contact, especially at the lowest point.
+      const shoulderTurn=Math.max(person==="mark"?.148:.045,.145-body.turn);
+      const present=body.turn*planted+shoulderTurn*state.reach;
       apply("spine", current.spine, [incline + breath + state.strideStrength * .06 + listenNod * .6 + emphasis,
-        acting.turn*seatBlend + state.chestYaw + walkArm * .14 + gesture * .048 + body.tilt*seatBlend + body.turn*planted,
+        acting.turn*seatBlend + state.chestYaw + walkArm * .14 + gesture * .048 + body.tilt*seatBlend + present,
         counterweight - supportLean + body.tilt*.68*seatBlend + Math.sin(t * .69) * .007 + gesture * .018 + body.shift*.86*planted]);
-      apply("neck", current.neck,[-.8*incline-.5*emphasis,-body.turn*planted,-body.shift*.71*planted-.48*counterweight+.48*supportLean]);
+      const leanWithChest=.33*(incline-transferLean)+(person==="mark"?.048:0)*state.reach;
+      apply("neck", current.neck,[leanWithChest-.8*incline-.5*emphasis,-present,-body.shift*.71*planted-.48*counterweight+.48*supportLean]);
       const legBlend = (1-seatBlend)*THREE.MathUtils.smoothstep(state.strideStrength+action.crouch,0,.88);
       for (const [side, step] of [["L", gait.left], ["R", gait.right]]) {
         if (path) {
@@ -1271,7 +1282,8 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       pitch = Math.max(-0.45-.32*acting.down, Math.min(0.45, pitch));
       const gazeBlend = snap ? 1 : 1 - Math.exp(-dt * 5);
       state.headYaw += (yaw * 0.78 - state.headYaw) * gazeBlend;
-      state.headPitch += (pitch * 0.6 - state.headPitch) * gazeBlend;
+      const aim=.6+.27*state.reach;
+      state.headPitch += (pitch * aim - state.headPitch) * gazeBlend;
       // A propped cheek can't turn all the way into the near shoulder.
       // Follow the speaker with the eyes and ribcage during this pose.
       const turn=THREE.MathUtils.lerp(state.headYaw,Math.max(-.15,state.headYaw),braced);
@@ -1284,11 +1296,26 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       // Carry the remaining few degrees at the skull when the base of
       // the neck has reached its limit during a side glance.
       const remaining=exchange*(cervicalTurn-neck.rotation.y);
-      headPivot.rotation.set(-state.headPitch*.65+.136*acting.down-nod-think*.045-.025*liftBrow+.062*absorb(.81,.21)+acting.nod,
+      headPivot.rotation.set(-.56*leanWithChest-state.headPitch*.65+.136*acting.down-nod-think*.045-.025*liftBrow+.062*absorb(.81,.21)+acting.nod,
         turn*.40+remaining,acting.tip+think*.035+Math.sin(t*.7)*.008+lead*listenTilt*.049);
 
+      // During the clasp, measure the remaining sight line in skull
+      // space. The advancing shoulder tilts the neck, especially when
+      // a taller participant bends to meet the other person's eyes.
+      let eyePitch=pitch-state.headPitch,eyeYaw=yaw-turn;
+      if (state.lookTarget && reach>.001) {
+        head.getWorldPosition(scratch);
+        head.getWorldQuaternion(scratchQuat);
+        scratch.subVectors(state.lookTarget,scratch).applyQuaternion(scratchQuat.invert());
+        const dip=Math.atan2(scratch.y,Math.hypot(scratch.x,scratch.z));
+        const tuck=THREE.MathUtils.clamp(-dip*.82,-.036,.082)*reach;
+        headPivot.rotation.x+=tuck;
+        eyePitch=THREE.MathUtils.lerp(eyePitch,dip+tuck,reach);
+        eyeYaw=THREE.MathUtils.lerp(eyeYaw,Math.atan2(scratch.x,scratch.z),reach);
+      }
+
       if (face) for (const eye of face.eyes) {
-        eye.rotation.set(-(pitch - state.headPitch) * 0.7 - think * 0.35, (yaw - turn) * 0.6, 0);
+        eye.rotation.set(-eyePitch * 0.7 - think * 0.35, eyeYaw * 0.6, 0);
       }
 
       for (const palm of palms) {
@@ -1359,7 +1386,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         ? (.185+.06*Math.sin(t*1.1))*(1-.62*talking)*(1-acting.doubt)*(1-acting.startle)+.097*state.reach : .21*state.reach;
       state.smile += (Math.min(.302,smile+acting.smile) - state.smile) * blend;
       state.frown += ((state.expression === "frown" ? 0.8 : 0) - state.frown) * blend;
-      if (!skin) portrait?.update({ yaw: (yaw - turn) * (.62+.36*exchange)+sightX, pitch: pitch - state.headPitch+sightY,
+      if (!skin) portrait?.update({ yaw: eyeYaw * (.62+.36*exchange)+sightX, pitch: eyePitch+sightY,
         mouth: articulation * .80 * state.energy + acting.startle*.128*(1-talking),
         round: roundedVowel*state.energy, spread:spread*state.energy, bite:bite*state.energy, seal,
         narrow:acting.narrow, asym:acting.asym, startle:acting.startle,

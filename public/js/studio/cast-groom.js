@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addDistantCut, strandSamples } from './detail.js';
-import { beardDensity } from './cast-shape.js';
+import { beardDensity, frontAngle } from './cast-shape.js';
 const {lerp, smoothstep: ramp} = THREE.MathUtils;
 const tau = Math.PI*2;
 
@@ -124,11 +124,15 @@ function groomMaterial(map,name,p) {
 }
 
 const hairlines = {
-  mark: [[0,60],[.49,72],[.75,101],[.95,160],[1.08,190],[1.17,222],[1.23,232],[1.35,215],[1.45,211],[1.7,223],[2.1,318],[2.8,341],[3.15,348]],
+  mark: [[0,48],[.36,52],[.58,61],[.92,68],[1.077,103],[1.124,151],[1.214,183],
+    [1.32,231],[1.43,237],[1.57,209],[1.75,195],[1.91,211],[2.12,290],[2.43,316],[2.8,323],[3.15,329]],
   barbara: [[0,108],[.51,128],[.79,155],[1,193],[1.13,228],[1.48,211],[1.73,237],[2.22,320],[2.86,344],[3.15,347]],
   lori: [[0,65],[.35,79],[.62,115],[.84,164],[1.27,274],[1.63,324],[2.47,346],[3.15,370]],
   kevin: [[0,85],[1.18,128],[1.33,218],[1.53,202],[1.78,216],[2,265],[2.54,288],[3.15,305]],
 };
+const waved=[[0,79],[.42,87],[.77,112],[1.03,138],[1.13,163],[1.26,205],
+  [1.28,254],[1.37,260],[1.48,239],[1.70,213],[1.87,222],[2.04,284],
+  [2.13,324],[2.32,354],[2.59,360],[2.88,381],[3.15,383]];
 const cropped=[[0,79],[.38,83],[.62,96],[.87,123],[1.05,162],[1.14,206],
   [1.19,229],[1.26,232],[1.39,208],[1.57,212],[1.75,238],[1.99,294],
   [2.19,315],[2.42,323],[2.76,322],[2.95,328],[3.15,325]];
@@ -176,6 +180,24 @@ function napeGuide(p,{lip:{center,width},rows,points,weights,colors},line,grey) 
 // layer must evaluate the same strand at a crossing. Blending unrelated
 // phases there produces short crosswise bands as the part widens.
 const partAt = y => .205+.79*ramp(y,31,216);
+// Scattered follicles soften the cast shadow of the hair over the brow.
+// Use the same angular stations as the skull so the edge follows a turn.
+function hairlineShade(p,shape,edge) {
+  const {lip:{center,width},points,colors,jawRow}=shape;
+  for(let i=0;i<=center*2;i++) {
+    const a=frontAngle(i/center-1);
+    const temple=ramp(Math.abs(a),.47,1.36);
+    const end=edge(Math.abs(a))+2.7*Math.sin(a*32)+1.26*Math.cos(a*82);
+    for(let j=0;j<=jawRow;j++) {
+      const b=3*(i+width*j);
+      const y=p.eyeLine+(.011-points[b+1])*1000/p.mm;
+      if(y>end+32) break;
+      const occlusion=1-ramp(y,end-7,end+10+4*temple);
+      for(let k=0;k<3;k++) colors[b+k]*=1-occlusion*(.85-.35*temple);
+    }
+  }
+}
+
 function partComb(a,y) {
   const f=Math.abs(a), part=partAt(y);
   const phase=f<part ? 107*f/part : f<1.70 ? 107+142*(f-part)/(1.70-part)
@@ -186,9 +208,12 @@ function partComb(a,y) {
 function scalp(p,name,sample,surface,mat,shape) {
   const grey = name==='kevin', pixie = name==='barbara';
   const flowing = name==='lori'||p.style==='long-straight'||p.style==='bob';
-  const line = hairlines[name] || cropped;
+  const line = hairlines[name] || (name==='broad' && p.style!=='buzz' ? waved : cropped);
   const short=!grey && !flowing && p.style!=='bun';
   const buzz=p.style==='buzz';
+  const swept=name==='mark'||(name==='broad'&&!buzz);
+  const wave=name==='broad' && p.style==='short';
+  if(swept) hairlineShade(p,shape,f=>sample(line,f)[0]);
   const start = grey ? 1.34 : 0;
   const top = grey ? 89 : p.sections[0][0]+.02;
   const guide=flowing ? null : napeGuide(p,shape,f=>sample(line,f)[0],grey);
@@ -205,7 +230,8 @@ function scalp(p,name,sample,surface,mat,shape) {
       +76*ramp(crownAngle,1.84,2.96)+6*Math.sin(crownAngle*65) : top;
     const soften=short&&!buzz;
     const fringe=short?(3.2*Math.sin(a*66)+2.3*Math.cos(a*89)+2.9*Math.cos(a*15))*ramp(f,.87,1.23):0;
-    const y = lerp(hairTop,end+(pixie ? 9*u : 0)+ripple*1.35+fringe,t);
+    const temple=name==='mark'?9*Math.sin((f-.84)*12)*ramp(f,.56,1)*(1-ramp(f,1.13,1.28)):0;
+    const y = lerp(hairTop,end+temple+(pixie ? 9*u : 0)+ripple*1.35+fringe,t);
     const [left,right,front,side,back] = sample(p.sections,y);
     const sweep = (flowing ? .129 : pixie ? .48 : -.36)*Math.sin(t*2.74)-t*.164;
     const tuck=short?ramp(f,1.72,2.41)*ramp(t,.56,.98):0;
@@ -216,7 +242,7 @@ function scalp(p,name,sample,surface,mat,shape) {
     const fade = ramp(t,0,.20)*(1-ramp(t,.77,1));
     const softness=ramp(f,1.35,1.67)*ramp(t,.015,.34)*(1-ramp(t,.76,.99));
     const coil=p.style==='curly-short' ? 10+6*Math.sin(t*44+Math.sin(a*32)*3)+2*Math.cos(36*a-t*18) : 0;
-    const styled=soften ? fade*(2+3*Math.cos(12*direction))*(1-ramp(f,1.31,2.21)) : 0;
+    const styled=soften ? fade*(2+3*Math.cos(12*direction))*(1-ramp(f,1.31,2.21))*(swept?.54:1) : 0;
     const rollIn=flowing ? 4.3*ramp(t,.904,1)*ramp(f,.25,.63) : 0;
     const lift = grey ? .51+.78*softness : buzz ? 2.58+.27*ripple :
       (3.6+.62*clump+.36*ripple+coil)*root+1.32+1.1*ramp(f,1.28,1.88)+styled-rollIn;
@@ -234,6 +260,24 @@ function scalp(p,name,sample,surface,mat,shape) {
       z=lerp(z,skinZ+off*c,follow);
       anchor=weight*follow;
     }
+    // A cropped occiput turns toward the nape first. Longer hair drapes
+    // across that turn, then tucks in behind each ear. At the front lift
+    // the forelock away from the hairline, leaving the temples shorter.
+    let crest=0;
+    if(swept) {
+      const rear=ramp(-c,.01,.85);
+      const topFade=1-ramp(y,47,206);
+      const wavelet=Math.sin(14*a+7*t+1.8*Math.sin(5*t+7*a))+.56*Math.sin(27*a-9*t);
+      const lift=wave?.93:p.style==='slick'?.36:name==='mark'?.58:.63;
+      const forelock=ramp(t,0,.51)*(1-ramp(t,.51,1))*ramp(c,.31,.937);
+      const side=fade*(2.9+2.63*wavelet)*ramp(y,9,57);
+      const back=(wave?18:8)*rear*ramp(t,.13,.47)*(1-ramp(t,.855,.997));
+      const height=8+16*Math.exp(-(((z+12)/108)**2))+2.1*Math.sin(.072*z+.033*x)+1.41*Math.cos(.082*x-.024*z);
+      crest=lift*(topFade*height+forelock*((wave?8:2)+2*wavelet)+side*topFade);
+      const volume=lift*(side+forelock*(wave?6:2)+5*fade)+back;
+      x+=u*volume;
+      z+=c*volume;
+    }
     const tone = .9 + .12*Math.sin(direction*93)+.085*Math.cos(31*direction)+.047*clump;
     const s = x*(p.study?.955:.73+.27*ramp(c,.36,.80));
     const shear = t-.42*a + .12*Math.sin(a*3+t*3);
@@ -247,6 +291,13 @@ function scalp(p,name,sample,surface,mat,shape) {
     const texY=y+(pixie ? 32 : 27)*(1-ramp(y,top,top+88));
     const sideBlend=ramp(f,flowing?.26:.39,flowing?.87:1.17);
     const comb=[(direction+(a<0?tau:0))*136,y,sideBlend*(.85+.14*ramp(f,1.03,1.79))];
+    if(swept) {
+      // The temple runs back over the ear and the lower cut changes
+      // direction again. Keep the grain attached to the turning skull.
+      const away=ramp(f,.36,1.26)*(1-ramp(f,2.59,3.12));
+      comb[0]+=Math.sign(a)*away*(.47*y+12*Math.sin(5*a+.046*y));
+      comb[2]=Math.max(comb[2],.94-.27*ramp(c,.32,.92));
+    }
     if(flowing) comb[0]=partComb(a,y);
     const ends=buzz ? 1.19*ramp(t,.7-.37*ramp(f,.59,1.48),1)
       :short?1.29*ramp(f,.72,1.16)*ramp(t,lerp(.88,.74,tuck),1)
@@ -256,8 +307,9 @@ function scalp(p,name,sample,surface,mat,shape) {
     const crown=name==='lori' ? 1-ramp(y,4,117) : 0;
     const part=1-Math.exp(-((x+29+.18*z)**2)/540);
     const volume=crown*(4+part*(11+.043*x+2*Math.sin(x*.16+z*.041)));
-    return {x,y:y-(grey ? 0 : 2*root)-styled*1.2-volume,z,s:grey?x*.26:s,t:grey?110+.08*y:texY,patch:chart,comb,fade:ends,anchor,
-      light:lerp(1,grey ? .9 : .84+.18*tone,ramp(f,.56,1.4))*(1-crown*(.10+.33*(1-part)))};
+    const feather=swept?Math.max(ends,.81*ramp(t,.872,1)*(1-ramp(f,.92,1.3))):ends;
+    return {x,y:y-(grey ? 0 : 2*root)-styled*1.2-volume-crest,z,s:grey?x*.26:s,t:grey?110+.08*y:texY,patch:chart,comb,fade:feather,anchor,
+      light:lerp(wave?.64:1,grey ? .9 : (wave?.52:.84)+.18*tone,ramp(f,.56,1.4))*(1-crown*(.10+.33*(1-part)))};
   }
   // The first few millimetres of height sweep a large radius around
   // the crown. A linear descent lets a distant triangle pass through
@@ -672,11 +724,65 @@ export function facialHair(p, skin) {
 // Overlapping sections follow the scalp in 3D. Both edges and the root
 // of a section dive underneath the crown, leaving a rounded, tapered lock
 // in relief. Its finest fibres use the identical guide as the solid volume.
+// Comb in overlapping groups. The longer locks lift off the forehead,
+// change direction over the parietal ridge, then disappear into shorter
+// hair. Work in the scalp's polar chart so even the curled tips follow
+// the underlying skull and its skinning at the nape.
+function brushedLocks(p,name,at,rand) {
+  const young=p.style==='short', slick=p.style==='slick';
+  const sweep=young?1:slick?.37:.68;
+  const count=young?106:82;
+  const quiff=young?29:20;
+  function bundle(k) {
+    const fringe=k<quiff;
+    const side=k%2?1:-1;
+    const theta=fringe ? (k+rand())/quiff*1.94-.97 :
+      side*(.79+2.29*(k-quiff+rand())/(count-quiff));
+    const high=fringe || k%4<2;
+    const seed=rand()*tau;
+    const start=high?.018+.238*rand():.33+.355*rand();
+    const end=fringe ? .72+.275*rand() : Math.min(.982,start+.29+.271*rand());
+    const drift=fringe ? -.46+rand()*.67 : side*(.21+rand()*.39);
+    const angle=side*(.049+.054*rand())*sweep;
+    const width=(.057+.104*rand())*(high?1:.73);
+    const order=1.67+2.31*rand();
+    const length=(fringe?young?17:10:high?10.7:6)*(.55+.68*rand())*sweep;
+    const shade=.8+rand()*.36;
+    return (t,s,fly=0)=>{
+      const w=Math.sin(t*Math.PI),h=w**.67;
+      const turn=seed+order*t*2.5+.24*s;
+      const comb=theta+drift*(.75-t)+angle*Math.cos(turn)*h;
+      const a=comb+width*s*(.21+.79*h);
+      const c=Math.cos(a),u=Math.sin(a);
+      const v=lerp(start,end,t)+w*(.021*Math.sin(turn+.61)+s*.024);
+      const node=at(a,v);
+      const crown=1-ramp(node.y,-2,131);
+      const roll=.76+.19*Math.sin(turn+.24)+.18*Math.cos(1.7*turn+6*s);
+      const rise=h*(length*(1-.934*s*s)*roll+fly)-1.92;
+      // Crest vertically at the top, lift normal to the head at the
+      // temples and bend the end back underneath the wave in front.
+      const radial=rise*(1-.69*crown);
+      node.x+=u*radial;
+      node.z+=c*radial+Number(fringe)*length*w*(.014-.414*Math.sin(tau*t));
+      node.y-=rise*(.25+.874*crown);
+      const light=ramp(rise,-1,3);
+      node.comb=[seed*119+width*s*141+1.17*Math.sin(turn+.347*s),138*t+seed*24,
+        lerp(node.comb[2],.964,light)];
+      node.light*=lerp(.71,shade*(1.14-.25*s*s+.083*Math.cos(turn)),light);
+      node.fade+=.54*ramp(Math.abs(s),.71,1);
+      node.fade*=1-light;
+      return node;
+    };
+  }
+  return {count,bundle};
+}
+
 function shortLayers(p,name,mat,at,surface,finish,rand,paths,fibres) {
   const pixie=name==='barbara', slick=p.style==='slick', curl=p.style==='curly-short';
-  const count=pixie?56:48;
-  const across=6, down=16, pieces=[], far=[];
-  for(let k=0;k<count;k++) {
+  const brush=name==='mark'||(name==='broad'&&!curl) ? brushedLocks(p,name,at,rand) : null;
+  const count=brush?.count??(pixie?56:48);
+  const across=brush?8:6, down=brush?22:16, pieces=[], far=[];
+  function layer(k) {
     const side=k%2?1:-1;
     const fringe=k<16;
     const phase=tau*rand();
@@ -688,7 +794,7 @@ function shortLayers(p,name,mat,at,surface,finish,rand,paths,fibres) {
     const w=(.052+.098*rand())*(pixie?.83:1);
     const rise=(fringe?pixie?3.71:7.5:4.7)*(.72+.77*rand())*(slick?.57:1);
     const tone=.87+.28*rand(), bend=.014+.03*rand();
-    function lock(t,s,fly=0) {
+    return function lock(t,s,fly=0) {
       const life=Math.sin(Math.PI*t);
       const roll=phase+t*(curl?16:6);
       const angle=a+sweep*(t-.33)+bend*Math.sin(roll)
@@ -706,7 +812,11 @@ function shortLayers(p,name,mat,at,surface,finish,rand,paths,fibres) {
         lerp(node.comb[2],.88,ramp(lift,-.6,4)*(pixie&&fringe?.53:1))];
       node.light*=lerp(.94,tone*(1.07-.16*s*s),ramp(lift,-2,3));
       return node;
-    }
+    };
+  }
+  for(let k=0;k<count;k++) {
+    const lock=brush?brush.bundle(k):layer(k);
+    const phase=k*1.738;
     const patch=surface(p,mat,'Feathered layers',across,down,
       (i,j)=>lock(j/down,2*i/across-1));
     pieces.push(patch.geometry);
@@ -716,13 +826,13 @@ function shortLayers(p,name,mat,at,surface,finish,rand,paths,fibres) {
       const b=start+j*(across+1)+i,c=b+2*(across+1);
       far.push(b,c,b+2,b+2,c,c+2);
     }
-    for(let n=0;n<10;n++) {
-      const path=[], s=rand()*1.69-.845, above=.81+rand()**3*5.42;
+    for(let n=0;n<(brush?14:10);n++) {
+      const path=[], s=rand()*1.69-.845, above=.91+rand()**3*(brush?9.72:5.42);
       for(let j=0;j<=down;j++) {
         const t=j/down;
         path.push(lock(t,s+.133*Math.sin(t*7+phase),above));
       }
-      paths.push({path,width:.161+.31*rand(),shade:fibres()});
+      paths.push({path,width:.161+(brush?.47:.31)*rand(),shade:fibres()});
     }
   }
   const geometry=mergeGeometries(pieces);
@@ -868,7 +978,7 @@ export function dressPanelHair({p,name,group,mat,shape,skeleton,sample,surface})
         path.push({x:((sign<0?left:right)+lift)*Math.sin(theta),y,
           z:side+((c<0?side-back:front-side)+lift)*c});
       }
-      const grey=name==="mark" && rand()<.194 && Math.abs(a)>1.1;
+      const grey=name==="mark" && rand()<.46 && Math.abs(a)>1.04;
       const shade=grey?new THREE.Color(0xb7a89a).multiplyScalar(.4+.55*rand()).toArray():fibres();
       paths.push({path,width:.33+rand()*.51,shade});
     }
@@ -927,6 +1037,33 @@ export function dressPanelHair({p,name,group,mat,shape,skeleton,sample,surface})
         path.push(pt);
       }
       paths.push({path,width:.22+rand()*.4,shade:fibres()});
+    }
+  }
+  // Fine roots cross the boundary between the forehead and the combed
+  // volume. Start each fibre on the skull and lift it into the nearby
+  // bundle. Shorter, greying fibres turn back above the older temples.
+  if(name==='mark'||name==='broad'&&!buzz) {
+    const mature=name==='mark';
+    for(let i=0;i<960;i++) {
+      const theta=(rand()-.5)*2.94;
+      const side=Math.sign(theta), temple=ramp(Math.abs(theta),.74,1.36);
+      const phase=tau*rand(), arc=(.036+.204*rand())*lerp(-1,side,temple);
+      const length=(.127+.422*rand())*(1-.57*temple);
+      const lift=(2.69+10.11*rand()**2)*(1-.56*temple);
+      const root=(3+9*rand()**1.53+2.6*Math.sin(theta*27))*(1-.44*temple);
+      const path=[];
+      for(let j=0;j<=10;j++) {
+        const t=j*.1,w=Math.sin(Math.PI*t);
+        const a=theta+arc*t+.021*w*Math.sin(phase+t*8);
+        const pt=at(a,1-length*t);
+        const h=(lift+.82*Math.sin(phase+t*9))*w+.92-1.92*t**4;
+        pt.y+=root*(1-t)**3-h*(.81-.51*temple);
+        pt.x+=h*Math.sin(a);pt.z+=h*Math.cos(a);
+        path.push(pt);
+      }
+      const silver=mature&&rand()<.304*temple;
+      const shade=silver?new THREE.Color(0xb9aaa1).multiplyScalar(.4+.44*rand()).toArray():fibres();
+      paths.push({path,width:.18+.44*rand(),shade});
     }
   }
   if(croppedCut) shortLayers(p,name,mat,at,surface,finish,rand,paths,fibres);

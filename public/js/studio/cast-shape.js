@@ -369,7 +369,11 @@ export function sampleGrid(p, mapped, hairMaterial, name, cols, rows, sample, an
 export function sidePatch(p,angle,x,y,z) {
   const ca = Math.cos(angle);
   const temple = (p===portraits.daymond ? 1 : p===portraits.kevin ? .78 : 0) * (1-ramp(y,p.eyeLine-40,p.eyeLine+54));
-  const mix = 1-ramp(ca,.14+.10*temple,.57-.04*temple);
+  const underside=ramp(y,p.chin-103,p.chin-31);
+  const fade = 1-ramp(ca,.14+.10*temple+.139*underside,.57-.04*temple+.174*underside);
+  const recession = p===portraits.mark||p.study ? ramp(Math.abs(x),81,109)*
+    (1-ramp(y,p.eyeLine-17,p.eyeLine+18)) : 0;
+  const mix = lerp(fade,1,recession);
   // Keep this entire chart on clean skin. Interpolating coordinates across
   // the eyes would otherwise put a second eyelash under the jaw in profile.
   const height = p.study ? 135 : p===portraits.barbara ? 156 : p===portraits.lori ? 124 : p===portraits.mark ? 117 : 102;
@@ -407,22 +411,28 @@ function cervicalPoint(p,fit,a,q,rim) {
   const v=(y-low)/(high-low);
   const flared = ramp(v,.55,1);
   const taper = 1-.132*Math.sin(v*Math.PI);
-  const tendon = Math.abs(a)-(1.87-v*(open?1.98:1.64));
-  const muscle = gaussian(tendon,.22)*Math.sin(v*Math.PI);
-  const r = p.neck*(taper+.043+.025*fullness)+24*flared+7.9*muscle;
+  // A sternomastoid runs from behind each ear to the medial clavicle.
+  // Fit it to the exposed neck, independent of how far the shirt opens.
+  const descent=ramp(y-p.eyeLine,82,297);
+  const tendon = Math.abs(a)-(1.84-1.47*descent);
+  const muscle = gaussian(tendon,.253)*Math.sin(descent*Math.PI)**.68;
+  const r = p.neck*(taper+.043+.025*fullness)+24*flared+(10-2*fullness)*muscle;
   const breadth = (r-4*rear*(1-v))*(1-.08*rear*(1-ramp(v,0,.28)));
   let x = breadth*Math.sin(a)*(open?1-.29*ramp(v,.61,.82):1);
   // Carry the tissue under the mandible back to the hyoid, then turn
   // down into the throat. The fold rises towards the angle of the jaw.
   const below = y-p.chin+49*(1-Math.cos(a));
   const jaw = gaussian(a,.85)*gaussian(below+27,42+fullness*16);
-  const larynx = gaussian(a,.304)*gaussian(below-38,22);
+  // A short, nearly horizontal floor of the mouth gives way to a
+  // hollow above the thyroid cartilage. A fuller jaw softens this turn.
+  const hyoid = gaussian(a,.74)*gaussian(below-30,24)*ramp(dist,0,21);
+  const larynx = gaussian(a,.276)*gaussian(below-61,14);
   const collar = ramp(below,9,78);
   const hollow = gaussian(tendon+.28,.15)*gaussian(below-9,68);
   const skinFold = below-36-6*Math.sin(3*a+.32)+11*(1-Math.cos(a));
   const line = gaussian(skinFold,3.8)+.53*gaussian(skinFold-23,4.3);
   let z = -16 + .91*r*Math.cos(a)-11*v + (36+17*fullness)*jaw
-    + (5+2*fullness)*larynx + 9*collar*gaussian(a,.87) - 2.8*hollow - 1.05*line*fullness;
+    + (6.2+2*fullness)*larynx + 9*collar*gaussian(a,.87) - 3.8*hollow - 1.05*line*fullness;
   z+=rear*(-7.5*gaussian(v-.29,.17)+3.4*gaussian(v-.48,.17));
   const behind = ramp(Math.abs(a),1.4,1.92);
   const h=.47+(rise+sy*(.011+(p.eyeLine-y)*p.mm*.001))/height;
@@ -441,9 +451,20 @@ function cervicalPoint(p,fit,a,q,rim) {
   const fair=dist*Math.exp(-dist/9);
   x=lerp(x0,x,roll)+fair*(rim.dx-(x-x0)/extent);
   z=lerp(z0,z,roll)+fair*(rim.dz-(z-z0)/extent);
+  z-=(27-17*fullness)*hyoid;
+  const mandible=gaussian(Math.abs(a)-.96,.60);
+  const angle=mandible*ramp(dist,0,25)*gaussian(dist-37,33);
+  x-=Math.sin(a)*angle*(11-5*fullness);
+  // Under a closed collar the unseen base must taper back into the
+  // chest. Otherwise a wide neck can pierce the thinnest knit at its hem.
+  if(!open) {
+    const tuck=ramp(.493-h,0,.036);
+    x*=1-.24*tuck;
+    z=lerp(z,-11,tuck*.53);
+  }
   const t = p.study ? 486 + 116*(v-.55) : 454 + 113*(v-.49);
   const s = Math.sin(a)*Math.min(84,p.neck*.87);
-  const plane = .196*muscle-.10*hollow-.16*jaw+.072*larynx-.13*line*(.38+.62*fullness);
+  const plane = .24*muscle-.155*hollow-.16*jaw+.087*larynx-.13*line*(.38+.62*fullness);
   // Ambient contact follows the neckband from the front of the throat
   // to the raised edge behind the ear. Keep the open V in the light.
   const level=(p===portraits.lori?.496:.504)-(open?.026:.013)*face**2;
@@ -460,12 +481,15 @@ function cervicalPoint(p,fit,a,q,rim) {
 
   const drift=ramp(dist,0,39+26*behind);
   const blend=(u,v)=>lerp(u,v,drift);
-  const light=blend(rim.light,lerp(throat,nape,rear));
+  const light=blend(rim.light,lerp(throat,nape,rear))*(1-.16*angle-.15*hyoid);
   const collarY=p.eyeLine+(.011+(rise+height*(.47-level))/sy)*1000/p.mm;
   const anchor=ramp(dist,1,Math.max(32,collarY-y0+7));
+  // Turn the underside back into the chin before descending the throat.
+  // Keep the curve monotonic even in a wide open vowel.
+  const floor=dist*(.69-.33*fullness)*gaussian(dist-11,30)*gaussian(a,.74);
   const jawFollow=1-ramp(dist,0,Math.min(94,high-y0));
   return {
-    x,y,z,s:blend(rim.s,s),t:blend(rim.t,t),light,anchor,
+    x,y:y-floor,z,s:blend(rim.s,s),t:blend(rim.t,t),light,anchor,
     patch:[blend(rim.patch[0],px),blend(rim.patch[1],py),blend(rim.patch[2],mix)],
     cheek:[blend(rim.cheek[0],patch[0]),blend(rim.cheek[1],patch[1]),
       blend(rim.cheek[2],lerp(patch[2],.21+.61*ramp(y,p.eyeLine-41,p.eyeLine+76),behind)/mix)],
@@ -476,7 +500,8 @@ function cervicalPoint(p,fit,a,q,rim) {
 
 function longitude(p,a,chin) {
   const c=Math.cos(a),u=Math.sin(a);
-  const end=chin-(chin-p.eyeLine-75)*(1-c)*(.5+.245*(1+c));
+  const end=chin-(chin-p.eyeLine-75)*(1-c)*(.5+.245*(1+c))
+    +(p.occipital?.drop??0)*ramp(-c,.09,.92);
   const start=lerp(p.eyeLine+17,p.lips[3][4]+17,ramp(c,.15,.78));
   const across=.66*p.neck+40;
   const nape=p.occipital;
@@ -512,6 +537,11 @@ function longitude(p,a,chin) {
     x:u*across,z,occiput};
 }
 
+// Sample the same directions at the hairline as at the facial midline.
+export function frontAngle(f) {
+  return f*Math.PI*.5-.214*Math.sin(f*Math.PI);
+}
+
 export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) {
   const line = p.eyeLine, seam = p.lips[3][4];
   const top = p.sections[0][0], chin = p.sections.at(-1)[0]-.01;
@@ -535,7 +565,7 @@ export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) 
   const sections = rings.map(y=>section(p.sections,y));
   const columns = Array.from({length:across+nape+1},(_,i)=>{
     const f=2*i/across-1;
-    const a=i<=across ? f*Math.PI*.5-.214*Math.sin(f*Math.PI)
+    const a=i<=across ? frontAngle(f)
       : Math.PI*(.5+(i-across)/nape);
     return longitude(p,a>Math.PI?a-2*Math.PI:a,chin);
   });
@@ -565,7 +595,7 @@ export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) 
     const mastoid=ramp(.46-cos,0,.65);
     const descent=lerp(ramp(arc,.4,1),1-ramp(drop,0,Math.min(end-start,63)),mastoid);
     const x=lerp(u*((u<0 ? left:right)+sidePlane),columns[i].x+.22*u*drop,descent)
-      +u*(2.6+.57*p.planes[3])*angleOfJaw;
+      +u*(4.3+.55*p.planes[3])*angleOfJaw;
     const mask = ramp(cos,.04,.53);
     const lid = canthus(p,x);
     const mouth = mouthAt(p,x);
@@ -589,17 +619,24 @@ export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) 
     const motion = facialMotion(p,x,y,topLip,lid,j<=topLid,Math.max(ramp(cos,0,.65),ramp(z,8,94)*ramp(y,seam+15,seam+65)));
     const lowerCheek = ramp(y,line+34,line+92)*(1-ramp(cos,.31,.61));
     const [ds,dt]=p.guide && mask ? founderUV(p,x,y,lid,mouth) : [0,0];
-    const s = x * (.94+.06*ramp(cos,0,.58)-.051*lowerCheek)+mask*ds;
+    // The front study includes a swept fringe. Recede the temple into
+    // clean skin under the shorter, sculpted hairline in profile.
+    const recede=(p===portraits.mark || p.study && p.style!=='buzz') ?
+      (1-ramp(y,p.eyeLine-87,p.eyeLine-41))*ramp(Math.abs(x),46,109) : 0;
+    const s = x * (.94+.06*ramp(cos,0,.58)-.051*lowerCheek-.164*recede)+mask*ds;
     const [su,sv,blend] = sidePatch(p,theta,x,y,z);
     const cut = (p===portraits.daymond || p===portraits.kevin) ? 4 : 25;
     // At the crown all longitudes meet on the same patch of skin.
     // Ease the darker temple chart out before it pinches into a point.
     const pole=(p===portraits.daymond || p===portraits.kevin) ? 1-ramp(base,top,top+51) : 0;
-    const t = y + (cut+12*pole)*(1-ramp(base,top,top+65))+mask*dt;
+    const edge = y + (cut+12*pole)*(1-ramp(base,top,top+65))+mask*dt;
+    const bare=p===portraits.mark||p.study && p.style!=='buzz';
+    const forehead=(p===portraits.mark?111:117)+10*recede;
+    const t=bare&&edge<forehead ? forehead+.5*(forehead-edge) : edge;
     const jawShade = ramp(y,p.eyeLine+78,p.chin)*ramp(130-z,0,76);
     const stubble = p===portraits.daymond ? (.121+.053*Math.sin(x*37+y*119))
       *ramp(-cos,-.55,-.06)*ramp(y,36,125)*(1-ramp(y,187,253)) : 0;
-    const earShade=gaussian(z-5,29)*gaussian(y-p.ear[1]-4,p.ear[2]*.91);
+    const earShade=gaussian(z-(p.ear[4]??5),32)*gaussian(y-p.ear[1]-4,p.ear[2]*.91);
     const ambient = 1 - .30*ramp(-cos,-.37,.76)*(1-pole) - .38*jawShade - .17*ramp(y,p.chin-28,p.chin) - stubble-.27*earShade
       - (nasal?.shade??0);
     const cheek = cheekPatch(p,x,y,z,p===portraits.daymond

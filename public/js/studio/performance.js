@@ -218,7 +218,9 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
     axis.normalize();
     const projection = (upperLength**2 - lowerLength**2 + distance**2) / (2 * distance);
     const bend = Math.sqrt(Math.max(0, upperLength**2 - projection**2));
-    pole.set(-0.64, -1, -0.16).applyQuaternion(rootRotation);
+    // Fold from the elbow just outside the ribs. A wide lateral pole
+    // brings the sleeve forward and foreshortens the forearm on camera.
+    pole.set(-.39, -1, -.503).applyQuaternion(rootRotation);
     pole.addScaledVector(axis, -pole.dot(axis)).normalize();
     elbowGoal.copy(shoulder).addScaledVector(axis, projection).addScaledVector(pole, bend);
     aim(upper, forearm, elbowGoal, weight);

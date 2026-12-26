@@ -2,6 +2,8 @@
 // The x origin is the facial midline. Positive Z points toward the camera.
 // Each transverse section describes [height, left, right, front, side, back].
 // Eyes: iris x/y, outer and inner half-widths, upper/lower lid heights, iris radius.
+// Ear: transverse position, height, vertical radius, relief and optional
+// fore/aft centre. The centre sits farther back on a longer cranium.
 // Lips: X of centre, left/right extent, seam Y at nine stations, lip thickness,
 // jaw travel, and two independent corner lifts. Nose: tip Y, wing width, projection.
 // Nasal base: rotation of the tip, septum depth, flare along the rim.
@@ -95,18 +97,19 @@ export const portraits = {
   },
   mark: {
     center: 1329, span: [1179,1469], mm: .546, eyeLine: 212, chin: 433, neck: 108,
+    occipital: { turn:35, base:144, crest:3, drop:20 },
     eyes: [[-57.5,212,28,26,7.2,8.4,11.3],[52,211,26,25,7.4,8.6,11.2]],
-    iris: 0x77513c, nose: [270,33,48], chinPad: 15, ear: [133,268,56,17],
+    iris: 0x77513c, nose: [270,33,48], chinPad: 15, ear: [133,254,58,17,-25],
     profile: [10.1, 3.2, 15.9, 12.4, -1.7], nasalBase:[1.05,9.8,2.3], planes: [9.1, 9.4, 2.67, 5.8, 6.3, 5.9],
     lips: [1,49,50,[339,339,337,335,336,335,335,336,335],9,11,31,8,13],
     lipProfile:[6.35,3.6,2.7,4.6],
     speech: {lift:.14,falloff:.65,bias:.326,slide:3.2,corners:.3,purse:.239,upper:4.4,lower:1.5},
     lipLift:[0,-1.66,-1.04,-.76,1.25,1.54,1.84,.81,0], dental:[17.1,12.4,12.6,1.42,.056],
     sections: [
-      [-6,0,0,-20,-20,-20],[1,44,41,49,-16,-84],[15,83,78,85,-9,-125],
-      [46,122,112,132,-6,-161],[88,141,132,159,-2,-183],[134,147,144,164,3,-191],
-      [180,146,145,161,6,-192],[211,135,132,150,6,-185],[241,127,126,154,6,-166],
-      [268,126,124,155,7,-146],[309,122,119,152,15,-98],[337,117,114,153,23,-63],
+      [0,0,0,-29,-29,-29],[6,38,35,32,-27,-77],[23,78,73,86,-19,-123],
+      [51,113,105,126,-9,-159],[89,134,128,152,-7,-185],[134,144,141,164,-4,-199],
+      [180,145,143,161,0,-201],[211,135,132,150,2,-192],[241,127,126,154,2,-177],
+      [268,126,124,155,5,-153],[309,122,119,152,15,-98],[337,117,114,153,23,-63],
       [368,110,108,149,32,-33],[394,95,93,152,54,8],[416,67,66,152,77,51],
       [429,33,33,140,98,74],[434,0,0,114,114,114],
     ],
@@ -118,16 +121,17 @@ export const portraits = {
 const studies = {
   broad: {
     center:144.7, span:[2,277], mm:.552, eyeLine:226, chin:446, neck:98,
+    occipital:{turn:47, base:151, crest:4, drop:25},
     eyes:[[-56,226,24.5,27,6,7,10.8],[55,225.8,24,27,6.2,7,10.8]],
-    iris:0x61412a, nose:[295,36,51], chinPad:16, ear:[128,263,52,16],
+    iris:0x61412a, nose:[295,36,51], chinPad:16, ear:[128,266,52,16,-14],
     profile:[9.1, 1.8, 16.3, 13.6, 1.1], planes:[8, 10, 1.6, 5, 8.9, 9.5],
     lips:[2,49,48,[354,354,353,352,354,353,353,354,353],14,19,34,12,15],
     speech:{lift:.17,falloff:.84,bias:-.13,slide:-1,corners:1.4,purse:.293,upper:5,lower:3.4},
     sections:[
-      [-17,0,0,-27,-27,-27],[-10,42,46,44,-16,-86],[6,85,87,88,-11,-129],
-      [29,116,115,128,-2,-166],[68,138,134,155,0,-182],[119,140,135,162,0,-191],
-      [159,139,131,163,3,-185],[193,133,126,162,3,-177],[225,126,122,152,3,-165],
-      [252,123,120,155,9,-144],[279,119,117,156,14,-116],[314,117,114,157,21,-79],
+      [7,0,0,-38,-38,-38],[13,40,42,21,-32,-89],[30,75,77,74,-24,-133],
+      [55,104,103,112,-18,-169],[85,126,121,140,-13,-193],[122,137,132,155,-8,-206],
+      [159,139,131,161,-4,-210],[193,133,126,162,-1,-205],[225,126,122,152,1,-196],
+      [252,123,120,155,5,-178],[279,119,117,156,11,-144],[314,117,114,157,21,-79],
       [349,114,111,156,31,-42],[374,106,105,148,39,-7],[402,86,84,152,58,29],
       [424,58,55,150,78,55],[440,31,29,138,102,83],[447,0,0,116,116,116],
     ],
@@ -194,7 +198,7 @@ export function founderStudy(look,seed=1) {
     speech:{...source.speech,slide:2.1*tilt, bias:.24*bow, lift:source.speech.lift+.066*volume},
     dental:[16.3+breadth,13.1+.94*breadth,11.77+.73*breadth,1.14*tilt,.05+.023*bow],
     chinPad:source.chinPad+3.7*chin, study:true,
-    nose:[height+3.14*lid,width+3.8*temple,reach+6.6*jaw],
+    nose:[height+3.14*lid-(source===studies.broad?5.5:0),width+3.8*temple,reach+6.6*jaw],
     profile:[root+1.74*tilt,bridge+1.7*chin,radius+1.54*volume,flare+1.78*temple,1.14*slant],
     nasalBase:[1.95*chin,9.25+1.41*jaw,2.35+.98*cheek],
     style:look.hairStyle,beard:look.beard,lashes:look.lashes,neck:source.neck*(1+.055*jaw)};

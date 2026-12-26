@@ -99,14 +99,14 @@ function bindGrid(grid,material) {
 }
 
 function ears(p, parent, mat, materials) {
-  const [,cy,ry,rx]=p.ear;
+  const [,cy,ry,rx,centre=5]=p.ear;
   const unit=p.mm*.001;
   // Depth, upper setback, lobule length and ear projection. The tip
   // leans back relative to the jaw and the lobe inclines towards it.
   const [depth,tilt,lobeLength,flare]=p===portraits.kevin ? [33,7,7,1.13] :
     p===portraits.daymond ? [30,9.7,3,.84] :
     p===portraits.barbara ? [28,7.6,3,.92] :
-    p===portraits.mark ? [31.6,10,4,1.08] : [29,9,2,.93];
+    p===portraits.mark ? [34.6,10,4,1.08] : [30,9,2,.93];
   for(const side of [-1,1]) {
     const cols=88, rows=46;
     const ear=surface(p,mat,'Auricle',cols,rows+10,(i,j)=>{
@@ -137,13 +137,16 @@ function ears(p, parent, mat, materials) {
         -.27*bowl-.22*scapha-.19*fossa-.25*canal-.26*notch-.083*rimFold);
       const y=cy+ry*v-.062*ry*u+lobeLength*ramp(v,.45,.92)+side*1.18;
       const width=section(p.sections,y)[Number(side>0)];
-      const z=5+u*(depth-5.1*v)+tilt*v+3.7*lobe-2.6*hill(.77,.19,.34,.23)-1.25*tragus;
+      const z=centre+u*(depth-5.1*v)+tilt*v+3.7*lobe-2.6*hill(.77,.19,.34,.23)-1.25*tragus;
       // Turn the rim back into the head and soften the attached part
       // of the lobule. The lower curl finishes below the anti-tragus.
       const rim=(1-.44*v*v)*(1-.133*v);
       const root=ramp(u,.22,.93)*(1-.81*tragus);
       const lower=ramp(v,.60,.96);
-      const x=side*(width+(11.5-u*8.7*flare+rx*ridgeDepth)*rim
+      // Recess the attachment into the curve behind the temple. The
+      // helix keeps its projection even when the root moves posteriorly.
+      const recess=Math.max(0,5-z)*.059*(1+foldBack);
+      const x=side*(width-recess+(11.5-u*8.7*flare+rx*ridgeDepth)*rim
         -(10+5.6*lower)*r**13-6*root-31*foldBack);
       const s=side*(78+u*23-v*6);
       const light=.54+.51*curl+.38*fold+.34*crus-.35*bowl-.56*canal-.23*scapha
@@ -201,6 +204,9 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
   dressPanelHair({p,name,group,mat,shape,skeleton:skin.skeleton,sample:section,surface});
   head.add(group);
   const offset=neck.position.clone().add(pivot.position).add(head.position);
+  // The atlas joint projects forward of C7. Keep its forward travel out
+  // of the bind frame so the skin shades down into a stationary collar.
+  offset.z-=pivot.position.z;
   const bind=new THREE.Matrix4().compose(offset,new THREE.Quaternion(),head.scale);
   base.matrixAutoUpdate=false;
   const keys = skin.morphTargetInfluences;

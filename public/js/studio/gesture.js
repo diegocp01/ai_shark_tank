@@ -221,7 +221,9 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
       if(onTop) wrist.z+=.084*split;
     }
     // Release a clasped or raised support hand to clear the handshake.
-    wrist.lerp(goal.set(.256,-.102,.105).multiply(spine.scale),shake);
+    // Let the other arm hang under the shoulder as the hips move
+    // forward. A small bend keeps the wrist ahead of the jacket vent.
+    wrist.lerp(goal.set(.247,-.074,.161).multiply(spine.scale),shake);
     // The leading hand lifts on the stressed syllable, then settles.
     const point=side*(phrase.width+.060*Math.sin(accent+side));
     // A forward lean tips the chest frame toward the floor. Lift a speaking
