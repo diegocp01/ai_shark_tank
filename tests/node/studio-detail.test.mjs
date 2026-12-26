@@ -136,6 +136,28 @@ test('the nasal tip stays ahead of both wings at rest and during speech', () => 
   }
 });
 
+test('the lower lip sits behind the upper rim and follows the jaw back during speech', () => {
+  for(const [name,p] of Object.entries(portraits)){
+    const {points,deltas,lip:{width,center,row}}=cranium(p);
+    const jaw=deltas[targets.indexOf('jaw')];
+    // Measure the most forward point of each lip in the midsagittal
+    // section. Use the rest height to identify tissue even as it moves.
+    const seam=.011+(p.eyeLine-p.lips[3][4])*p.mm*.001;
+    function setback(open) {
+      const depth=[-Infinity,-Infinity];
+      for(let j=0;j*width+center<points.length/3;j++){
+        const k=3*(j*width+center), lower=Number(j>row);
+        if(Math.abs(seam-points[k+1])>p.lips[4+lower]*p.mm*.001) continue;
+        depth[lower]=Math.max(depth[lower],points[k+2]+open*jaw[k+2]);
+      }
+      return depth[0]-depth[1];
+    }
+    const rest=setback(0), speaking=setback(.8);
+    assert.ok(rest>.0002 && rest<.003,name+' upper and lower lip projection');
+    assert.ok(speaking>rest+.0007 && speaking<.005,name+' lower lip retracts with jaw');
+  }
+});
+
 test('the five mouths keep their measured contour and a separate range of jaw motion', () => {
   const movement=new Set(), contours=new Set();
   for (const [name,measurements] of Object.entries(portraits)) {

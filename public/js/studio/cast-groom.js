@@ -172,6 +172,17 @@ function napeGuide(p,{lip:{center,width},rows,points,weights,colors},line,grey) 
   };
 }
 
+// Invert the shoulder guide around the part. Both the cap and its loose
+// layer must evaluate the same strand at a crossing. Blending unrelated
+// phases there produces short crosswise bands as the part widens.
+const partAt = y => .205+.79*ramp(y,31,216);
+function partComb(a,y) {
+  const f=Math.abs(a), part=partAt(y);
+  const phase=f<part ? 107*f/part : f<1.70 ? 107+142*(f-part)/(1.70-part)
+    : lerp(249,Math.PI*136,(f-1.70)/(Math.PI-1.70));
+  return a<0?tau*136-phase:phase;
+}
+
 function scalp(p,name,sample,surface,mat,shape) {
   const grey = name==='kevin', pixie = name==='barbara';
   const flowing = name==='lori'||p.style==='long-straight'||p.style==='bob';
@@ -236,6 +247,7 @@ function scalp(p,name,sample,surface,mat,shape) {
     const texY=y+(pixie ? 32 : 27)*(1-ramp(y,top,top+88));
     const sideBlend=ramp(f,flowing?.26:.39,flowing?.87:1.17);
     const comb=[(direction+(a<0?tau:0))*136,y,sideBlend*(.85+.14*ramp(f,1.03,1.79))];
+    if(flowing) comb[0]=partComb(a,y);
     const ends=buzz ? 1.19*ramp(t,.7-.37*ramp(f,.59,1.48),1)
       :short?1.29*ramp(f,.72,1.16)*ramp(t,lerp(.88,.74,tuck),1)
       :flowing?.61*ramp(f,.58,.92)*ramp(t,.81,1):.91*ramp(t,.84,1)*ramp(f,.64,1.04);
@@ -359,7 +371,7 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
       const under=ramp(u,.35,.99);
       // Continue the same angular sections across the part. Each lock
       // leaves the crown along a different path, with no horizontal hair seam.
-      const part = .205+.79*ramp(y,31,216);
+      const part = partAt(y);
       const azimuth = sign*lerp(part,1.70,u);
       const limit = sample(hairlines.lori,Math.abs(azimuth))[0];
       const root = scalpAt(azimuth,Math.min(1,(y+8)/(limit+8)));
@@ -371,13 +383,16 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
       const rootZ = root.z+Math.cos(azimuth)*rootLift;
       const tone = (.83+.048*Math.cos(turn*184)+.024*lock+.117*Math.sin(36*turn+v*2))*
         (1-.37*under-.17*wave*ramp(y,410,589)*(1-ramp(y,689,816))-.21*sweep);
+      // The section is still within a millimetre of the crown when it
+      // first breaks through. Keep its root tone as it leaves the cap.
+      const leave = ramp(y,81+drift,221+drift);
       const rampUV = Math.max(root.patch[2], ramp(y,49+drift,200+drift-65*u));
+      const phase = (sign>0?107:tau*136-107)+sign*(u*142+wave*2.4*Math.sin(10*u+.018*y));
       return {x:lerp(rootX,sign*x,blend), y:lerp(root.y,y,blend), z:lerp(rootZ,z,blend),
         s:root.s,t:root.t,anchor,
-        patch:[p.study ? 80*Math.cos(4*turn+v) : tex,sourceY,rampUV],
-        comb:[(sign>0?107:tau*136-107)+sign*(u*142+wave*2.4*Math.sin(10*u+.018*y)),
-          y,lerp(root.comb[2],rampUV*(.68+.22*under),blend)],
-        light:lerp(root.light,tone,emergence)};
+        patch:[p.study?80*Math.cos(4*turn+v):tex,sourceY,rampUV],
+        comb:[phase,y,lerp(root.comb[2],rampUV*(.68+.22*under),blend)],
+        light:lerp(root.light,tone,leave)};
     }
     const sheet = surface(p,mat,'Shoulder waves',108,92,(i,j)=>point(i/108,j/92));
     finish(sheet);
@@ -514,7 +529,12 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
     const sway=wave*(9*Math.sin(.022*y+u*24)+5*Math.sin(y*.049+u*8));
     const offset=lock+lift+sway;
     const ear=p.study?19*ramp(y,158,235)*(1-ramp(y,323,414)):0;
-    const x=sa*(span+offset+ear-26*ramp(v,.83,1))*(1+.345*fall);
+    // Tuck the forward ends underneath the locks that fall over the ear.
+    // Without the undercut the rear sheet slices through those locks just
+    // above the shoulder when the head turns towards the conversation.
+    const undercut=21*(1-ramp(Math.min(a,tau-a),1.36,1.77))*
+      ramp(y,151,311)*(1-ramp(y,433,569));
+    const x=sa*(span+offset+ear-undercut-26*ramp(v,.83,1))*(1+.345*fall);
     const z=line+ca*(depth+offset)+.36*sway+12*fall;
     const radial=a>Math.PI?a-2*Math.PI:a;
     const root=scalpAt(radial,Math.min(1,(y+8)/(sample(hairlines.lori,Math.abs(radial))[0]+8)));

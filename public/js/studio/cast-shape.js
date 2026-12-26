@@ -162,6 +162,7 @@ function nasalRelief(p,x,y) {
 // Shape the frontal and temporal planes, including a concave orbit with
 // a convex lid wrapping the cornea. The nose has separate bridge, tip,
 // alar folds and a short columella. Relief is independent of pigment.
+const defaultLipProfile = [7.45,2.36,2.45,3.5];
 function relief(p,x,y,z,lid,mouth) {
   const a = Math.abs(x);
   const [tip, wing] = p.nose;
@@ -186,16 +187,21 @@ function relief(p,x,y,z,lid,mouth) {
   const lip = y-contact;
   const weight = Math.max(0,1-f*f);
   const [, , , , top, bottom] = p.lips;
+  const [projection,setback,mentalis] = p.lipProfile || defaultLipProfile;
   const muzzle=gaussian(x,55)*gaussian(lip,39);
   const bow=gaussian(a-11,7), centre=gaussian(x,8);
   // Paired peaks and a central tubercle on the upper lip. The fuller
   // lower lip rolls back into the labiomental fold before the chin.
   const peaks=upper*(1+.16*bow+.12*centre)*gaussian(lip+top*(.45+.17*bow),top*.7);
   const bolsters=lower*(1+.156*gaussian(a-13,11))*gaussian(lip-bottom*.46,bottom*.622);
-  z += 7.45*muzzle+weight*(peaks+bolsters-2.95*gaussian(lip,2.87)
+  z += projection*muzzle+weight*(peaks+bolsters-2.95*gaussian(lip,2.87)
     +3.18*gaussian(lip-bottom*.68,12.6));
   z -= 4.2*gaussian(Math.abs(f)-1,.24)*gaussian(lip,10);
   z -= 3.1*gaussian(x,32)*gaussian(lip-bottom-6,10);
+  // Keep the lower vermilion behind the upper one in profile, then let
+  // the soft tissue bridge the groove into the projecting chin pad.
+  z -= setback*gaussian(x,35)*ramp(lip,-4,.29*bottom)*(1-ramp(lip,.73*bottom,bottom+9));
+  z += mentalis*gaussian(x,45)*gaussian(lip-bottom-16,14+.8*mentalis);
   z += (2.7*bow-1.1*centre)*gaussian(lip+top+8,13);
   z += p.chinPad*gaussian(x,46)*gaussian(y-p.chin+33,28);
   const fold=a-wing-(y-tip-10)*.47+.0025*(y-tip-28)**2;
@@ -273,14 +279,15 @@ function facialMotion(p, x, y, upper, lid, upperLid, mask) {
   const cheekFold = gaussian(a-1.06,.15)*gaussian(lip+24,25);
   // The jaw is hinged behind the cheek. Opening draws the chin back and
   // gently down, while the upper rim everts and the lower rim rolls in.
-  const lipRoll = gaussian(lip,10)*within;
+  const lipRoll = gaussian(lip,upper?10:15)*within;
+  const retract=(p.lipProfile || defaultLipProfile)[3];
   const sine = Math.sign(x);
   const jawSlide = slide*chin*.46+sine*(ala*.52-.9*commissure);
   const relax = (2.3-.42*corners)*commissure;
   return [
     [sideways-x*(purse-.147)*rim+jawSlide, travel*open+relax-.36*corners*cheek-1.23*ala,
       -(5.6+.073*travel)*mandible-1.69*chin-1.2*rim+1.1*cheek+1.05*ala+
-        (upper ? .65*lipRoll-.82*roll*within : -2.25*lipRoll)],
+        (upper ? .65*lipRoll-.82*roll*within : -retract*lipRoll)],
     [-x*(purse+.154)*rim, (upper ? -1 : 1)*funnel+4.9*rim+1.2*within*rim+curl,
       (6.3+11*purse)*rim+(3.5+10*purse)*commissure],
     [x*(p===portraits.kevin?.087:.148)*rim+sine*1.62*ala, -cornerLift-6*cheek-2.8*rim-
@@ -472,13 +479,15 @@ function longitude(p,a,chin) {
   const end=chin-(chin-p.eyeLine-75)*(1-c)*(.5+.245*(1+c));
   const start=lerp(p.eyeLine+17,p.lips[3][4]+17,ramp(c,.15,.78));
   const across=.66*p.neck+40;
-  const z=-9+c*(c>0?131:p.neck*.58+62);
+  const nape=p.occipital;
+  const radius=nape ? nape.base-9 : p.neck*.58+62;
+  const z=-9+c*(c>0 ? 131 : radius);
   let occiput;
   if(c<0) {
     // On a narrow neck the last face sections are already inside the
     // neck radius. Fit one tangent-continuous arc from the skull to the
     // nape, avoiding a hollow followed by a second bump under the hair.
-    const from=p.eyeLine-35;
+    const from=p.eyeLine-(nape?.turn??35);
     const back=y=>{
       const [,,,side,rear]=section(p.sections,y);
       return side+(side-rear)*c;
@@ -492,7 +501,9 @@ function longitude(p,a,chin) {
       // The external occipital bump sits just above the nuchal line.
       // Let it soften towards the mastoid instead of flattening the
       // whole rear plane between the fullest part and the collar.
-      const crest=76*t*t*(1-t)**3*c*c;
+      // Peak at 40 percent of the turn. The value and slope are zero
+      // at both ends, so each fit still meets its neck without a ridge.
+      const crest=(nape?.crest??2.63)*(t/.4)**2*((1-t)/.6)**3*c*c;
       const curve=lerp(initial,z,t*t*(3-2*t))+t*(1-t)*((1-t)*incoming-t*outgoing)-crest;
       return lerp(depth,curve,ramp(-c,.05,.65));
     };
