@@ -29,6 +29,12 @@ After Astra invents the idea, full API mode’s OpenAI cast and deck requests us
 
 [Meet the cast](http://127.0.0.1:5050/cast.html) shows the same five 3D performers as the episode. Drag to orbit, scroll or pinch to zoom, and select a name to isolate one person. Try [seated poses](http://127.0.0.1:5050/cast.html?frame=seated), [hand gestures](http://127.0.0.1:5050/cast.html?frame=hands) or [Mark making an offer](http://127.0.0.1:5050/cast.html?frame=hands&gesture=offer#mark). The viewer loads local assets without starting an episode.
 
+Compare the [speaking portraits at 45°](http://127.0.0.1:5050/cast.html?angle=45&expression=talk) and [side profiles](http://127.0.0.1:5050/cast.html?angle=90). Select **Rest**, **Smile** or **Speak** to see how each jaw, lip line and eyelid moves.
+
+<p align="center">
+  <img src="static/studio-profiles.jpg" alt="Barbara, Kevin, Daymond, Lori and Mark speaking in three-quarter view" width="960" />
+</p>
+
 <p align="center">
   <img src="static/studio-panel.jpg" alt="Five distinct seated poses, from Kevin’s steepled fingers to Mark’s relaxed lean" width="960" />
 </p>
@@ -41,15 +47,26 @@ After Astra invents the idea, full API mode’s OpenAI cast and deck requests us
 | Barbara Corcoran | Founder and sales | Tailored red suit, pearls, hands folded over one thigh |
 | Mark Cuban | Technology and scale | Open collar, navy jacket, one arm on the chair |
 
-Both episode quality settings use the same cast. The five faces are fitted to a supplied frontal reference. Profiles and moving expressions are approximations. Each head has its own eyelid contours, asymmetric lip line, teeth and jaw travel. The body rig uses independent limb lengths, shoulder slopes, clothing patterns and hand sizes. One fictional founder presents each business.
+Both episode quality settings use the same cast. The five faces are fitted to a supplied frontal reference. Profiles and moving expressions are approximations. Each head has its own eyelid contours, asymmetric lip line, teeth and jaw travel. The body rig uses independent limb lengths, shoulder slopes, clothing patterns and hand sizes. Each of the ten scripted businesses has a fictional founder.
 
 <p align="center">
   <img src="static/studio-hands.jpg" alt="Six close-ups of fingers, cuffs and wrists during rest, a question and an offer" width="960" />
 </p>
 
-A continuous sleeve follows the upper arm and forearm. The hands use a fitted mesh with individual finger joints, nails and separate poses for resting, asking questions, making offers and shaking hands. When a deal lands, the investor shifts forward and stands. Both wrists follow the same moving point until the grip releases.
+### Inspect a handshake
 
-The [archived Blender viewer](http://127.0.0.1:5050/cast.html?quality=high) still loads the original models for Kevin, Lori, Barbara and Mark. Their 18-bone rigs include `mouthOpen`, `blink`, `smile` and `frown` morphs (see [rigging notes](assets/kevin/RIGGING.md) and [neck repair history](docs/characters/neck-repair.md)).
+Open [Mark and Avery](http://127.0.0.1:5050/cast.html?frame=deal&pitch=barklight#mark) in **Deal**. Select any investor and change **Founder** to try all 50 pairings.
+
+- **Pair** shows both actors shifting their weight. Their shoulders, elbows and wrists follow a shared grip fitted to their heights and hand sizes.
+- [**Grip**](http://127.0.0.1:5050/cast.html?frame=deal&detail=grip&pitch=barklight#mark) brings the camera in close. Drag to orbit or choose **Reverse** to check the other thumb and fingers.
+- **Replay** shows the approach, clasp and release. Pause at any point to inspect the pose. Reset returns to the held grip.
+
+<p align="center">
+  <img src="static/studio-handshake.jpg" alt="Avery and Mark close the Barklight Labs deal in the scripted episode" width="460" />
+  <img src="static/studio-grip.jpg" alt="The cast viewer shows the same grip close up, with controls to replay and reverse the view" width="460" />
+</p>
+
+The [archived Blender viewer](http://127.0.0.1:5050/cast.html?archive=blender) still loads the original models for Kevin, Lori, Barbara and Mark. Their 18-bone rigs include `mouthOpen`, `blink`, `smile` and `frown` morphs (see [rigging notes](assets/kevin/RIGGING.md) and [neck repair history](docs/characters/neck-repair.md)).
 
 To review the Kevin asset on its own, open [http://127.0.0.1:5050/kevin.html](http://127.0.0.1:5050/kevin.html) (portrait and full-figure framing, three angles, orbit, zoom). The editable Blender sources are `assets/kevin/kevin.blend` and `assets/kevin/kevin-rigged.blend`.
 
@@ -172,7 +189,9 @@ src/shared/                    Formatting + deal-board reducer, shared with the 
 public/index.html              Lobby, episode picker, player and review dialogs
 public/lobby.css               Lobby and episode selection
 public/styles.css              Responsive controls, captions, slides, verdict and deal board
-public/cast.html               Interactive cast comparison and hand poses
+public/cast.html               Interactive cast comparison
+public/js/cast-viewer.js       Camera, poses, gestures and shareable views
+public/js/cast-deal.js         Pair selection, grip framing and replay
 public/js/app.js               Lobby, episode, playback and verdict controller
 public/js/director.js          Playback clock, shots, seek and replay
 public/js/captions.js          Phrase timing and line breaks
@@ -181,15 +200,23 @@ public/js/pitchDeck.js         Slide display, rasterizer and reader
 public/js/studio/studio.js     Renderer, actor blocking and cameras
 public/js/studio/set.js        Chairs, product display, rug, reflections and lights
 public/js/studio/character.js  Actor and pose system
+public/js/studio/performance.js  Foot placement, reach and paired handshake timing
+public/js/studio/lens.js       Depth of field and focus transitions
 public/js/studio/acting.js     Listening reactions, staggered gaze and camera cuts
 public/js/studio/props.js      Notebook strokes, pen placement and water glass
 public/js/studio/speech-timing.js  Local timing estimates for decoded audio
-public/js/studio/cast-head.js  Live face, eyelids, lips and teeth
+public/js/studio/cast-head.js  Facial animation and gaze
+public/js/studio/cast-eyes.js  Eye surfaces, eyelids and lashes
+public/js/studio/cast-mouth.js Lips, jaw, teeth and tongue
+public/js/studio/cast-skin.js  Portrait materials and skin detail
 public/js/studio/cast-shape.js Portrait meshes and expressions
 public/js/studio/cast-groom.js Hair and beard geometry
 public/js/studio/delivery.js   Mouth shapes, syllables and gesture timing
 public/js/studio/body.js       Body measurements, legs and shoes
 public/js/studio/gesture.js    Shoulder, elbow, wrist and finger poses
+public/js/studio/hand-contact.js  Moving shadows between fingers, palms and lap
+public/js/studio/neckline.js   Head, neck and collar fit
+public/js/studio/upperBody.js  Shoulder, sleeve and hand meshes
 public/js/studio/tailoring.js  Garments and cloth deformation
 public/js/studio/skin.js       Archived Blender rigs
 public/js/studio/score.js      Local score and sound synthesis
@@ -209,7 +236,7 @@ PLAYWRIGHT_CHANNEL=chrome PLAYWRIGHT_GPU=1 npm run test:e2e -- --workers=1  # In
 npm test            # both
 ```
 
-The Node suite checks golden episodes, invariants across ten pitches and 25 seeds, playback history, lip motion, hand topology, armrest geometry and planted feet. Chromium tests cover full episodes, both cast viewers, gestures, contacts, speech fixtures, captions, the score, downloads, controls and phone layouts. They launch their own scripted server with temporary history and block external requests.
+The Node suite checks golden episodes, invariants across ten pitches and 25 seeds, playback history, lip motion, fingertip contact, armrest geometry and planted feet. Chromium tests cover full episodes, both cast viewers, all 50 handshake pairings, pen and lap poses, speech fixtures, captions, the score, downloads, controls and phone layouts. They launch their own scripted server with temporary history and block external requests.
 
 ## Configuration
 
