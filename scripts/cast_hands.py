@@ -522,7 +522,7 @@ def hand_patterns(source, side):
     # The thumb opposes the curved index for a precision gesture. In an
     # open hand the thumb releases and the outer fingers spread laterally.
     pinch = pose([.44,.38,.29,.748])
-    pinch[:,0] -= side*.0046*thumb*ease(y,31,68)
+    pinch[:,0] -= side*.00428*thumb*ease(y,31,68)
     pinch[:,2] += .0064*thumb*ease(y,31,74)
     present = pose([.35,.19,.046,.079])
     fan = np.array([-10.5,-3.5,.5,7.5]) @ weights
@@ -587,12 +587,14 @@ def hand_patterns(source, side):
     rows, neighbours = quad.ravel(), np.roll(quad,1,axis=1).ravel()
     count = np.maximum(1,np.bincount(rows,minlength=len(y)))[:,None]
 
-    def round_pads(shape, amount, cushion, iterations):
+    def round_pads(shape, amount, iterations, cushion=None):
         """Relax the skin over each bent joint and restore the pad thickness."""
         down = shape*1000
         for _ in range(iterations):
             total = np.stack([np.bincount(rows, weights=v[neighbours], minlength=len(down)) for v in down.T],axis=1)
             down += amount[:,None]*(total/count-down)
+        if cushion is None:
+            return .001*down
         a, b, c = down[faces].transpose(1,0,2)
         normal = np.zeros_like(down)
         np.add.at(normal, faces.ravel(), np.repeat(np.cross(b-a,c-a),3,axis=0))
@@ -602,8 +604,8 @@ def hand_patterns(source, side):
     amount = .20*fan+.27*curl+.23*distal
     cushion = curl*(1.63 + .53*ease(z,3,12)) + 1.16*distal
     web = bell(y-57,9)*bell(x-26,7)*bell(z-12,11)
-    hang = round_pads(export(px,py,pz),amount,fan*(1-pad)+cushion,8)
-    shapes["hang"] = round_pads(hang,.62*web,np.zeros_like(y),6)
+    hang = round_pads(export(px,py,pz), amount, 8, fan*(1-pad)+cushion)
+    shapes["hang"] = round_pads(hang, .62*web, 6)
 
     # On spoken accents the fingers travel as a loose group. Keep the
     # outer two digits beside each other as they wrap under the palm.
@@ -615,7 +617,7 @@ def hand_patterns(source, side):
         hand[:,1] -= .001*(np.array([12,4,1,0]) @ weights)*long
         hand[:,2] += .001*(.148*fan*zz*bell(y-44,24) - .56*condyle)
         keep = 1 - (weights[3]*pad+distal) if name=="pinch" else 1
-        shapes[name] = round_pads(hand, .92*amount, keep*(.72*cushion+.8*fan*(1-pad)),5)
+        shapes[name] = round_pads(hand, .92*amount, 5, keep*(.72*cushion+.8*fan*(1-pad)))
     # One palm rests on a thigh. It follows the slope to the inside of
     # the knee, the fleshy edge and little finger carrying the weight.
     # The other hand drapes over it with a much smaller angle at the base.
@@ -632,7 +634,7 @@ def hand_patterns(source, side):
     arch = bell(y-86,23)*fingers
     drape[:,2] += .0016*fan*(1-pad)*ease(z,2,11)
     drape[:,2] += (.0066 if side<0 else .0036)*arch*fan*(.61+.39*ease(z,2,11))
-    shapes["support"] = round_pads(drape, amount, .86*cushion+fan*(1-pad), 6)
+    shapes["support"] = round_pads(drape, amount, 6, .86*cushion+fan*(1-pad))
     if side < 0:
         # Tripod grip on a 10 mm pen. The barrel rests on the side of the
         # middle finger while the index and thumb oppose each other.
@@ -644,7 +646,7 @@ def hand_patterns(source, side):
                            [3.35,3.11,1.90,-.05])
         phase = (y-base)/(end-base)
         crease = weights[2]*bell(phase-.447,.167)
-        write = round_pads(write, amount, .7*(cushion+fan*(1-pad))*(1-.86*crease), 6)
+        write = round_pads(write, amount, 6, .7*(cushion+fan*(1-pad))*(1-.86*crease))
         # Leave room for the folded knuckles. Return each fingertip to
         # its contact on the barrel or page before the end of its ray.
         spread = ease(phase,.02,.272)*(1-ease(phase,.60,1.047))*fingers
@@ -671,4 +673,25 @@ def hand_patterns(source, side):
         shapes["wrap"] = .5*(offered+fitted)+bow
         for key, change in zip(("gripSpan","gripPalm","gripEdge"), adjustments):
             shapes[key] = (fitted+change, fitted-change)
+
+    # Make room beside the middle knuckle through a change of gesture.
+    # Keep the fingertips planted when a hand is supporting the other.
+    spacing = (weights[2]-weights[1])*bell(y-102,13)*fingers
+    for hand in (rest, relaxed, grip, steeple):
+        hand[:,0] += side*.00083*spacing
+    # Keep the thumb outside the curling index on the way to a pinch.
+    grip[:,0] += side*.0083*thumb*ease(y,36,77)
+    small = weights[0]*bell(y-90,10)
+    grip[:,0] -= side*.00045*small
+    for name in ("grip", "relax"):
+        shapes[name] = round_pads(shapes[name], .48*small, 6)
+    if side < 0:
+        shapes["indicate"][:,0] -= .00027*spacing
+        knuckles = small+weights[2]*bell(y-74,10)
+        shapes["indicate"] = round_pads(shapes["indicate"], .54*knuckles, 7)
+    else:
+        shapes["support"][:,0] += .00083*spacing-.00275*weights[0]*bell(y-94,13)
+        shapes["support"] = round_pads(shapes["support"], .57*web, 6)
+    for name in ("pinch", "support"):
+        shapes[name] = round_pads(shapes[name], .48*weights[2]*bell(y-138,7), 5)
     return rest, faces, tint, nail, ridges, shapes
