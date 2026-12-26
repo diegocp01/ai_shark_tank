@@ -1083,13 +1083,17 @@ test('folded cuffs and hems clear the layers below on every cast member and foun
       const outer=root.getObjectByName('Tailored Wool');
       const inner=root.getObjectsByProperty('name',skirt?'Pencil skirt':'Pressed trousers');
       const gaps=[];
-      for(const y of knit ? [skirt?.102:.07] : [.018,-.058,-.111]) {
+      const open=look.model==='mark';
+      if(open && outer.material.side!==T.DoubleSide) throw Error('The open jacket must have a visible lining');
+      for(const y of knit ? [skirt?.102:.07] : open ? [.018,-.058,-.094,-.106,-.136] : [.018,-.058,-.111]) {
         const shell=section(outer,space,y,true);
         const layers=inner.map(mesh=>section(mesh,space,y,true));
         for(const [i,radius] of shell.entries()) {
           // Jackets open in front and their tails finish at different
           // heights. Test the overlap only. Knits have one closed band.
-          if(!knit && (radius===0 || Math.cos((i+.5)*2*Math.PI/shell.length)>-.26)) continue;
+          // For the open jacket, also check both front quarters over
+          // the leading thigh. The absent centre is the gap at the fly.
+          if(!knit && (radius===0 || (!open && Math.cos((i+.5)*2*Math.PI/shell.length)>-.26))) continue;
           const lining=Math.max(...layers.map(row=>row[i]));
           if(lining>0) gaps.push(radius-lining);
         }
@@ -1113,6 +1117,10 @@ test('folded cuffs and hems clear the layers below on every cast member and foun
           wrist:clearance(hand,cuff,cuff.parent,-.224)});
       }
       checkHem(actor,'reaching',i);
+      if(actor.look.model==='mark') {
+        actor.update(.04,.965,true);
+        checkHem(actor,'weight on the front foot',i);
+      }
       if(i>=roles.length) {
         actor.setHandshake(false);
         const walk=actor.walkBetween(new T.Vector3(),new T.Vector3(0,0,4));
@@ -1128,7 +1136,7 @@ test('folded cuffs and hems clear the layers below on every cast member and foun
   },{roles:SHARK_PROFILES.map(({look,color},i)=>({look,color,seed:i+1})),
     pitches:PRESET_PITCHES.map(({category,founder})=>({category,founder}))});
   expect(fits.cuffs).toHaveLength(2*(SHARK_PROFILES.length+PRESET_PITCHES.length));
-  expect(fits.hems).toHaveLength(SHARK_PROFILES.length+3*PRESET_PITCHES.length);
+  expect(fits.hems).toHaveLength(SHARK_PROFILES.length+1+3*PRESET_PITCHES.length);
   for(const {name,gap,count,knit} of fits.hems) {
     expect(count,name+' covered circumference').toBeGreaterThanOrEqual(knit?64:40);
     expect(gap,name+' hem clearance').toBeGreaterThan(0);

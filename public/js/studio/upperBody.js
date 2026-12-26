@@ -216,6 +216,9 @@ function sewEdges(wool, look, light, body) {
       }
     ` + shader.fragmentShader.replace("#include <color_fragment>",`
       #include <color_fragment>
+      #ifdef DOUBLE_SIDED
+        if (!gl_FrontFacing) diffuseColor.rgb*=.27;
+      #endif
       float dart=abs(cut.y)-.093-.067*cut.w;
       float face=smoothstep(.0,.064,cut.z);
       float fasteningEdge = cut.y - fastening - .0007*sin(cut.w*34.);
@@ -519,6 +522,8 @@ export async function fitUpperBody({ spine, limbs, materials, look, body, mic, a
   for(const piece of spine.children.slice(start)) {
     if(piece.isMesh)piece.material.onBeforeCompile=light.apply;
   }
+  // The open quarters reveal the inside of the far hem when seen in profile.
+  if (look.model === 'mark') wool.side = THREE.DoubleSide;
   sewEdges(wool,look,light,body);
   const updateLap=shadeLap(spine.parent,limbs);
   const upper=new THREE.Vector3();

@@ -423,7 +423,12 @@ export function cutWool(geo,body,look) {
       const fall=ramp(-y,-.029,.110)*ramp(z,-.052,.029);
       const seat=ramp(a,.080,.147);
       tuck=fall*(.028+.022*seat)+.006*bell(y+.023,.032)*ramp(z,.003,.055)*ramp(-y,-.065,-.004);
-      rise=fall*.005;
+      // Turn the free corner in toward the fly. Leave a little more
+      // room over the thigh, where the hem has to follow the stride.
+      const skirt=ramp(-y,.037,.123)*ramp(z,-.009,.042);
+      const fold=skirt*(1-ramp(a,.075,.11));
+      tuck+=.006*fold-.009*skirt*bell(a-.134,.023);
+      rise=.005*(fall+fold);
       gather[3*i+1]-=rise;
       gather[3*i+2]+=tuck;
     }
@@ -432,7 +437,7 @@ export function cutWool(geo,body,look) {
       const lift=ramp(.035-y,0,.157)*ramp(z,-.054,.026)*(.34+.66*ramp(a,0,.064));
       const width=ramp(body.depth,.959,1.055);
       const drape=walkingCoat ? .454+.21*bell(a-.099,.031)+.344*bell(a-.016,.027)
-        - .083*width - .058*ramp(a,.095,.142) : 1;
+        - .083*width - .058*ramp(a,.095,.142) : 1 + (unbuttoned ? .28*bell(a-.126,.023) : 0);
       steps[Number(side<0)].set([side*.012*lift,.046*lift,.055*lift*drape],i*3);
     }
     // The edge of the wool belongs under the neckband. Cut it below the
