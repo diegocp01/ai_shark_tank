@@ -997,4 +997,18 @@ export function addStudioLights(scene, { quality = "high", software = false } = 
   const founderFill = new THREE.PointLight("#9fc8ff", 4, 7, 1.8);
   founderFill.position.set(7.4, 2.0, 1.6);
   scene.add(founderFill);
+  // As the two people meet, the presenter leaves the pool of light at
+  // the mark. Bring the existing fill around to the camera side, above
+  // the two wrists. Derive it from position so a seek lands on the
+  // same lighting as the walk, with no extra shadow map or light.
+  const mark=founderFill.position.clone(), cool=founderFill.color.clone();
+  const warm=new THREE.Color("#ffe6d2");
+  const pair=new THREE.Vector3();
+  return location=>{
+    const t=location ? THREE.MathUtils.smoothstep(FOUNDER_MARK.x-location.x,0,3.1) : 0;
+    if(location) pair.set(location.x-.69,2.54,location.z-2.44);
+    founderFill.position.lerpVectors(mark,pair,t);
+    founderFill.position.y+=4.8*t*(1-t);
+    founderFill.color.lerpColors(cool,warm,t);
+  };
 }

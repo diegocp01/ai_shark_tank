@@ -558,6 +558,14 @@ function handSkin(skin,look,other) {
       vec3 u=cross(ty,normal), v=cross(normal,tx);
       float det=dot(tx,u);
       normal=normalize(normal+.00033*sign(det)*(u*dFdx(height)+v*dFdy(height))/max(abs(det),1.e-8));
+    `).replace("#include <opaque_fragment>",`
+      // Warm diffuse light through the fingers and beneath the cuff.
+      // Retain the contact darkening where the two palms overlap.
+      float exposure=dot(reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.001)),vec3(.24,.64,.12));
+      float rimLight=1.-abs(dot(normal,normalize(vViewPosition)));
+      outgoingLight+=diffuseColor.rgb*vec3(.136,.077,.056)*(1.-smoothstep(.14,.88,exposure))
+        *(1.+.44*rimLight)*(1.-.75*nail);
+      #include <opaque_fragment>
     `);
   };
   return complexion;

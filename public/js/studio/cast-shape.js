@@ -524,7 +524,8 @@ export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) 
     const jawShade = ramp(y,p.eyeLine+78,p.chin)*ramp(130-z,0,76);
     const stubble = p===portraits.daymond ? (.121+.053*Math.sin(x*37+y*119))
       *ramp(-cos,-.55,-.06)*ramp(y,36,125)*(1-ramp(y,187,253)) : 0;
-    const ambient = 1 - .30*ramp(-cos,-.37,.76)*(1-pole) - .38*jawShade - .17*ramp(y,p.chin-28,p.chin) - stubble
+    const earShade=gaussian(z-5,29)*gaussian(y-p.ear[1]-4,p.ear[2]*.91);
+    const ambient = 1 - .30*ramp(-cos,-.37,.76)*(1-pole) - .38*jawShade - .17*ramp(y,p.chin-28,p.chin) - stubble-.27*earShade
       - .53*(nasal?.nostril??0);
     const cheek = cheekPatch(p,x,y,z,p===portraits.daymond
       ? .11+.71*ramp(y,line-136,line+90)

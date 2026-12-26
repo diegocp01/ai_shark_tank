@@ -168,13 +168,17 @@ function scalp(p,name,sample,surface,mat,shape) {
   const start = grey ? 1.34 : 0;
   const top = grey ? 89 : p.sections[0][0]+.02;
   const guide=flowing ? null : napeGuide(p,shape,f=>sample(line,f)[0],grey);
-  function at(a,t) {
+  function at(a,t,rootAngle=a) {
     if(a>Math.PI) a-=tau;
     if(a<-Math.PI) a+=tau;
     const f = Math.abs(a), u = Math.sin(a), c = Math.cos(a);
     const [end] = sample(line,f);
     const ripple = .65*Math.sin(a*89+t*5)+.52*Math.sin(113*a-3*t);
-    const hairTop = grey ? top + 65*(1-ramp(f,1.26,1.72))+76*ramp(f,1.84,2.96)+7*ripple : top;
+    // A strand keeps the height of its own follicle while sweeping
+    // backwards across the slope of a receding hairline.
+    const crownAngle=Math.abs(rootAngle);
+    const hairTop = grey ? top + 65*(1-ramp(crownAngle,1.26,1.72))
+      +76*ramp(crownAngle,1.84,2.96)+6*Math.sin(crownAngle*65) : top;
     const soften=short;
     const fringe=short?(3.2*Math.sin(a*66)+2.3*Math.cos(a*89)+2.9*Math.cos(a*15))*ramp(f,.87,1.23):0;
     const y = lerp(hairTop,end+(pixie ? 9*u : 0)+ripple*1.35+fringe,t);
@@ -314,9 +318,15 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
       const turn = u+.036*wave*Math.sin(y*.022+u*2.7);
       const lock = Math.sin(turn*31+sign)*2.7+Math.sin(turn*63+sign)*1.32+.83*Math.sin(turn*172);
       const spread = 1-ramp(v,.72,1)*.67;
+      // Comb the front section away from the cheek and let it fall forward
+      // again at the jaw. The deeper side of the part clears more of the
+      // temple in profile. Fade the bend towards the underlying layer.
+      const tuck=p.study ? 0 : (sign>0?1:.49)*ramp(y,108,249)*(1-ramp(y,308,472));
+      const sweep=tuck*(1-ramp(u,.02,.65));
       const x = lerp(inner,outer,Math.sin(angle)*spread + .48*(1-spread)) + curl +
-        (lock+lift)*Math.sin(angle) + (sign>0?-.7:3.4) + 4*Math.sin(y*.01);
-      const z = lerp(side,face,Math.cos(angle))+(lock+lift)*Math.cos(angle)+12*Math.sin(u*6)+wave*10*Math.cos(y*.03+5*u);
+        (lock+lift)*Math.sin(angle) + (sign>0?-.7:3.4) + 4*Math.sin(y*.01)+7.9*sweep;
+      const z = lerp(side,face,Math.cos(angle))+(lock+lift)*Math.cos(angle)+
+        12*Math.sin(u*6)+wave*10*Math.cos(y*.03+5*u)-34*sweep;
       const anchor=ramp(y,327,560);
       // Sample the blonde section below the ear, following strand direction.
       const tex = 124 + 7.6*Math.sin(10.3*u+.9*sign)+1.2*Math.cos(u*37);
@@ -334,7 +344,8 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
       const rootLift = -3+emergence*(3.71+lift+lock*.61);
       const rootX = root.x+Math.sin(azimuth)*rootLift;
       const rootZ = root.z+Math.cos(azimuth)*rootLift;
-      const tone = (.83+.048*Math.cos(turn*184)+.024*lock+.117*Math.sin(36*turn+v*2))*(1-.37*under-.17*wave*ramp(y,410,589)*(1-ramp(y,689,816)));
+      const tone = (.83+.048*Math.cos(turn*184)+.024*lock+.117*Math.sin(36*turn+v*2))*
+        (1-.37*under-.17*wave*ramp(y,410,589)*(1-ramp(y,689,816))-.21*sweep);
       const rampUV = Math.max(root.patch[2], ramp(y,49+drift,200+drift-65*u));
       return {x:lerp(rootX,sign*x,blend), y:lerp(root.y,y,blend), z:lerp(rootZ,z,blend),
         s:root.s,t:root.t,anchor,
@@ -429,6 +440,26 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
         path.push(point(u+shift*Math.sin(Math.PI*t),age, height*Math.sin(t*Math.PI)));
       }
       paths.push({path,width:.18+.55*rand(),shade:fibres()});
+    }
+    if(!p.study) {
+      // A few fine, loosely grouped hairs separate from the inside of
+      // the wave. Trace them from the same roots and weights as the locks.
+      for(let cluster=0;cluster<8;cluster++) {
+        const start=72+76*rand(), end=379+228*rand();
+        const depth=3+rand()**1.6*21, phase=rand()*tau;
+        const u0=rand()*.12;
+        for(let i=0;i<13;i++) {
+          const path=[],v0=u0+.032*rand(),lift=depth+6*rand();
+          const turn=phase+rand()*.6,span=end+rand()*45;
+          for(let j=0;j<=23;j++) {
+            const t=j/23,y=lerp(start,span,t),w=Math.sin(t*Math.PI);
+            const s=point(v0+.058*Math.sin(5*t+turn)*w,(y-26)/720,-3+w*lift,y);
+            s.x+=sign*w*(4.7*Math.sin(turn+8*t)-.62*lift);
+            path.push(s);
+          }
+          paths.push({path,width:.225+rand()*.33,shade:fibres()});
+        }
+      }
     }
   }
   // Continue the part down the occiput and nape. The rear locks leave the
@@ -672,27 +703,27 @@ export function dressPanelHair({p,name,group,mat,shape,skeleton,sample,surface})
   // edge. The skull remains visible through the sparse points at the top.
   if(grey) for (const side of [-1,1]) {
     for(let i=0;i<820;i++) {
-      const u=rand(),start=1.146+rand()*.512+.141*(1-u);
-      const length=.077+.19*rand();
-      const y0=76+104*u+rand()**2*12,fall=19+26*rand();
-      const height=1.4+rand()**3*5.5;
+      const u=rand(),start=1.202+rand()*.512+.168*(1-u);
+      const length=.079+.135*rand();
+      const y0=84+110*u+rand()**2*12,fall=12+23*rand();
+      const height=.96+rand()**3*3.8;
       const path=[];
       for(let j=0;j<=7;j++) {
         const t=j/7,y=y0+t*fall;
         const [l,r,front,atSide,back]=sample(p.sections,y);
-        const a=side*(start+length*t);
+        const a=side*(start+length*t+.018*Math.sin(t*4+y0)*Math.sin(t*Math.PI));
         const lift=.75+height*Math.sin(Math.PI*t)-1.2*t**3;
         path.push({x:((side===1?r:l)+lift)*Math.sin(a),y,
           z:atSide+((Math.cos(a)>0?front-atSide:atSide-back)+lift)*Math.cos(a)});
       }
-      paths.push({path,width:.14+.34*rand(),shade:fibres()});
+      paths.push({path,width:.13+.29*rand(),shade:fibres()});
     }
   }
   for(let i=0;i<(grey?3050:1050);i++){
     const angle=(grey?1.33:0)+rand()*(grey?1.81:Math.PI);
     const sign=rand()>.5?1:-1;
     const start=grey ? .87*rand()**1.12 : .04+rand()*.87;
-    const length=Math.min(1-start,grey?.088+.301*rand():.15+rand()*.46);
+    const length=Math.min(1-start,grey?.065+.198*rand():.15+rand()*.46);
     const lift=grey?.6+2.9*rand()**3:1.6+6.1*rand()**3;
     const path=[];
     const direction=grey ? sign*(.06+.115*rand()+.054*Math.sin(6*angle+start*4))
@@ -701,7 +732,7 @@ export function dressPanelHair({p,name,group,mat,shape,skeleton,sample,surface})
     for(let j=0;j<=steps;j++) {
       const t=j/steps, v=start+t*length;
       const a=angle*sign+direction*t+(grey?.009*Math.sin(angle*4+t*6):0);
-      const node=at(a,v);
+      const node=at(a,v,angle);
       const bulge=Math.sin(t*Math.PI)*lift;
       node.x+=Math.sin(a)*bulge;
       node.y-=(1-v)*bulge;

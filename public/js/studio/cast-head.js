@@ -117,12 +117,12 @@ function ears(p, parent, mat, materials) {
       const hill=(x,y,w,h)=>gaussian(u-x,w)*gaussian(v-y,h);
       // Trace each branch in the plane of the ear. Positive u points
       // toward the cheek. The Y-shaped fold rises behind the ear canal.
-      const curl=gaussian(r-.826,.095)*(1-ramp(v,.21,.84)*.93)*
+      const curl=gaussian(r-.822,.116)*(1-ramp(v,.21,.84)*.93)*
         (1-.91*ramp(u,.18,.83)*ramp(v,-.35,.04));
       const bowl=hill(-.01,.13,.39,.32);
       const canal=hill(.247,.119,.184,.169);
       const crus=gaussian(v+.184+.36*u,.079)*gaussian(u-.3,.36);
-      const ridge=gaussian(u+.406-.89*(v-.028)**2,.123)*gaussian(v-.083,.427);
+      const ridge=gaussian(u+.406-.89*(v-.028)**2,.145)*gaussian(v-.083,.427);
       const superior=gaussian(u+.286+.28*(v+.369),.113)*gaussian(v+.406,.242);
       const fork=gaussian(v+.336+.23*(u+.255),.091)*gaussian(u+.048,.31);
       const fossa=hill(.011,-.573,.29,.128);
@@ -138,14 +138,19 @@ function ears(p, parent, mat, materials) {
       const y=cy+ry*v-.062*ry*u+lobeLength*ramp(v,.45,.92)+side*1.18;
       const width=section(p.sections,y)[Number(side>0)];
       const z=5+u*(depth-5.1*v)+tilt*v+3.7*lobe-2.6*hill(.77,.19,.34,.23)-1.25*tragus;
-      const rim=(1-.38*v*v)*(1-.185*v);
-      const x=side*(width+(11.5-u*10*flare+rx*ridgeDepth)*rim-14*r**15-foldBack*34);
-      const s=side*(78+u*17-v*6);
-      const light=.57+.56*curl+.41*fold+.34*crus-.37*bowl-.56*canal-.23*scapha
+      // Turn the rim back into the head and soften the attached part
+      // of the lobule. The lower curl finishes below the anti-tragus.
+      const rim=(1-.44*v*v)*(1-.133*v);
+      const root=ramp(u,.22,.93)*(1-.81*tragus);
+      const lower=ramp(v,.60,.96);
+      const x=side*(width+(11.5-u*8.7*flare+rx*ridgeDepth)*rim
+        -(10+5.6*lower)*r**13-6*root-31*foldBack);
+      const s=side*(78+u*23-v*6);
+      const light=.54+.51*curl+.38*fold+.34*crus-.35*bowl-.56*canal-.23*scapha
         -.31*fossa+.49*tragus+.42*anti-.34*notch+.46*lobe-.138*rimFold;
-      return {x,y,z:z+8*foldBack-3.6*gaussian(u+.64,.46)*ramp(foldBack,0,.26),
-        s:s+13*foldBack,t:p.eyeLine+55+v*23+11*foldBack,
-        light:Math.max(.04,light*(1-.55*ramp(foldBack,.03,.56)))};
+      return {x,y:y-5.4*lower*foldBack,z:z+4.4*foldBack-3.6*gaussian(u+.64,.46)*ramp(foldBack,0,.26),
+        s:s+13*foldBack,t:p.eyeLine+55+v*31+11*foldBack,
+        light:Math.max(.04,light*(1-.55*ramp(foldBack,.03,.56))*(1-.184*root))};
     });
     parent.add(ear);
     if(p===portraits.barbara || p===portraits.daymond) {
