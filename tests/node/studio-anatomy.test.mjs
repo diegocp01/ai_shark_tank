@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SHARK_PROFILES } from '../../src/lib/sharkProfiles.js';
 import { PRESET_PITCHES } from '../../src/lib/pitchCatalog.js';
-import { fitGrip } from '../../public/js/studio/gesture.js';
+import { articulateFingers, fitGrip } from '../../public/js/studio/gesture.js';
 import { POSES } from '../../public/js/studio/character.js';
 import {
   SEAT, STAND_FORWARD, buildFor, castFounder, chairRise, fitLeg, fitSkirt, restingPose, risingLegs, seatedLegs, standingHeight, standingLegs,
@@ -330,9 +330,14 @@ test('the investor leads the reach, both grips close together and the stroke end
   for (const t of [-.1,0,.51,GREETING.release,GREETING.release+1]) assert.equal(greetingLift(t),0);
 });
 
-test('both thumbs and all eight finger pads wrap the grip for every founder and investor', async () => {
+async function loadTailoring() {
   const bytes=await readFile(new URL('../../public/models/cast/tailored.glb',import.meta.url));
   const {scene}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+  return scene;
+}
+
+test('both thumbs and all eight finger pads wrap the grip for every founder and investor', async () => {
+  const scene=await loadTailoring();
   const mesh=scene.getObjectByName('HandR');
   const {position:p,_nail:nail}=mesh.geometry.attributes;
   // Find the thumb tip, nail plate and back of the palm in the original
@@ -423,9 +428,70 @@ test('both thumbs and all eight finger pads wrap the grip for every founder and 
   }
 });
 
+test('the moving fingers keep their volume between offering a hand and holding the grip', async () => {
+  const scene=await loadTailoring();
+  const mesh=scene.getObjectByName('HandR');
+  const {index, attributes:{position}}=mesh.geometry;
+  // Select the same skin around each fingertip in the rest pattern.
+  // A straight blend can flatten an entire pad while both endpoints
+  // look right. Measure the same patch in 3D, independent of which way
+  // each nail faces. Closing the cut edge to the centroid gives the sum
+  // of the signed tetrahedra below (the common factor of six cancels).
+  for (const centre of [[28,-117,15],[20,-150,10],[4,-160,10],[-16,-149,10],[-36,-89,35]]) {
+    const tip=new THREE.Vector3(...centre).multiplyScalar(.001);
+    const skin=new Map();
+    for (let i=0;i<position.count;i++) {
+      const p=new THREE.Vector3().fromBufferAttribute(position,i);
+      if (p.distanceTo(tip)<.012) skin.set(i,p);
+    }
+    const triangles=[];
+    for (let i=0;i<index.count;i+=3) {
+      const face=[0,1,2].map(j=>skin.get(index.getX(i+j)));
+      if (face.every(Boolean)) triangles.push(face);
+    }
+    function volume(contact) {
+      articulateFingers(mesh,'mark',true,0,0,0,0,0,0,contact,0,0,1);
+      const middle=new THREE.Vector3(),cross=new THREE.Vector3();
+      for (const [i,p] of skin) middle.add(mesh.getVertexPosition(i,p));
+      middle.divideScalar(skin.size);
+      for (const p of skin.values()) p.sub(middle);
+      return triangles.reduce((sum,[a,b,c])=>sum+a.dot(cross.crossVectors(b,c)),0);
+    }
+    const minimum=Math.min(volume(0),volume(1));
+    assert.ok(minimum>0);
+    for (const contact of [.2,.35,.5,.65,.8]) {
+      assert.ok(volume(contact)>.77*minimum,'pad collapses at '+contact+' for '+centre);
+    }
+  }
+});
+
+test('curling the fingers keeps each nail plate in scale without shearing its edges', async () => {
+  const scene=await loadTailoring();
+  const mesh=scene.getObjectByName('HandR');
+  const {position:rest,_gripnail:plate}=mesh.geometry.attributes;
+  mesh.morphTargetInfluences[mesh.morphTargetDictionary.handshake]=1;
+  // Compare distances on the nails in the grip to their physical size
+  // in the shader, in mm. Separate the fingertips in the open pose.
+  const scales=[[3.6,4.1],[4.55,5.1],[4.9,5.34],[5.1,5.8],[6.55,6.9]];
+  const patches=scales.map(()=>[]);
+  for (let i=0;i<rest.count;i++) {
+    const uv=new THREE.Vector3().fromBufferAttribute(plate,i);
+    if (uv.x**2+uv.y**2>.83 || uv.z>.91) continue;
+    const x=rest.getX(i);
+    const digit=rest.getY(i)>-.106?4:x>.024?0:x>.010?1:x>-.006?2:3;
+    const [width,length]=scales[digit];
+    const mm=uv.multiply(new THREE.Vector3(width,length,2.7));
+    const point=mesh.getVertexPosition(i,new THREE.Vector3()).multiplyScalar(1000);
+    for (const other of patches[digit]) {
+      assert.ok(Math.abs(mm.distanceTo(other.mm)-point.distanceTo(other.point))<.01,'undistorted plate '+digit);
+    }
+    patches[digit].push({mm,point});
+  }
+  for (const patch of patches) assert.ok(patch.length>20,'each plate covers its fingertip');
+});
+
 test('the generated hands have closed fingers and a single open loop inside each sleeve', async () => {
-  const bytes = await readFile(new URL('../../public/models/cast/tailored.glb',import.meta.url));
-  const {scene} = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+  const scene=await loadTailoring();
   const wool = scene.getObjectByName('Wool').geometry;
   assert.ok(wool.attributes.skinIndex && wool.attributes.skinWeight);
   for (const side of ['L','R']) {
@@ -434,11 +500,13 @@ test('the generated hands have closed fingers and a single open loop inside each
     const count = attributes.position.count;
     assert.ok(count>6000);
     assert.equal(attributes._nail.count,count);
+    assert.equal(attributes._gripnail.count,count);
+    assert.ok(attributes._gripnail.array.every(Number.isFinite));
     assert.equal(attributes._joint.count,count);
     assert.equal(attributes._joint.itemSize,4);
     assert.ok(attributes._joint.array.every(Number.isFinite));
     const targets = ['relax','grip','indicate','handshake','steeple','pinch','present','hang','support'];
-    if(side==='R') targets.push('write','rollPen','offer','gripSpan','gripPalm','gripEdge');
+    if(side==='R') targets.push('write','rollPen','offer','wrap','gripSpan','gripPalm','gripEdge');
     assert.deepEqual(Object.keys(mesh.morphTargetDictionary), targets);
     assert.equal(morphAttributes.normal.length,targets.length);
     for (const pose of [...morphAttributes.position,...morphAttributes.normal]) {
@@ -486,6 +554,8 @@ test('the generated hands have closed fingers and a single open loop inside each
       if (targets[i]==='gripSpan') {
         // The thumb pad changes its reach without pulling the web off the wrist.
         assert.ok(travel>.014 && travel<.018,'opposition across palm widths');
+      } else if (targets[i]==='wrap') {
+        assert.ok(travel>.013 && travel<.030,'fingers travel around the palm');
       } else if (['gripPalm','gripEdge'].includes(targets[i])) {
         assert.ok(travel>.002 && travel<.004,targets[i]+' adjusts the pads');
       } else {

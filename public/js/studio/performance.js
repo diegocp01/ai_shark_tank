@@ -293,7 +293,7 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
       const open=1-claspWeight(weight);
       const travel=1-THREE.MathUtils.smoothstep(weight,0,.695);
       wristGoal.x-=.007*open+.044*travel;
-      wristGoal.z-=.018*open+.138*travel;
+      wristGoal.z-=.025*open+.138*travel;
       wristGoal.y-=.073*travel;
       weight=1-Math.max(0,1-weight/.67)**2;
     }

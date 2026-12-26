@@ -598,18 +598,14 @@ function handSkin(skin,look,other,own,side) {
     shadeHand(shader,other,own);
     shader.vertexShader=`
       uniform float closing;
-      attribute vec3 _nail;
+      attribute vec3 _nail, _gripnail;
       attribute vec4 _joint;
       varying vec4 jointUv;
       varying vec3 handPoint, nailUv;
     `+shader.vertexShader.replace("#include <begin_vertex>",
         `#include <begin_vertex>
-        handPoint=position*1000.; nailUv=_nail; jointUv=_joint;
-        // Only the soft pad stretches as it flattens onto the other
-        // hand. Keep the nail bed compact on the distal phalanx.
-        float thumb=smoothstep(17.,27.,handPoint.z);
-        nailUv.xy*=1.+closing*mix(vec2(.094,.34),vec2(.14,.62),thumb);
-        nailUv.y+=closing*mix(.031,-.13,thumb);`);
+        handPoint=position*1000.; jointUv=_joint;
+        nailUv=mix(_nail,_gripnail,closing);`);
     shader.fragmentShader=`
       varying vec3 handPoint,nailUv;
       varying vec4 jointUv;
@@ -639,14 +635,19 @@ function handSkin(skin,look,other,own,side) {
       float tendon=dorsal*dot(arc,vec4(.53,.86,.91,.72));
       vec4 tips=exp(-strand*strand*.018-reach*reach*.011);
       float heads=dorsal*dot(tips,vec4(.81,.89,1.,.95));
-      float capillary=sin(.167*skinUv.x+.093*skinUv.y+2.22*mottling(skinUv*.057));
-      float vein=exp(-capillary*capillary*13.)*dorsal*textureDepth*(1.-smoothstep(42.,84.,depth));
+      // The dorsal arch branches between the metacarpals. Let the
+      // smaller branch die out before the knuckles reach the fingers.
+      float branch=uPalm+.39*depth-11.5+3.2*mottling(skinUv*.044);
+      float fork=branch-.72*max(0.,depth-28.)+.69*flush;
+      float arch=exp(-.23*branch*branch)+.79*exp(-.34*fork*fork)*smoothstep(29.,41.,depth);
+      float vein=arch*dorsal*textureDepth*(1.-smoothstep(49.,76.,depth));
+      float thumbJoint=exp(-.026*(depth-66.)*(depth-66.))*smoothstep(29.,41.,uPalm);
       float pores=mottling(skinUv*1.43);
       float freckle=smoothstep(.23,.46,mottling(skinUv*.35))*textureDepth;
       float lines=cos(skinUv.y*3.8+sin(skinUv.x*.57)+2.*flush)*fine;
-      diffuseColor.rgb*=1.+flush*vec3(.125,.198,.22)+.126*tone+.185*fine*grain+.072*textureDepth*tendon;
-      diffuseColor.rgb*=1.-.18*freckle-vec3(.174,.052,.018)*vein+.031*lines*textureDepth
-        +vec3(.078,-.042,-.037)*heads;
+      diffuseColor.rgb*=1.+flush*vec3(.125,.198,.22)+.126*tone+.162*fine*grain+.094*textureDepth*tendon;
+      diffuseColor.rgb*=1.-.155*freckle-vec3(.196,.047,.012)*vein+.027*lines*textureDepth
+        +vec3(.115,-.047,-.035)*(heads+.76*thumbJoint);
       // Two independently tracked joint pads per finger. Filter their
       // shallow skin folds out as the camera pulls away.
       float creaseDist = abs(jointUv.y)<abs(jointUv.z) ? jointUv.y : jointUv.z;
@@ -670,29 +671,29 @@ function handSkin(skin,look,other,own,side) {
       diffuseColor.rgb*=1.+palmSide*vec3(.147,.103,.121)
         -vec3(.159,.258,.236)*gather;
       vec2 plate=abs(nailUv.xy);
-      float rim=pow(plate.x,2.65)+pow(plate.y,2.65);
+      float rim=pow(plate.x,2.34)+pow(plate.y,2.47);
       float facing=1.-smoothstep(.94,1.54,nailUv.z);
-      float nail=facing*(1.-smoothstep(.69,1.08,rim));
-      float cuticle=exp(-abs(rim-.98)*6.3)*facing;
+      float nail=facing*(1.-smoothstep(.72,1.03,rim));
+      float cuticle=exp(-abs(rim-.98)*7.2)*facing;
       // A translucent nail bed, a paler half-moon above the cuticle
       // and a thin free edge. A polish coat only shows a little of these.
       float moon=1.-smoothstep(.23,.50,length(nailUv.xy*vec2(.75,1.)-vec2(0.,-1.03)));
-      float tip=smoothstep(.59,.83,nailUv.y+.17*pow(plate.x,2.));
-      vec3 pigment=mix(diffuseColor.rgb*vec3(1.12,1.05,1.19),lacquer,coating);
-      pigment+=vec3(.171,.139,.091)*(tip+.57*moon)*(1.-coating);
-      pigment*=1.-.11*rim;
-      diffuseColor.rgb=mix(diffuseColor.rgb,pigment,nail)*(1.-.21*cuticle);
+      float tip=smoothstep(.61,.80,nailUv.y+.27*plate.x*plate.x);
+      vec3 pigment=mix(diffuseColor.rgb*vec3(1.16,1.04,1.17),lacquer,coating);
+      pigment+=vec3(.244,.204,.169)*(tip+.48*moon)*(1.-coating);
+      pigment*=1.-.059*rim;
+      diffuseColor.rgb=mix(diffuseColor.rgb,pigment,nail)*(1.-.185*cuticle);
       // Warm the narrow penumbra of a fingertip in contact.
       diffuseColor.rgb*=mix(vec3(1.),vec3(handShade),vec3(.88,.97,1.));
     `).replace("#include <roughnessmap_fragment>",`
       #include <roughnessmap_fragment>
-      roughnessFactor=mix(roughnessFactor+.073*tone,.49-.25*coating,nail);
+      roughnessFactor=mix(roughnessFactor+.073*tone,.382-.169*coating,nail);
     `).replace("#include <normal_fragment_maps>",`
       #include <normal_fragment_maps>
       // Perturb the nail plate and fine knuckle creases in screen space.
       // Subpixel changes fade with distance to prevent moving highlights.
       float height=(nail*(1.-.55*plate.x*plate.x)-.35*cuticle-.28*padFade*recess
-        +.081*pores+.083*textureDepth*lines-1.12*gather)*fine + (.82*vein+1.21*tendon)*textureDepth+1.38*heads;
+        +(1.-.91*nail)*.081*pores+.083*(1.-nail)*textureDepth*lines-1.12*gather)*fine + .99*vein+1.42*tendon*textureDepth+1.52*heads+.57*thumbJoint;
       vec3 tx=dFdx(vViewPosition),ty=dFdy(vViewPosition);
       vec3 u=cross(ty,normal), v=cross(normal,tx);
       float det=dot(tx,u);
@@ -702,8 +703,8 @@ function handSkin(skin,look,other,own,side) {
       // Retain the contact darkening where the two palms overlap.
       float exposure=dot(reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.001)),vec3(.24,.64,.12));
       float rimLight=1.-abs(dot(normal,normalize(vViewPosition)));
-      outgoingLight+=diffuseColor.rgb*vec3(.136,.077,.056)*(1.-smoothstep(.14,.88,exposure))
-        *(1.+.44*rimLight)*(1.-.75*nail);
+      outgoingLight+=diffuseColor.rgb*vec3(.176,.082,.053)*(1.-smoothstep(.14,.88,exposure))
+        *(1.+.84*rimLight)*(1.-.75*nail);
       outgoingLight*=mix(.79,1.,handShade);
       #include <opaque_fragment>
     `);

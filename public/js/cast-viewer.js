@@ -103,7 +103,9 @@ async function start() {
 
   function setView(turn = 0) {
     const azimuth=THREE.MathUtils.degToRad(turn);
-    const elevation = frame === "hands" ? .41-.21*Math.abs(Math.sin(azimuth)) : deal ? .038 : 0;
+    // See the thumb web and the four fingertips rounding the far palm.
+    const elevation = frame === "hands" ? .41-.21*Math.abs(Math.sin(azimuth))
+      : deal ? (dealDetail === "grip" ? .218 : .038) : 0;
     rig.position.set(Math.sin(azimuth),elevation,Math.cos(azimuth)).normalize();
     orbit.update();
     syncAngle();

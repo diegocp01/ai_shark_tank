@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from cast_hands import hand_patterns
+from cast_hands import grip_nails, hand_patterns
 
 ROOT = Path(__file__).resolve().parents[1]
 sizes = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -235,8 +235,14 @@ for side, letter in ((1, "l"), (-1, "r")):
     rest, faces, tint, nail, ridges, poses = hand_patterns(hands, side)
     base_normal = normals(rest, faces)
 
-    def hand_target(pose):
-        if isinstance(pose, tuple):
+    def hand_target(key, pose):
+        if key == "wrap":
+            # The renderer adds only the departure from a straight blend.
+            # Correct normals by the same amount as the finger pads turn.
+            start, end = poses["offer"], poses["handshake"]
+            displacement = pose - .5*(start+end)
+            normal = normals(pose,faces) - .5*(normals(start,faces)+normals(end,faces))
+        elif isinstance(pose, tuple):
             plus, minus = pose
             displacement = (plus - minus)*.5
             normal = (normals(plus, faces) - normals(minus, faces))*.5
@@ -253,7 +259,10 @@ for side, letter in ((1, "l"), (-1, "r")):
                            "_JOINT": store(ridges, "VEC4", 5126),
                            "COLOR_0": store(tint, "VEC3", 5126)},
             "indices": store(faces, "SCALAR", 5123),
-            "targets": [hand_target(pose) for pose in poses.values()]}
+            "targets": [hand_target(key, pose) for key, pose in poses.items()]}
+    attrs = prim["attributes"]
+    attrs["_GRIPNAIL"] = (store(grip_nails(rest, poses["handshake"], nail), "VEC3", 5126)
+                          if side < 0 else attrs["_NAIL"])
     out["nodes"][0]["children"].append(len(out["nodes"]))
     out["nodes"].append({"name": name, "mesh": len(out["meshes"])})
     out["meshes"].append({"name": name, "primitives": [prim], "weights": [0]*len(poses),

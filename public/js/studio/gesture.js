@@ -97,6 +97,9 @@ export function articulateFingers(mesh, person, leading, bend, seat, talk, strok
   weights[poses.present]=accent*(1-measured);
   if(poses.hang!=null) weights[poses.hang]=drape;
   if(poses.offer!=null) weights[poses.offer]=reaching;
+  // The additive midpoint follows the same curve on release. Either
+  // endpoint or another gesture removes the correction completely.
+  if(poses.wrap!=null) weights[poses.wrap]=4*contact*reaching;
   if(poses.write!=null) weights[poses.write]=0;
   if(poses.rollPen!=null) weights[poses.rollPen]=0;
 }
