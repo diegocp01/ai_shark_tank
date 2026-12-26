@@ -215,8 +215,14 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
   const bind=new THREE.Matrix4().compose(offset,new THREE.Quaternion(),head.scale);
   base.matrixAutoUpdate=false;
   const keys = skin.morphTargetInfluences;
+  // The degree of parting at a smile differs from the travel during speech.
+  // Keep Kevin’s lips together and let the founder answer a beat later.
+  const enthusiasm = p.study ? .96 : ({kevin:.36,mark:.88,daymond:.75}[name] ?? .84);
+  const reserve = {daymond:.45,kevin:.26}[name] ?? .60;
+  const gap = {kevin:0,mark:.32,daymond:.33}[name] ?? .21;
+  const lift = p.study ? .132 : name==="mark" ? .055 : 0;
   return {
-    update({yaw,pitch,mouth,round,spread=0,bite=0,seal=0,blink,smile,frown,brow,inquiry=0,narrow=0,startle=0,asym=0,cheek=0,greeting=0}) {
+    update({yaw,pitch,mouth,round,spread=0,bite=0,seal=0,blink,smile,frown,brow,inquiry=0,narrow=0,startle=0,asym=0,cheek=0,greeting=0,acknowledge=0}) {
       skin.updateWorldMatrix(true,false);
       base.matrix.copy(skin.matrixWorld).invert().multiply(socket.matrixWorld).multiply(bind);
       base.matrixWorldNeedsUpdate=true;
@@ -224,10 +230,10 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
       // A quiet acknowledgement draws one corner and lifts the cheek
       // without holding the jaw open during the whole handshake.
       const warmth=greeting*expression;
-      const grin=expression-(p===portraits.daymond?.45:p===portraits.kevin?.26:.60)*warmth;
-      const gap = p===portraits.kevin ? 0 : p===portraits.mark ? .32 : p===portraits.daymond ? .33 : .21;
-      const open = mouth + (1-mouth) * grin * gap * (1-.9*greeting);
-      const close = Math.max(blink,.169*expression,narrow);
+      const joy=acknowledge*enthusiasm;
+      const grin=expression-reserve*warmth*(1-joy);
+      const open = mouth + (1-mouth) * grin * (gap+lift*joy) * (1-.9*greeting*(1-joy));
+      const close = Math.max(blink,.169*expression+.081*joy,narrow);
       keys[0]=open;
       keys[1]=round;
       keys[2]=grin;

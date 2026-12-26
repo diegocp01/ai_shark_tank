@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { planHandshake } from "./studio/performance.js";
+import { GREETING, planHandshake } from "./studio/performance.js";
 
 // The two actors share the same marks, arm solver and contact timing as a
 // deal on stage. The local origin is the clasp so the user can orbit it.
@@ -48,7 +48,7 @@ export function stageDeal(investor, founder, shadow) {
   return {
     get started() { return elapsed > 0; },
     get playing() { return playing; },
-    get finished() { return elapsed >= 2.45; },
+    get finished() { return elapsed >= GREETING.release + GREETING.withdraw + .19; },
     hold() {
       playing = false;
       place(true);
@@ -62,7 +62,7 @@ export function stageDeal(investor, founder, shadow) {
         const step = Math.min(1/30, dt);
         elapsed += step;
         dt -= step;
-        if (!released && elapsed >= 1.65) {
+        if (!released && elapsed >= GREETING.release) {
           for (const person of pair) person.finishGreeting();
           released = true;
         }
@@ -77,7 +77,7 @@ export function stageDeal(investor, founder, shadow) {
       // Follow the approach out from the wide shot. A macro of an empty
       // point in space would lose both hands before they meet or separate.
       const zoom = close ? !elapsed ? 1 : THREE.MathUtils.smoothstep(elapsed, .13, .56) *
-        (1-THREE.MathUtils.smoothstep(elapsed, 1.71, 2.13)) : 0;
+        (1-THREE.MathUtils.smoothstep(elapsed, GREETING.release+.06, GREETING.release+.48)) : 0;
       const span = THREE.MathUtils.lerp(pairSpan, Math.max(.263/(1-room), .39/aspect), zoom);
       target.set((1-zoom)*(reach-distance/2), THREE.MathUtils.lerp(middle,height,zoom)-span*room*.48, 0);
       return span;

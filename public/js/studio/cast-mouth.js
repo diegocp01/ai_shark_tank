@@ -175,7 +175,7 @@ export function oralCavity(p, parent, skin, surface) {
   const ivory = enamel.color.clone();
   return (open,smile,round)=>{
     // The overhanging lip casts a shadow into the dental arch.
-    enamel.color.copy(ivory).multiplyScalar(1-.82*round);
+    enamel.color.copy(ivory).multiplyScalar((1-.82*round)*(1+.39*smile));
     teeth.visible = open+.1*smile>.033;
     lower.visible = open>.152;
     lower.position.y = -p.lips[6]*unit*open*(.429+.32*round);

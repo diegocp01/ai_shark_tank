@@ -12,7 +12,7 @@ import { PortraitFocusPass } from "./lens.js";
 import { createPortraitPanel } from "./portrait-panel.js";
 import { slideInset } from "../pitchDeck.js";
 import { CLASP, STAND_FORWARD, castFounder, chairRise, restingPose } from "./body.js";
-import { planHandshake } from "./performance.js";
+import { GREETING, planHandshake } from "./performance.js";
 import { firstNote } from './props.js';
 import { coverage, cutAt, motivation, performanceAt } from "./acting.js";
 import { createCharacter } from "./character.js";
@@ -990,9 +990,9 @@ export function createStudio({ mount, onFootfall }) {
         const contact = position.clone().addScaledVector(forward, STAND_FORWARD + clasp.reach).setY(clasp.height);
         founder.setExpression("smile");
         shark.setExpression("smile");
-        founder.setHandshake(true, contact, shark, -clasp.tilt);
-        shark.setHandshake(true, contact, founder, clasp.tilt);
-        releaseAt = time + 1.65;
+        founder.setHandshake(true, contact, shark, -clasp.tilt, time);
+        shark.setHandshake(true, contact, founder, clasp.tilt, time);
+        releaseAt = time + GREETING.release;
       };
       if (durationMs === 0) {
         founder.setWalking(false, true);

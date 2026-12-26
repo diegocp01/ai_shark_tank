@@ -769,12 +769,17 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
       const weight=pose=>right.morphTargetInfluences[right.morphTargetDictionary[pose]];
       const previous=joints.map(([,hand])=>hand.getWorldPosition(new T.Vector3()));
       const position=new T.Vector3();
-      const motion={step:0,drop:0,offer:0,reopen:0};
+      const feet=['L','R'].map(side=>{
+        const foot=actor.root.getObjectByName('actor-foot'+side);
+        return {foot,start:foot.getWorldPosition(new T.Vector3())};
+      });
+      const motion={step:0,drop:0,offer:0,reopen:0,slide:0};
       actor.setHandshake(true,mark,other,tilt);
       function sample(time,release) {
         actor.update(1/30,time);
         const name=release?'reopen':'offer';
         motion[name]=Math.max(motion[name],weight('offer'));
+        for(const {foot,start} of feet)motion.slide=Math.max(motion.slide,foot.getWorldPosition(position).distanceTo(start));
         for (const [i,[,hand]] of joints.entries()) {
           hand.getWorldPosition(position);
           motion.step=Math.max(motion.step,previous[i].distanceTo(position));
@@ -815,14 +820,15 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
           actor.setHandshake(false);
           actor.update(.033,0,true);
           const motion=greetingMotion(actor,other,mark,tilt,joints);
-          actor.setHandshake(true,mark,other,tilt);
+          // Seeking or watching the whole pitch leads to the same stroke.
+          const start=37.81;
+          actor.setHandshake(true,mark,other,tilt,start);
           const pair=pitch.founder.name+' + '+(host.look.model||host.look.portrait);
           const result={pair,motion,miss:0,flex:[0,0],rest:1};
-          for(const phase of [-.5,0,.5]) {
-            const time=(4+phase)*Math.PI/7.6;
-            actor.update(1/30,time,true);
+          for(const [time,lift] of [[.69,.015],[.965,-.017],[1.205,.008],[1.44,-.003],[1.65,0]]) {
+            actor.update(1/30,start+time,true);
             const goal=offset.clone().add(mark);
-            goal.y+=Math.sin(time*7.6)*.017;
+            goal.y+=lift;
             result.rest=Math.min(result.rest,free());
             joints.forEach(([elbow,hand],i)=>{
               const wrist=hand.getWorldPosition(new T.Vector3());
@@ -847,6 +853,7 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
     expect(motion.offer,pair+' open on approach').toBeGreaterThan(.94);
     expect(motion.grip,pair+' full grip').toBe(1);
     expect(motion.reopen,pair+' opens to release').toBeGreaterThan(.94);
+    expect(motion.slide,pair+' feet stay planted through the weight shift').toBeLessThan(.0001);
     expect(motion.step,pair+' maximum wrist travel at 30 fps').toBeLessThan(.093);
     expect(motion.drop,pair+' free hand stays down').toBeLessThan(.035);
     expect(motion.relaxed,pair+' reaching fingers uncurl').toBe(1);

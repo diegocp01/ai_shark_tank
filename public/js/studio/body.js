@@ -602,11 +602,12 @@ export function standingHeight(body) {
   return .04 + body.ankle + Math.sqrt((.83*body.leg)**2 - outer**2 - body.step**2) - .002;
 }
 
-export function standingLegs(body,side) {
-  const down=standingHeight(body)-.04-body.ankle;
-  const lateral=side*.83*body.leg*body.stance-body.shift;
+export function standingLegs(body,side,shift=null) {
+  const down=standingHeight(body)-.04-body.ankle+(shift?.y??0);
+  const lateral=side*.83*body.leg*body.stance-body.shift-(shift?.x??0);
+  const forward=side*body.step-(shift?.z??0);
   const sole=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,side*body.turnout,0));
-  return solveLeg(body,lateral,side*body.step,down,side*body.turnout*.48,sole);
+  return solveLeg(body,lateral,forward,down,side*body.turnout*.48,sole);
 }
 
 // Two-bone IK. Keep the knee pointed out along the natural line of the

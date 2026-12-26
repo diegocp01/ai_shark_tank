@@ -12,7 +12,7 @@ import { SEAT, buildFor, fitLeg, fitSkirt, restingPose, risingLegs, seatedLegs, 
 import { fitUpperBody, fitHands } from "./upperBody.js";
 import { wristWear } from "./wristwear.js";
 import { suiting, tailorJacket, torsoRadius } from "./wardrobe.js";
-import { claspWeight, createHandshakeSolver, entranceAction, greetingFor, planWalk, stridePose } from "./performance.js";
+import { GREETING, claspWeight, createHandshakeSolver, entranceAction, greetingFor, greetingLift, planWalk, stridePose } from "./performance.js";
 import { installPortrait } from "./portrait.js";
 import { createRetarget } from "./skin.js";
 import { outfitTexture, shadeHex, surfaceTexture } from "./textures.js";
@@ -823,6 +823,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
   }
   let posed = false;
   const greeting = greetingFor(body,person);
+  const weightShift = new THREE.Vector3();
   const handshakeSolve = createHandshakeSolver(root, limbs.shoulderR, limbs.elbowR, limbs.handR);
   let skin = null;
   let upperBody = null;
@@ -915,6 +916,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     chestYaw: 0,
     handshake: 0,
     gripTilt: 0,
+    greetingStart: 0,
     paired: false,
     extension: 0,
     farewell: false,
@@ -1045,7 +1047,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       state.entrance.progress = progress;
       state.entrance.style = style;
     },
-    setHandshake(on, contact = null, partner = null, tilt = 0) {
+    setHandshake(on, contact = null, partner = null, tilt = 0, startTime = 0) {
       state.handshake = on ? 1 : 0;
       state.paired = on && Boolean(partner?.greeting);
       state.farewell = false;
@@ -1053,6 +1055,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         palms.find(p=>p.side<0).partner=partner?.root.getObjectByName('actor-handR');
         state.contact=contact?.clone() || null;
         state.gripTilt=tilt;
+        state.greetingStart=startTime;
       }
     },
     finishGreeting() {
@@ -1135,7 +1138,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       if(state.paired) {
         // Let the hands accelerate out of rest, then close the grip as
         // they slow down. A hard cut still resolves to the requested pose.
-        const rate=state.handshake ? 1/.57 : -1/.61;
+        const rate=state.handshake ? 1/GREETING.approach : -1/GREETING.withdraw;
         state.extension=snap ? state.handshake : THREE.MathUtils.clamp(state.extension+dt*rate,0,1);
         state.reach=THREE.MathUtils.smoothstep(state.extension,0,1);
       } else {
@@ -1199,6 +1202,14 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       pelvis.position.x = path ? path.shift : .016*gait.sway + body.shift*planted;
       pelvis.position.z = -SEAT.inset*seatBlend;
       pelvis.rotation.z = path ? 0 : -0.022 * gait.sway;
+      const elapsed=time-state.greetingStart;
+      const greetingWeight=state.paired && !path ? planted*state.reach : 0;
+      const stroke=greetingWeight ? greetingLift(elapsed) : 0;
+      if(greetingWeight) {
+        weightShift.copy(greeting.balance).multiplyScalar(greetingWeight);
+        weightShift.y+=.12*stroke*greetingWeight;
+        pelvis.position.add(weightShift);
+      }
       // The eyes lead a turn and the shoulder girdle follows a moment later.
       // The resting wrists stay in chair space as the ribcage moves under them.
       const address = (1-state.reach)*(seatBlend+planted);
@@ -1215,7 +1226,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       const settle=seatBlend*(1-acting.reach)*(1-think)*(1-state.reach)*(1-(transfer?.lean??0));
       const relaxed=person==='daymond'||person==='lori';
       const forward=person==='lori'?.031:person==='daymond'?-.041:0;
-      const incline = settle*(forward+(relaxed?.026:.082)*exchange) + acting.slump*(seatBlend+planted*.36)+body.stoop*(planted+.58*seatBlend)+greeting.lean*state.reach+transferLean;
+      const incline = settle*(forward+(relaxed?.026:.082)*exchange) + acting.slump*(seatBlend+planted*.36)+body.stoop*(planted+.58*seatBlend)+(greeting.lean-.37*stroke)*state.reach+transferLean;
       const emphasis = gesture*.055+think*.034;
       // Keep the supporting shoulder over the armrest through a turn.
       // Otherwise rolling both actors inward lifts the far elbow off its pad.
@@ -1239,10 +1250,11 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       apply("neck", current.neck,[leanWithChest-.8*incline-.5*emphasis,-present,-body.shift*.71*planted-.48*counterweight+.48*supportLean]);
       const legBlend = (1-seatBlend)*THREE.MathUtils.smoothstep(state.strideStrength+action.crouch,0,.88);
       for (const [side, step] of [["L", gait.left], ["R", gait.right]]) {
-        if (path) {
-          joints["hip"+side].rotation.set(...step.hip);
-          joints["knee"+side].rotation.set(...step.knee);
-          joints["foot"+side].rotation.set(...step.ankle);
+        if (path || greetingWeight) {
+          const leg=path ? step : standingLegs(body,side==="L"?1:-1,weightShift);
+          joints["hip"+side].rotation.set(...leg.hip);
+          joints["knee"+side].rotation.set(...leg.knee);
+          joints["foot"+side].rotation.set(...leg.ankle);
           continue;
         }
         const sign=side==="L"?1:-1;
@@ -1427,14 +1439,19 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         ? (.185+.06*Math.sin(t*1.1))*(1-.62*talking)*(1-acting.doubt)*(1-acting.startle)+.097*state.reach : .21*state.reach;
       state.smile += (Math.min(.302,smile+acting.smile) - state.smile) * blend;
       state.frown += ((state.expression === "frown" ? 0.8 : 0) - state.frown) * blend;
+      // Let the two smiles arrive a beat apart. Unwind the grin as
+      // the hands part, leaving the quieter reaction for the next shot.
+      const answer=elapsed-(look.model||look.portrait ? 0 : .14);
+      const acknowledge=greetingWeight*THREE.MathUtils.smoothstep(answer,.24,.66)*
+        (1-THREE.MathUtils.smoothstep(answer,.95,1.54))*(1-talking);
       if (!skin) portrait?.update({ yaw: eyeYaw * (.62+.36*exchange)+sightX, pitch: eyePitch+sightY,
         mouth: articulation * .80 * state.energy + acting.startle*.128*(1-talking),
         round: roundedVowel*state.energy, spread:spread*state.energy, bite:bite*state.energy, seal,
         narrow:acting.narrow, asym:acting.asym, startle:acting.startle,
         cheek:Math.min(1,spread*.47+articulation*.52+.29*gesture)*state.energy,
-        blink, inquiry, greeting: reach*(1-.75*talking), smile: state.smile, frown: Math.min(1,state.frown+acting.press),
+        blink, inquiry, acknowledge, greeting: reach*(1-.75*talking), smile: state.smile, frown: Math.min(1,state.frown+acting.press),
         brow: Math.min(.0038,gesture*.0015+think*.0011+liftBrow*.0009+acting.raise*.0029) });
-      if (state.contact && reach > 0.001) handshakeSolve(state.contact, reach, time, state.gripTilt, state.paired);
+      if (state.contact && reach > 0.001) handshakeSolve(state.contact, reach, elapsed, state.gripTilt, state.paired);
       for (const {joint,rate,previous} of actuators) {
         if (posed && !snap) {
           const distance=previous.angleTo(joint.quaternion);
