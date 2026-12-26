@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { solveLeg, standingHeight } from "./body.js";
+import { CLASP, solveLeg, standingHeight } from "./body.js";
 
 // Foot trajectories are in metres relative to the actor. During stance the
 // shoe travels backwards at the same speed as the root travels forwards.
@@ -178,6 +178,40 @@ export function gripFrame(scale) {
   return {offset:offset.applyQuaternion(swivel),rotation:rotation.premultiply(swivel)};
 }
 
+// Predict the reaching shoulder in a neutral standing pose. This is also
+// the lean and turn used by the spine when the grip is fully established.
+export function greetingFor(body, person) {
+  const lean=person==='mark' ? .066 : .084+.032*THREE.MathUtils.smoothstep(body.leg,1,1.128);
+  const turn=Math.max(.045,.155-body.turn);
+  const shoulder=new THREE.Vector3(-.20*body.width,.42*body.height,-.006*body.depth)
+    .applyEuler(new THREE.Euler(body.stoop+lean,body.turn+turn,.86*body.shift))
+    .add(new THREE.Vector3(body.shift,standingHeight(body)+.03,0));
+  const {offset}=gripFrame(new THREE.Vector3().fromArray(body.hand));
+  return {lean,turn,shoulder,offset,arm:body.arm,forearm:body.forearm};
+}
+
+// Block each participant separately. Their palms meet at one point, but
+// that point is closer to the shorter reach. Set the marks before the walk
+// begins so the actor never has to slide their feet to make contact.
+export function planHandshake(investor, founder) {
+  const first=investor.shoulder.y-investor.arm;
+  const second=founder.shoulder.y-founder.arm;
+  // Just below the resting elbows. Tilt the entire grip toward the lower
+  // elbow rather than forcing one wrist to absorb the height difference.
+  const height=CLASP.height+.4*(first+second-2.26);
+  const tilt=THREE.MathUtils.clamp(first-second,-.18,.18);
+  function reach({shoulder,offset,arm,forearm}, angle) {
+    const wrist=offset.clone().applyAxisAngle(new THREE.Vector3(1,0,0),angle);
+    // Leave flexion for the downstroke even with the longer arm. The
+    // cosine rule gives shoulder-to-wrist distance at a 42° elbow bend.
+    const span=arm*arm+forearm*forearm+2*arm*forearm*Math.cos(THREE.MathUtils.degToRad(42));
+    const dx=shoulder.x-wrist.x, dy=shoulder.y-height-wrist.y;
+    return shoulder.z-wrist.z+Math.sqrt(Math.max(0,span-dx*dx-dy*dy));
+  }
+  const near=reach(investor,tilt);
+  return {height,tilt,reach:near,distance:near+reach(founder,-tilt)};
+}
+
 // Position both segments from measured joint distances. Each rig can have
 // different arm lengths, while the palms still meet the same stage mark.
 export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
@@ -189,6 +223,7 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
   const oldDirection = new THREE.Vector3(), newDirection = new THREE.Vector3();
   const rotation = new THREE.Quaternion(), desired = new THREE.Quaternion();
   const parent = new THREE.Quaternion(), rootRotation = new THREE.Quaternion();
+  const incline = new THREE.Quaternion();
   const grip = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0)));
   const {offset,rotation:turn}=gripFrame(wrist.scale);
@@ -208,14 +243,15 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
     node.quaternion.slerp(desired.premultiply(parent), weight);
   }
 
-  return (contact, weight, time) => {
+  return (contact, weight, time, tilt = 0) => {
     root.getWorldQuaternion(rootRotation);
     upper.getWorldPosition(shoulder);
     forearm.getWorldPosition(elbow);
     wrist.getWorldPosition(hand);
     const upperLength = shoulder.distanceTo(elbow), lowerLength = elbow.distanceTo(hand);
     // The reference point is between the two palms, ahead of each wrist.
-    wristGoal.copy(offset).applyQuaternion(rootRotation).add(contact);
+    incline.setFromAxisAngle(axis.set(1,0,0),tilt);
+    wristGoal.copy(offset).applyQuaternion(incline).applyQuaternion(rootRotation).add(contact);
     wristGoal.y += Math.sin(time*7.6) * 0.017;
     axis.subVectors(wristGoal, shoulder);
     const distance = Math.min(axis.length(), upperLength + lowerLength - 0.00001);
@@ -229,7 +265,7 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
     elbowGoal.copy(shoulder).addScaledVector(axis, projection).addScaledVector(pole, bend);
     aim(upper, forearm, elbowGoal, weight);
     aim(forearm, wrist, wristGoal, weight);
-    desired.copy(rootRotation).multiply(grip);
+    desired.copy(rootRotation).multiply(incline).multiply(grip);
     wrist.parent.getWorldQuaternion(parent).invert();
     wrist.quaternion.slerp(desired.premultiply(parent), weight);
   };

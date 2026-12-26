@@ -745,6 +745,76 @@ test('every scripted founder reaches the shared grip without stretching and rele
   }
 });
 
+test('both wrists follow the fitted marks and free hands settle beside the hips for every pair', async ({page})=>{
+  await prepare(page);
+  const results=await page.evaluate(async ({roles,pitches})=>{
+    const T=await import('three');
+    const {createCharacter}=await import('/js/studio/character.js');
+    const {castFounder}=await import('/js/studio/body.js');
+    const {planHandshake}=await import('/js/studio/performance.js');
+    const scene=new T.Scene();
+    async function make(role) {
+      const actor=createCharacter({...role,pose:'stand'});
+      scene.add(actor.root);
+      await actor.ready;
+      const node=id=>actor.root.getObjectByName(id);
+      const hand=node('Anatomical HandL');
+      return {actor,free:()=>hand.morphTargetInfluences[hand.morphTargetDictionary.hang],
+        joints:['L','R'].map(s=>['elbow','hand'].map(j=>node('actor-'+j+s)))};
+    }
+    const investors=await Promise.all(roles.map(make));
+    const x=new T.Vector3(1,0,0);
+    const metrics=[];
+    for(const pitch of pitches) {
+      const guest=await make(castFounder(pitch));
+      for(const investor of investors) {
+        const host=investor.actor;
+        const founder=guest.actor;
+        const plan=planHandshake(host.greeting,founder.greeting);
+        const mark=new T.Vector3(0,plan.height,plan.reach);
+        founder.root.position.z=plan.distance;
+        founder.root.rotation.y=Math.PI;
+        for(const {actor,joints,free} of [investor,guest]) {
+          const other=actor===host?founder:host;
+          const tilt=actor===host?plan.tilt:-plan.tilt;
+          const offset=actor.greeting.offset.clone().applyAxisAngle(x,tilt).applyQuaternion(actor.root.quaternion);
+          actor.setHandshake(true,mark,other,tilt);
+          const pair=pitch.founder.name+' + '+(host.look.model||host.look.portrait);
+          const result={pair,miss:0,flex:[0,0],rest:1};
+          for(const phase of [-.5,0,.5]) {
+            const time=(4+phase)*Math.PI/7.6;
+            actor.update(1/30,time,true);
+            const goal=offset.clone().add(mark);
+            goal.y+=Math.sin(time*7.6)*.017;
+            result.rest=Math.min(result.rest,free());
+            joints.forEach(([elbow,hand],i)=>{
+              const wrist=hand.getWorldPosition(new T.Vector3());
+              const forearm=wrist.clone().sub(elbow.getWorldPosition(new T.Vector3()));
+              const palm=new T.Vector3(0,-1,0).applyQuaternion(hand.getWorldQuaternion(new T.Quaternion()));
+              result.flex[i]=Math.max(result.flex[i],palm.angleTo(forearm));
+              if(i) result.miss=Math.max(result.miss,wrist.distanceTo(goal));
+            });
+          }
+          actor.setHandshake(false);
+          actor.update(.033,3,true);
+          metrics.push({...result,released:free()});
+        }
+      }
+      scene.remove(guest.actor.root);
+    }
+    return metrics;
+  },{roles:SHARK_PROFILES.map(({look,color},i)=>({look,color,seed:i+1})),
+    pitches:PRESET_PITCHES.map(({category,founder})=>({category,founder}))});
+  expect(results).toHaveLength(2*SHARK_PROFILES.length*PRESET_PITCHES.length);
+  for(const {pair,miss,flex,rest,released} of results) {
+    expect(miss,pair+' contact drift').toBeLessThan(.001);
+    expect(flex[0],pair+' free wrist').toBeLessThan(.30);
+    expect(flex[1],pair+' reaching wrist').toBeLessThan(.42);
+    expect(rest,pair+' free fingers curl').toBe(1);
+    expect(released,pair+' free hand releases').toBe(0);
+  }
+});
+
 test('focus isolates the subject from distant lights across cuts and odd frame sizes',async ({page})=>{
   await prepare(page);
   const result=await page.evaluate(async()=>{

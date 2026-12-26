@@ -16,8 +16,8 @@ function elbowPleats(geometry,body,knit) {
   // Pressed cloth folds into a narrow valley with a softer raised edge.
   const crease = (d,r) => .66*bell(d-r*1.65,r*1.65) - bell(d,r);
   const cavity = new Float32Array(positions.count);
-  // Sleeve pitch moves the creases to the inner elbow. Cloth cut on
-  // different arm lengths and with different ease does not stack evenly.
+  // The pattern is lengthened after this step. All elbows still hinge
+  // at y=.15 here. Only the drape past that point varies with arm length.
   const slack = .65+.72*smooth(body.sleeve-body.bicep,-.019,.16);
   geometry.morphAttributes.position = [1, -1].map(side => {
     const bias=side*.121+(body.turn*1.19+body.stoop-.07);
@@ -38,7 +38,7 @@ function elbowPleats(geometry,body,knit) {
       const z = positions.getZ(i) + .006;
       if (armWeight < .01) continue;
       const u = x-.209;
-      const dy = y-.150-.003*side-(body.arm-.30)*.57;
+      const dy = y-.150-.003*side;
       const interior = smooth(z, -.032, .024);
       const envelope = bell(dy,.089)*armWeight;
       const pitch = dy+.13*z+bias*u+.003*Math.sin(49*u+23*z+side);
@@ -54,13 +54,16 @@ function elbowPleats(geometry,body,knit) {
         + .0053*crease(outer,.0062)*bell(u-.016,.052);
       // The outside of the elbow retains volume as the inside compresses.
       const back = 1-interior;
-      const elbowPoint = .0101*back*bell(dy-.002,.039);
+      const elbowPoint = .012*back*bell(dy-.004,.038);
+      // Blending the two bone transforms shortens the radius through the
+      // crook. Allow cloth to bridge that concavity instead of pinching in.
+      const ease = (.006+.011*interior)*bell(dy,.046);
       const edge = bell(u-.045,.034);
       const pinch = edge*(.0060*crease(dy-.45*z-.002,.0056)
         +.0035*crease(dy+.46*z+.043-biasLength,.0064));
       // Keep the flatter weight-bearing surface of the outer elbow.
       const textile = (fold*(.41+.75*interior)+pinch)*compression;
-      const radial = (textile+elbowPoint)*envelope;
+      const radial = (textile+elbowPoint+ease)*envelope;
       cavity[i]=Math.min(.55,Math.max(-.083,-textile*envelope*54));
       const size = Math.max(.016,Math.hypot(u,z));
       deltas[i * 3] = side * radial * u / size;
@@ -181,7 +184,7 @@ function sewEdges(wool, look, light, body) {
     light.apply(shader);
     shader.uniforms.clothLoad={value:compression};
     shader.uniforms.fastening = {value:look.portrait==="daymond" ? -.066 : look.top==="dress" ? 1 : .005};
-    shader.uniforms.sleeveFit = {value:new THREE.Vector2((body.arm-.30)*.6,body.sleeve-body.bicep)};
+    shader.uniforms.sleeveFit = {value:new THREE.Vector2((body.arm-.304)*.245,body.sleeve-body.bicep)};
     shader.vertexShader = "attribute vec4 seam; attribute float pleat; varying float flex; varying vec4 cut; varying float creaseShade;\n"+shader.vertexShader
       .replace("#include <begin_vertex>", `
         #include <begin_vertex>
@@ -502,7 +505,9 @@ export async function fitUpperBody({ spine, limbs, materials, look, body, mic, a
         const side=index===0?1:-1;
         const crease=smooth(.36+.41*load-side*spine.rotation.z*3.38,0,1);
         shell.morphTargetInfluences[knit ? 3+index : 5+index]=seatBlend*crease;
-        const bend = 2 * Math.acos(Math.min(1, Math.abs(joint.quaternion.w)));
+        // Rotation about the long axis rolls the forearm without bending it.
+        const {x,z} = joint.quaternion;
+        const bend = Math.acos(Math.max(-1, 1-2*(x*x+z*z)));
         shell.morphTargetInfluences[index] = smooth(bend, 0.18, 1.65);
         if(!knit) {
           const thigh = index===0 ? limbs.hipL : limbs.hipR;

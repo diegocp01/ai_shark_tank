@@ -8,9 +8,9 @@ import { PRESET_PITCHES } from '../../src/lib/pitchCatalog.js';
 import { fitGrip } from '../../public/js/studio/gesture.js';
 import { POSES } from '../../public/js/studio/character.js';
 import {
-  CLASP, SEAT, STAND_FORWARD, buildFor, castFounder, chairRise, fitLeg, fitSkirt, restingPose, risingLegs, seatedLegs, standingHeight, standingLegs,
+  SEAT, STAND_FORWARD, buildFor, castFounder, chairRise, fitLeg, fitSkirt, restingPose, risingLegs, seatedLegs, standingHeight, standingLegs,
 } from '../../public/js/studio/body.js';
-import { createHandshakeSolver, stridePose, entranceAction, planWalk } from '../../public/js/studio/performance.js';
+import { createHandshakeSolver, greetingFor, gripFrame, planHandshake, stridePose, entranceAction, planWalk } from '../../public/js/studio/performance.js';
 import { loungeChair } from '../../public/js/studio/set.js';
 
 const cast = SHARK_PROFILES.map(({look},index) => ({
@@ -303,16 +303,35 @@ test('both thumbs and all eight finger pads wrap the grip for every founder and 
     if (x<-.006 && y<-.139) fingers[3].push(i);
   }
   assert.ok(plate.length>40 && tip.length>120 && back.length>900);
-  function posed(hand,partner,reverse) {
+  function posed(fit,hand,partner,plan,reverse) {
     const [actor,shoulder,elbow,wrist]=Array.from({length:4},()=>new THREE.Group());
     actor.add(shoulder); shoulder.add(elbow); elbow.add(wrist);
     actor.rotation.y=reverse?Math.PI:0;
-    actor.position.z=reverse?CLASP.reach:-CLASP.reach;
-    shoulder.position.set(-.162,1.37,.126);
-    elbow.position.y=-.31;
-    wrist.position.y=-.25;
+    actor.position.z=reverse?plan.distance-plan.reach:-plan.reach;
+    shoulder.position.copy(fit.shoulder);
+    elbow.position.y=-fit.arm;
+    wrist.position.y=-fit.forearm;
     wrist.scale.fromArray(hand);
-    createHandshakeSolver(actor,shoulder,elbow,wrist)(new THREE.Vector3(0,CLASP.height,0),1,0);
+    const solve=createHandshakeSolver(actor,shoulder,elbow,wrist);
+    const tilt=reverse?-plan.tilt:plan.tilt;
+    const center=new THREE.Vector3(0,plan.height,0);
+    const {offset}=gripFrame(wrist.scale);
+    const axis=new THREE.Vector3(1,0,0);
+    offset.applyAxisAngle(axis,tilt).applyQuaternion(actor.quaternion);
+    for(const phase of [-Math.PI/2,Math.PI/2,0]) {
+      solve(center,1,phase/7.6,tilt);
+      const end=wrist.getWorldPosition(new THREE.Vector3());
+      const goal=center.clone().add(offset);
+      goal.y+=.017*Math.sin(phase);
+      assert.ok(end.distanceTo(goal)<1e-6,'the wrist reaches both ends of the stroke');
+      const joint=elbow.getWorldPosition(new THREE.Vector3());
+      const upper=joint.clone().sub(shoulder.getWorldPosition(new THREE.Vector3()));
+      const lower=end.sub(joint);
+      const direction=new THREE.Vector3(0,-1,0).applyQuaternion(wrist.getWorldQuaternion(new THREE.Quaternion()));
+      const flexion=upper.angleTo(lower);
+      assert.ok(flexion>.49 && flexion<.94,'the elbow stays softly bent');
+      assert.ok(lower.angleTo(direction)<.37,'the hand stays aligned with the forearm');
+    }
     const point=i=>wrist.localToWorld(mesh.getVertexPosition(i,new THREE.Vector3()));
     mesh.morphTargetInfluences[mesh.morphTargetDictionary.handshake]=1;
     fitGrip(mesh,wrist.scale,new THREE.Vector3(...partner),1);
@@ -326,9 +345,11 @@ test('both thumbs and all eight finger pads wrap the grip for every founder and 
   }
   for (const {name,body} of cast) for(const pitch of PRESET_PITCHES) {
     const {look,seed}=castFounder(pitch);
-    const hand=buildFor(look,seed).hand;
-    const investor=posed(body.hand,hand,false);
-    const founder=posed(hand,body.hand,true);
+    const presenter=buildFor(look,seed);
+    const judge=greetingFor(body,name), guest=greetingFor(presenter);
+    const plan=planHandshake(judge,guest);
+    const investor=posed(judge,body.hand,presenter.hand,plan,false);
+    const founder=posed(guest,presenter.hand,body.hand,plan,true);
     for (const [a,b] of [[investor,founder],[founder,investor]]) {
       const label=name+' and '+pitch.founder.name;
       assert.ok(distance(a.tip,b.back)<.002,label+' thumb stays on the palm');
@@ -336,8 +357,10 @@ test('both thumbs and all eight finger pads wrap the grip for every founder and 
         const id=label+' fingertip '+index;
         assert.ok(pad.length>160,id+' includes both sides of the finger');
         assert.ok(distance(pad,b.back)<.002,id+' touches the other palm');
-        const height=pad.reduce((sum,v)=>sum+v.y,0)/pad.length;
-        assert.ok(height<CLASP.height-.020,id+' curls under the clasp');
+        // Measure below the joined palms, including their shared tilt.
+        const below=pad.reduce((sum,v)=>sum+(plan.height-v.y)*Math.cos(plan.tilt)
+          -v.z*Math.sin(plan.tilt),0)/pad.length;
+        assert.ok(below>.020,id+' curls under the clasp');
       }
       const gap=distance([a.nailCenter],b.back);
       assert.ok(gap>.005 && gap<.012,label+' nail remains above the skin');

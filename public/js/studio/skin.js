@@ -246,7 +246,7 @@ export function createRetarget(model, { root, joints, skinTone = null }) {
       expression.targetSmile = name === "smile" ? 1 : 0;
       expression.targetFrown = name === "frown" ? 1 : 0;
     },
-    update({ time, dt, articulation = 0, blinking, procPelvisY, gripPoint, reach, stageTime }) {
+    update({ time, dt, articulation = 0, blinking, procPelvisY, gripPoint, gripTilt, reach, stageTime }) {
       root.updateMatrixWorld(true);
       rootInverse.copy(root.getWorldQuaternion(scratch)).invert();
 
@@ -269,7 +269,7 @@ export function createRetarget(model, { root, joints, skinTone = null }) {
         pelvis.bone.position.copy(pelvis.bone.parent.worldToLocal(pelvisTarget));
       }
 
-      if (gripPoint && reach > 0.001) handshakeSolve?.(gripPoint, reach, stageTime);
+      if (gripPoint && reach > 0.001) handshakeSolve?.(gripPoint, reach, stageTime, gripTilt);
       if (palmCorrection) setMorph("grip", THREE.MathUtils.smoothstep(reach ?? 0, .58, 1));
 
       // Let the lips meet between syllables. A smile already opens the

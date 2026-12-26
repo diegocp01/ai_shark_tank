@@ -627,7 +627,7 @@ export function solveLeg(body,lateral,step,down,yaw,sole) {
 }
 
 export const STAND_FORWARD = .42;
-// Standing marks, the clasp and the camera share the same centre line.
+// Neutral blocking for single-actor previews. The episode fits both reaches.
 export const CLASP = { reach: .485, height: 1.067 };
 
 // Find the floor with each foot, bring the shoulders over the knees, then

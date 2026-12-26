@@ -7,13 +7,13 @@ const {lerp,clamp}=THREE.MathUtils;
 
 // A tapered sleeve needs extra clearance over the rounded edge of a chair.
 // Measure the height under four cross sections of the relaxed forearm.
-const sections = [[.055,.050],[.22,.051],[.55,.044],[.82,.038]];
-function padOverlap(elbow,wrist,ease) {
+const sections = [[.055,.062],[.22,.060],[.55,.047],[.82,.038]];
+function padOverlap(elbow,wrist,ease,slim) {
   let overlap=0;
   for(const [u,r] of sections) {
     const dx=Math.max(0,Math.abs(Math.abs(lerp(elbow.x,wrist.x,u))-.323)-.029);
     const dz=Math.max(0,Math.abs(lerp(elbow.z,wrist.z,u)+.037)-.224);
-    const radius=r*ease+.016;
+    const radius=(r-.0057*slim*(1-THREE.MathUtils.smoothstep(u,.14,.69)))*ease+.016;
     const y2=radius*radius-dx*dx-dz*dz;
     if(y2<=0)continue;
     overlap=Math.max(overlap,SEAT.arm-.017+Math.sqrt(y2)-lerp(elbow.y,wrist.y,u));
@@ -170,6 +170,7 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
   const socket=shoulder.position.clone();
   const restOnPad=(person==='daymond'||person==='mark')&&side===1;
   const ease=person==='daymond'?1.03:person==='mark'?(side<0?1.185:1.07):1;
+  const slim=1-THREE.MathUtils.smoothstep(spine.scale.x,.895,.968);
   const elbowSeat=new THREE.Vector3(),wristSeat=elbowSeat.clone();
   const fingers={curl:0,support:0};
   // The free arm hangs by the thigh. Keep a little flexion at the
@@ -214,7 +215,7 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
     const supported=person==="mark" && side===1 ?
       weight*seat*(1-talk)*(1-thinking)*(1-shake)*(1-strength) : 0;
     if(supported>0) {
-      shoulder.position.y-=.0115*supported;
+      shoulder.position.y-=.002*supported;
       shoulder.position.z+=.009*supported;
     }
     inverse.copy(spine.quaternion).invert();
@@ -317,7 +318,7 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
     const folded=person==='lori' && side<0;
     if((folded || person==='daymond' && side>0) && restWeight>0) {
       if(folded) goal.set(-.295,SEAT.arm+.037,.037);
-      else goal.set(.296,SEAT.arm+.041,-.052);
+      else goal.set(.286,SEAT.arm+.045,-.052);
       goal.sub(spine.position).sub(spine.parent.position)
         .applyQuaternion(inverse).sub(shoulder.position).normalize();
       pole.lerp(goal,restWeight*(1-reachFor));
@@ -335,12 +336,12 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
       // The inside sleeve passes the edge of the pad on the way down to
       // the thigh. The outer sleeve flattens against it under load.
       const relaxed=1-THREE.MathUtils.smoothstep(strength,.01,.14);
-      const clearance=ease-.151*supported-(folded?.085*restWeight:0)+(person==="daymond"?
-        (side<0?.148:.096-.141*relaxed):0);
+      const clearance=ease-.096*supported-(folded?.085*restWeight:0)+(person==="daymond"?
+        (side<0?.148:.106-.210*relaxed):0);
       for(let i=0;i<7;i++) {
         toSeat(elbowSeat.copy(shoulder.position).add(upArm));
         elbowSeat.z+=transfer?.forward ?? 0;
-        const depth=padOverlap(elbowSeat,wristSeat,clearance);
+        const depth=padOverlap(elbowSeat,wristSeat,clearance,slim);
         if(depth<.0002)break;
         pole.applyAxisAngle(axis,swivelSign*Math.min(.106,depth*12.2));
         upArm.copy(axis).multiplyScalar(along).addScaledVector(pole,offset);

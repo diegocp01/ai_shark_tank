@@ -47,8 +47,12 @@ function weave(body,x,y,z,arm,open) {
   const centre=.20+.017*ramp(y,-.06,.243);
   const upper=bell(y-.279,.115);
   const size=lerp(body.sleeve,body.bicep,ramp(y,.072,.231));
-  const sleeve=(size-1-.074*bell(y-.16,.075)-.069*bell(y-.314,.084)
-    -.024*bell(y-.05,.084)+.052*(1-ramp(y,-.088,-.052)))*arm;
+  // A jacket needs clearance around the working elbow. Keep the sleeve
+  // head broad and taper from the forearm, leaving the cuff size alone.
+  const straight=ramp(body.width,.895,.968);
+  const sleeve=(size-1+(.025+.109*straight)*bell(y-.169,.112)
+    +.034*straight*bell(y-.302,.092)-.041*bell(y-.064,.048)
+    +.052*(1-ramp(y,-.088,-.052)))*arm;
   const inner=bell(a-.136,.04)*bell(y-.275,.084);
   // Cloth lies over the plane of the sternum and spans the rib cage.
   // A knit follows the contours closer than a canvas-backed jacket.
@@ -59,7 +63,6 @@ function weave(body,x,y,z,arm,open) {
   const under=bell(y-body.sternum+.089-.15*(a-.088),.037)*bell(a-.091,.079);
   // On a broad frame the lining bridges the small of the back. Let
   // the jacket hang from the blades, with room over the abdomen.
-  const straight=ramp(body.width,.895,.968);
   const abdomen=body.abdomen*bell(y-.132,.142)*bell(a,.158);
   const hollow=bell(a-.139,.026)*bell(y-.346-.16*(a-.14),.055);
   // Shaped side seams and abdomen, with distinct sleeve ease at the elbow.
@@ -83,14 +86,14 @@ function weave(body,x,y,z,arm,open) {
   // Preserve the deltoid and triceps while the cloth draws in above
   // the elbow. The change in radius dies out before the forearm.
   const deltoid=bell(y-.349,.051);
-  const muscle=arm*(.044*deltoid+.028*bell(y-.245,.048)-.018*bell(y-.189,.038));
+  const muscle=arm*(.033*deltoid+.022*bell(y-.245,.064));
   width+=muscle*(a-centre);
   width+=wrinkle*(a-centre)*18;
   width+=forearm*(a-centre)*21;
   let depth=z+z*spread+(z+.004)*sleeve;
   // Front and back of the sleeve have different ease. The biceps
   // peak above the crease. A straighter run of cloth covers the triceps.
-  depth+=muscle*(z+.006)-arm*(z+.006)*(.053*upper+.066*bell(y-.211,.064));
+  depth+=muscle*(z+.006)-arm*(z+.006)*(.016*upper+.017*bell(y-.211,.064));
   const hinge=arm*ramp(a,.187,.244);
   const shear=y-.252+.46*z+.12*(a-.226)+.007*side;
   const ridgeFold=bell(shear,.019)-.9*bell(shear-.022,.012);
@@ -102,7 +105,7 @@ function weave(body,x,y,z,arm,open) {
   width+=rumple;
   depth+=(.003*backFold*torso+ramp(-z,.012,.062)*rumple)*-.79;
   depth+=front*torso*(chest+abdomen-.007*hollow-(fitted?.008:.003)*under);
-  depth+=arm*(.0046*bell(y-.241,.053)*front-.0038*bell(y-.286,.076)*(1-front));
+  depth+=arm*(.0038*bell(y-.241,.064)*front-.0047*bell(y-.258,.086)*(1-front));
   depth+=front*torso*(body.taper*.14*waist+(.006+.003*straight)*bell(y-.191,.154));
   depth+=.004*cap-.011*inner;
   // Project the abdomen forward. The back has its own contour, so a
