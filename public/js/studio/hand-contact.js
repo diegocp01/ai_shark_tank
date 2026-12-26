@@ -138,17 +138,24 @@ export function shadeLap(pelvis,limbs) {
       varying float contactLight;
       float lapShadow(vec3 p, int i) {
         if(distance(p,pads[i+1]) > .165) return 1.;
-        float shade=padLight(p,pads[i],pads[i+1],.026);
-        shade=min(shade,padLight(p,pads[i+2],pads[i+3],.023));
+        // The small contact beneath each pad meets a softer penumbra
+        // under the arch of the hand. Sum the contributions of adjacent
+        // fingers so a small gap between them does not light up the lap.
+        float palm=padLight(p,pads[i],pads[i+1],.033);
+        float base=padLight(p,pads[i+2],pads[i+3],.030);
+        float light=min(palm,base);
+        float shadow=0.;
         for(int j=4;j<14;j+=2) {
-          shade=min(shade,padLight(p,pads[i+j],pads[i+j+1],.013));
+          float digit=padLight(p,pads[i+j],pads[i+j+1],j==4?.016:.014);
+          light=min(light,digit);
+          shadow+=1.-digit;
         }
-        return shade;
+        return (.11+.89*light)*exp2(-.38*shadow-.44*(2.-palm-base));
       }
     ` + shader.vertexShader.replace('#include <project_vertex>',`
       #include <project_vertex>
       vec3 lapPoint=(modelMatrix*vec4(transformed,1.)).xyz;
-      contactLight=.32+.68*min(lapShadow(lapPoint,0),lapShadow(lapPoint,14));
+      contactLight=.17+.83*lapShadow(lapPoint,0)*lapShadow(lapPoint,14);
     `);
     shader.fragmentShader = 'varying float contactLight;\n' + shader.fragmentShader.replace(
       '#include <opaque_fragment>', 'outgoingLight *= contactLight;\n#include <opaque_fragment>');

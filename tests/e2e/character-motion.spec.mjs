@@ -860,6 +860,81 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
   }
 });
 
+test('the fingers carry weight on the thigh and on the supporting hand', async ({page})=>{
+  await prepare(page);
+  const gaps=await page.evaluate(async profiles=>{
+    const T=await import('three');
+    const {createCharacter}=await import('/js/studio/character.js');
+    const {restingPose}=await import('/js/studio/body.js');
+    const scene=new T.Scene();
+    function points(mesh) {
+      return Array.from({length:mesh.geometry.attributes.position.count},(_,i)=>
+        mesh.getVertexPosition(i,new T.Vector3()).applyMatrix4(mesh.matrixWorld));
+    }
+    // Use vertical clearance on the lap, including the open hem of
+    // the skirt. On the other hand a pad can rest against the side of
+    // a finger, so measure to the nearest point on the closed surface.
+    function supportGap(hand,surfaces,stacked=false) {
+      const {position}=hand.geometry.attributes;
+      const pads=points(hand).map((point,i)=>({point,x:position.getX(i),y:position.getY(i),gap:Infinity}))
+        .filter(p=>p.y<-.106);
+      const triangle=new T.Triangle(),hit=new T.Vector3(),normal=new T.Vector3();
+      const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0));
+      const margin=.012;
+      const bounds=new T.Box3().setFromPoints(pads.map(p=>p.point)).expandByScalar(margin);
+      const neighborhood=new T.Box3();
+      if(!stacked)bounds.max.y=1;
+      for(const mesh of surfaces) {
+        const verts=points(mesh),idx=mesh.geometry.index;
+        for(let i=0;i<idx.count;i+=3) {
+          const a=verts[idx.getX(i)],b=verts[idx.getX(i+1)],c=verts[idx.getX(i+2)];
+          triangle.set(a,b,c);
+          neighborhood.makeEmpty().expandByPoint(a).expandByPoint(b).expandByPoint(c);
+          if(!bounds.intersectsBox(neighborhood))continue;
+          neighborhood.expandByScalar(margin);
+          if(stacked)triangle.getNormal(normal);
+          else neighborhood.min.y=0;
+          for(const pad of pads) {
+            if(!neighborhood.containsPoint(pad.point))continue;
+            if(stacked) {
+              triangle.closestPointToPoint(pad.point,hit);
+              const d=hit.distanceTo(pad.point);
+              if(d<Math.abs(pad.gap))pad.gap=hit.sub(pad.point).dot(normal)>0?-d:d;
+            } else {
+              ray.origin.set(pad.point.x,1,pad.point.z);
+              if(ray.intersectTriangle(a,b,c,false,hit))pad.gap=Math.min(pad.gap,pad.point.y-hit.y);
+            }
+          }
+        }
+      }
+      const side=hand.name.endsWith('L')?1:-1;
+      return [[-.044,-.024,-.112],[-.023,-.010,-.139],[-.01,.006,-.148],[.006,.04,-.139]]
+        .map(([lo,hi,end])=>Math.min(...pads.filter(p=>p.x*side>lo && p.x*side<hi && p.y<end).map(p=>p.gap)));
+    }
+    return Promise.all(profiles.map(async ({look},i)=>{
+      const name=look.model||look.portrait;
+      const actor=createCharacter({look,seed:i+1,pose:restingPose[name]});
+      scene.add(actor.root);
+      await actor.ready;
+      actor.update(0,.84,'cut');
+      actor.root.updateMatrixWorld(true);
+      const lower=actor.root.getObjectByName('Anatomical HandR');
+      const upper=actor.root.getObjectByName('Anatomical HandL');
+      const lap=[];
+      actor.root.traverse(m=>{if(['Leg','Pencil skirt','Pressed trousers'].includes(m.name))lap.push(m)});
+      const stacked=name==='lori'||name==='barbara';
+      return {name,lap:supportGap(lower,lap),other:stacked?supportGap(upper,[lower],true):[]};
+    }));
+  },SHARK_PROFILES.filter(({look})=>look.model!=='kevin'));
+  for (const {name,lap,other} of gaps) {
+    for (const pads of other.length?[lap,other]:[lap]) {
+      expect(Math.min(...pads),name+' no penetration').toBeGreaterThan(-.001);
+      expect(Math.min(...pads),name+' carries weight').toBeLessThan(.002);
+      expect(Math.max(...pads),name+' no suspended fingertips').toBeLessThan(.005);
+    }
+  }
+});
+
 test('both folded cuffs clear the wrist and the wool on every cast member and founder', async ({page})=>{
   await prepare(page);
   const fits=await page.evaluate(async ({roles,pitches})=>{

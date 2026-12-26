@@ -352,14 +352,14 @@ def hand_patterns(source, side):
     def export(px, py, pz):
         return np.column_stack((side*px, -py*(1+.121*ease(y,-14,59)), pz*1.047))*.001
 
-    def pose(flexion, point=False):
+    def pose(flexion):
         px, py, pz = curl_fingers(np.outer([38,69,52], flexion))
         # Opposition of the thumb on a grip. Let it fall slightly toward the
         # forefinger when the palm opens to present an idea.
         oppose = np.mean(flexion)
         distal = thumb*ease(y,34,79)
         px -= (5+18*oppose)*distal
-        px += (1.4 if point else 3*oppose)*fingers*long
+        px += 3*oppose*fingers*long
         py -= 4*oppose*distal
         pz += (2+13*oppose)*distal
         # Fit the casting rig. Physical lengths and hand width are independent.
@@ -371,7 +371,7 @@ def hand_patterns(source, side):
     clasp = np.array([[33.8,28.7,30.9,24.5], [53.5,80,73.6,50.6], [32.6,42.9,32.6,20.8]])
     opposition = [49.1,23.8,-34.6, -5.5,50.4,3.4]
 
-    def handshake(angles=clasp, turns=opposition):
+    def pose_thumb(angles=clasp, turns=opposition, spread=(2.25,1.45,-.15,-5.45)):
         digits = list(curl_fingers(angles))
         # Bend the thumb, rotate the nail out, then bring the metacarpal
         # across the other hand. Leave room at the web near its root.
@@ -386,8 +386,7 @@ def hand_patterns(source, side):
                 p, q = digits[m]-pivot[m], digits[n]-pivot[n]
                 digits[m] = pivot[m]+p*c-q*s
                 digits[n] = pivot[n]+p*s+q*c
-        # Gather the index and middle fingers around the far edge.
-        gather = np.array([2.25,1.45,-.15,-5.45]) @ weights
+        gather = np.array(spread) @ weights
         digits[0] += gather*long*fingers
         return export(*digits)
     rest = pose([.102,.061,.047,.023])
@@ -400,7 +399,16 @@ def hand_patterns(source, side):
     a, b = -grip[:,1]-.040, grip[:,2]-.016
     grip[:,1] = -a*c+b*s-.040
     grip[:,2] = a*s+b*c+.016
-    indicate = pose([.75,.71,.67,.022], True)
+    # The right hand puts weight on an extended index finger. The left
+    # makes a softer, palm-up offer, the middle finger following the index.
+    # Stagger the middle hinges so the fingers settle against each other.
+    if side < 0:
+        point = np.array([[22,23,24,8],[55,60,55,7],[39,44,46,-3]])
+        indicate = pose_thumb(point, [15,10,-12, 22,15,-10], [-1,.9,.5,1.8])
+        indicate[:,1] -= .006*thumb*ease(y,31,68)
+    else:
+        point = np.array([[13,11,8,6],[26,19,13,7],[19,12,9,4]])
+        indicate = pose_thumb(point, [6,9,-9, 2,-4,0], [-5,-1.7,.3,3.4])
     # Keep the pads of the index, middle and ring fingers on the same
     # contact plane when the two hands meet. The little fingers fall away.
     steeple = pose([.30,.1464,.0847,.129])
@@ -409,18 +417,18 @@ def hand_patterns(source, side):
     # The thumb opposes the curved index for a precision gesture. In an
     # open hand the thumb releases and the outer fingers spread laterally.
     pinch = pose([.44,.38,.29,.748])
-    pinch[:,0] -= side*.0054*thumb*ease(y,31,68)
+    pinch[:,0] -= side*.0046*thumb*ease(y,31,68)
     pinch[:,2] += .0064*thumb*ease(y,31,74)
-    present = pose([.30,.16,.036,.079])
-    fan = np.array([-16.5,-6,1,12]) @ weights
-    present[:,0] += side*.001*(fan*long+15*thumb*ease(y,32,78))
+    present = pose([.35,.19,.046,.079])
+    fan = np.array([-10.5,-3.5,.5,7.5]) @ weights
+    present[:,0] += side*.001*(fan*long+12*thumb*ease(y,32,78))
     present[:,2] -= .007*thumb*ease(y,34,78)
     faces = np.vstack((quad[:,[0,1,2]],quad[:,[0,2,3]]))
     a,b,c = rest[faces].transpose(1,0,2)
     if np.sum(a*np.cross(b,c)) < 0:
         faces = faces[:,::-1]
     shapes = {
-        "relax":relaxed, "grip":grip, "indicate":indicate, "handshake":handshake(),
+        "relax":relaxed, "grip":grip, "indicate":indicate, "handshake":pose_thumb(),
         "steeple":steeple, "pinch":pinch, "present":present,
     }
     # Both hands settle under their own weight after releasing a grip.
@@ -463,31 +471,61 @@ def hand_patterns(source, side):
     # Bring the smaller pads towards the middle finger, then blunt
     # their point without losing the joint or the cuticle.
     px += curl**2 * (np.array([4.9, 2.4, -.6, -1.5]) @ weights)
-    down = export(px, py, pz)*1000
     rows, neighbours = quad.ravel(), np.roll(quad,1,axis=1).ravel()
-    count = np.maximum(1,np.bincount(rows,minlength=len(down)))[:,None]
-    amount = (.20*fan+.27*curl+.23*distal)[:,None]
-    for _ in range(8):
-        total = np.stack([np.bincount(rows, weights=v[neighbours], minlength=len(down)) for v in down.T],axis=1)
-        down += amount*(total/count-down)
-    a, b, c = down[faces].transpose(1,0,2)
-    normal = np.zeros_like(down)
-    np.add.at(normal, faces.ravel(), np.repeat(np.cross(b-a,c-a),3,axis=0))
-    normal /= np.maximum(1.e-8,np.linalg.norm(normal,axis=1,keepdims=True))
+    count = np.maximum(1,np.bincount(rows,minlength=len(y)))[:,None]
+
+    def round_pads(shape, amount, cushion, iterations):
+        """Relax the skin over each bent joint and restore the pad thickness."""
+        down = shape*1000
+        for _ in range(iterations):
+            total = np.stack([np.bincount(rows, weights=v[neighbours], minlength=len(down)) for v in down.T],axis=1)
+            down += amount[:,None]*(total/count-down)
+        a, b, c = down[faces].transpose(1,0,2)
+        normal = np.zeros_like(down)
+        np.add.at(normal, faces.ravel(), np.repeat(np.cross(b-a,c-a),3,axis=0))
+        normal /= np.maximum(1.e-8,np.linalg.norm(normal,axis=1,keepdims=True))
+        return .001*(down + normal*cushion[:,None])
+
+    amount = .20*fan+.27*curl+.23*distal
     cushion = curl*(1.63 + .53*ease(z,3,12)) + 1.16*distal
-    down += normal*(1.0*fan*(1-pad)+cushion)[:,None]
-    shapes["hang"] = .001*down
+    shapes["hang"] = round_pads(export(px,py,pz),amount,fan*(1-pad)+cushion,8)
+
+    # On spoken accents the fingers travel as a loose group. Keep the
+    # outer two digits beside each other as they wrap under the palm.
+    # Separate the dorsal knuckles while retaining soft fingertip pads.
+    gather = (np.array([-1.25,-1.35,.44,1.15]) @ weights)*pad
+    for name in ("indicate", "present", "pinch"):
+        hand = shapes[name]
+        hand[:,0] += side*.001*gather
+        hand[:,1] -= .001*(np.array([12,4,1,0]) @ weights)*long
+        hand[:,2] += .001*(.148*fan*zz*bell(y-44,24) - .56*condyle)
+        keep = 1 - (weights[3]*pad+distal) if name=="pinch" else 1
+        shapes[name] = round_pads(hand, .92*amount, keep*(.72*cushion+.8*fan*(1-pad)),5)
+    # One palm rests on a thigh. It follows the slope to the inside of
+    # the knee, the fleshy edge and little finger carrying the weight.
+    # The other hand drapes over it with a much smaller angle at the base.
     if side < 0:
-        # The palm rests across a curved thigh. The index finger drapes
-        # down its inside face while the little finger rests on the crown.
-        shapes["support"] = pose([.188, .218, .386, .716])
+        drape = pose_thumb(np.array([[7,10,12,15],[10,14,19,31],[-2,2,9,19]]),
+                           [7,5,-4, 7,-4,2], [-3.1,-1.6,.8,1.3])
+        drape[:,0] += .0022*weights[0]*pad*bell(y-94,11)
+    else:
+        drape = pose_thumb(np.array([[10,15,16,10],[14,19,17,12],[10,10,9,4]]),
+                           [9,3,-10, 6,-10,-1], [.3,-1.56,.05,.36])
+    drape[:,1] -= .001*(np.array([10.5,4,2,1]) @ weights)*long
+    # Spread the load at the base of the fingers, cushioning the palm
+    # between the knuckles and the weight-bearing edge of the hand.
+    arch = bell(y-86,23)*fingers
+    drape[:,2] += .0016*fan*(1-pad)*ease(z,2,11)
+    drape[:,2] += (.0066 if side<0 else .0036)*arch*fan*(.61+.39*ease(z,2,11))
+    shapes["support"] = round_pads(drape, amount, .86*cushion+fan*(1-pad), 6)
+    if side < 0:
         # Signed, additive correctives for the right hand. Take a central
         # difference between opposite grips so neither hand needs a new
         # mesh or a new set of poses for every partner. The wrist stays put.
         span = np.array([[-.26,-.52,-.06,-.05], [-1.78,-3.68,-.35,-.18], [-.92,-1.51,-.16,-.12]])
         palm = np.array([[.51,.45,.26,-.15], [3.5,3.18,1.49,-.59], [1.81,1.31,.69,-.4]])
         edge = np.array([[-.1,-.18,-.34,-.47], [-.68,-1.29,-1.99,-1.82], [-.35,-.53,-.92,-1.22]])
-        bends = np.stack([.5*(handshake(clasp+d)-handshake(clasp-d)) for d in (span,palm,edge)])
+        bends = np.stack([.5*(pose_thumb(clasp+d)-pose_thumb(clasp-d)) for d in (span,palm,edge)])
         (fitted, *adjustments), offered = fit_handshake(
             shapes["handshake"], rest, bends, quad, x, y, z, thumb, weights, base, end)
         shapes["handshake"] = fitted

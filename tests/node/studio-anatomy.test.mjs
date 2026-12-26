@@ -386,8 +386,8 @@ test('the generated hands have closed fingers and a single open loop inside each
     assert.equal(attributes._joint.count,count);
     assert.equal(attributes._joint.itemSize,4);
     assert.ok(attributes._joint.array.every(Number.isFinite));
-    const targets = ['relax','grip','indicate','handshake','steeple','pinch','present','hang'];
-    if(side==='R') targets.push('support','offer','gripSpan','gripPalm','gripEdge');
+    const targets = ['relax','grip','indicate','handshake','steeple','pinch','present','hang','support'];
+    if(side==='R') targets.push('offer','gripSpan','gripPalm','gripEdge');
     assert.deepEqual(Object.keys(mesh.morphTargetDictionary), targets);
     assert.equal(morphAttributes.normal.length,targets.length);
     for (const pose of [...morphAttributes.position,...morphAttributes.normal]) {

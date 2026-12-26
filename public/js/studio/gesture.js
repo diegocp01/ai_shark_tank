@@ -24,24 +24,24 @@ function padOverlap(elbow,wrist,ease,slim) {
 function restPose(person,side,lean) {
   const left=side===1;
   // Wrist, direction toward the middle finger, palm normal, curl, and
-  // optional contour of the supporting thigh under the fingers.
+  // optional weight on the supporting thigh or on the opposite hand.
   switch(person) {
     case 'kevin': // Fingertips meeting above the lap.
       return [[side*.07833,.826,.195],[-side*.308,.78,.43],[-side,-.15,-.18],.086];
     case 'lori': // One hand lies over the crossed knee.
-      return left ? [[.0075,.7487,.2543],[-.9534,-.0667,.2944],[-.082,-.8813,-.4653],.062]
-                  : [[-.1554,.7322,.2001],[.689,-.0101,.7247],[.4296,-.7996,-.4196],.0804,.6357];
+      return left ? [[.011,.7549,.2445],[-.9296,-.0355,.3668],[-.1274,-.903,-.4102],.3737,.7921]
+                  : [[-.1593,.7348,.1891],[.5962,-.0142,.8027],[.4201,-.8465,-.327],.4117,.4944];
     case 'barbara':
-      return left ? [[.0073,.657,.2638],[-.9093,-.3547,.2178],[.2627,-.8949,-.3607],.158]
-                  : [[-.1111,.5998,.2086],[.4065,-.0934,.9088],[.1315,-.9784,-.1594],.4997,.5366];
+      return left ? [[.0058,.6572,.2453],[-.886,-.3539,.2997],[.2033,-.8772,-.435],.0014,.4537]
+                  : [[-.117,.605,.2055],[.4062,-.2246,.8858],[.1935,-.9262,-.3235],.1999,.8631];
     case 'daymond':
       // One forearm bears weight on the armrest. The other hand settles
       // across the near thigh, free to open into a gesture.
       return left ? [[.319,SEAT.arm+.0439+lean*.016,.201],[-.14,-.33,.94],[-.47,-1,-.18],.48]
-                  : [[-.1863,.6139,.1471],[.1356,-.1136,.9842],[.43,-.8882,-.1618],.228,.748];
+                  : [[-.1955,.6144,.1297],[.1378,-.1471,.9795],[.5459,-.8139,-.1991],.1266,.9644];
     case 'mark':
       return left ? [[.319,SEAT.arm+.0341,.196],[.053,-.55,.85],[-.42,-1,.08],.55]
-                  : [[-.1952,.6379,.1927],[.1886,-.0051,.982],[.2005,-.9787,-.0435],.435,.7305];
+                  : [[-.1962,.6435,.1733],[.1579,-.1029,.9821],[.2708,-.9519,-.1433],.047,.9024];
     default:
       return [[side*(left?.319:.315),SEAT.arm+.0439+lean*.016,left?.201:.192],
         [-side*(left?.20:.39),left?-.54:-.43,.83],[-side*(left?.31:.70),-1,-.18],left?.44:.58];
@@ -361,13 +361,13 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
     lower.setFromUnitVectors(down,forearm);
     shoulder.quaternion.slerp(upper,weight);
     elbow.quaternion.slerp(lower,weight);
-    // Pronate the leading forearm on a point so the curled fingers stay
-    // beneath the extended index, even when viewed straight downstage.
-    const pointAtPrice=lead && !pinchesAtPrice(person) ? precise : 0;
-    const turn=phrase.turn+.21*Math.sin(accent*1.38)+.22*question-.76*pointAtPrice;
+    // Turn the forearm inward to indicate a price with the right hand,
+    // outward to open the left palm. Keep the index clear of the thumb.
+    const price=lead && !pinchesAtPrice(person) ? precise : 0;
+    const turn=phrase.turn+.21*Math.sin(accent*1.38)+.22*question+(side>0?.21:-.32)*price;
     y.fromArray(direction).applyQuaternion(inverse).lerp(goal.fromArray(digits),1-seat)
       .lerp(goal.set(-side*.077,-.961,.277).applyQuaternion(inverse),shake)
-      .lerp(goal.set(-side*(.39+.24*pointAtPrice),.74-.46*turn-.36*pointAtPrice,.84),strength)
+      .lerp(goal.set(-side*(.39+.49*price),.74-.46*turn-(side>0?.046:.33)*price,.84-.13*price),strength)
       .normalize();
     z.fromArray(normal).applyQuaternion(inverse).lerp(goal.fromArray(inside),1-seat)
       .lerp(goal.set(-side*.945,.03,person==='mark'?.315:-.428).applyQuaternion(inverse),shake)
