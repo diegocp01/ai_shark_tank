@@ -626,18 +626,27 @@ function handSkin(skin,look,other,own,side) {
       float tone=mottling(skinUv*.49);
       float wrist=1.-smoothstep(-20.,14.,handPoint.y);
       diffuseColor.rgb*=mix(.55,1.,wrist);
-      float dorsal=(1.-smoothstep(-4.,6.,handPoint.z))*smoothstep(-82.,-53.,handPoint.y)*wrist;
+      float uPalm=thumbSide*handPoint.x, depth=-handPoint.y;
+      float dorsal=(1.-smoothstep(-4.,6.,handPoint.z))*(1.-smoothstep(87.,98.,depth))*wrist;
+      // Follow the four rays of the hand pattern from the wrist to their
+      // staggered knuckles. The rest mesh includes the 1.121 length fit.
+      vec4 endX=vec4(-31.,-17.,-1.,16.);
+      vec4 endY=vec4(62.,69.,74.,73.)*1.121;
+      vec4 along=clamp(depth/endY,0.,1.);
+      vec4 strand=uPalm-endX*(.50+.50*along);
+      vec4 reach=depth-endY;
+      vec4 arc=exp(-strand*strand*.047-reach*reach*.00099);
+      float tendon=dorsal*dot(arc,vec4(.53,.86,.91,.72));
+      vec4 tips=exp(-strand*strand*.018-reach*reach*.011);
+      float heads=dorsal*dot(tips,vec4(.81,.89,1.,.95));
       float capillary=sin(.167*skinUv.x+.093*skinUv.y+2.22*mottling(skinUv*.057));
-      float tendon=exp(-pow(abs(sin(.174*handPoint.x-.024*handPoint.y+.73))*2.35,2.))*dorsal;
+      float vein=exp(-capillary*capillary*13.)*dorsal*textureDepth*(1.-smoothstep(42.,84.,depth));
       float pores=mottling(skinUv*1.43);
-      float ridgeLine=handPoint.y+75.-.011*handPoint.x*handPoint.x;
-      float heads=exp(-ridgeLine*ridgeLine*.008)*tendon;
-      float vein=exp(-capillary*capillary*13.)*dorsal*textureDepth;
       float freckle=smoothstep(.23,.46,mottling(skinUv*.35))*textureDepth;
       float lines=cos(skinUv.y*3.8+sin(skinUv.x*.57)+2.*flush)*fine;
-      diffuseColor.rgb*=1.+flush*vec3(.125,.198,.22)+.126*tone+.185*fine*grain+.116*textureDepth*tendon;
+      diffuseColor.rgb*=1.+flush*vec3(.125,.198,.22)+.126*tone+.185*fine*grain+.072*textureDepth*tendon;
       diffuseColor.rgb*=1.-.18*freckle-vec3(.174,.052,.018)*vein+.031*lines*textureDepth
-        +vec3(.142,.058,.057)*heads;
+        +vec3(.078,-.042,-.037)*heads;
       // Two independently tracked joint pads per finger. Filter their
       // shallow skin folds out as the camera pulls away.
       float creaseDist = abs(jointUv.y)<abs(jointUv.z) ? jointUv.y : jointUv.z;
@@ -649,7 +658,6 @@ function handSkin(skin,look,other,own,side) {
       diffuseColor.rgb*=1.-padFade*(vec3(.058,.137,.132)*exp(-ridge*ridge*.045)+.29*focus*recess);
       // Two transverse folds and the arc around the thenar eminence.
       // Mirror the coordinates, so the crease follows either thumb.
-      float uPalm=thumbSide*handPoint.x, depth=-handPoint.y;
       float palmSide=smoothstep(1.,11.,handPoint.z)*(1.-jointUv.w);
       float palmArea=palmSide*smoothstep(3.,18.,depth)*(1.-smoothstep(74.,91.,depth));
       float high=depth-65.-.31*uPalm+.004*uPalm*uPalm+1.48*flush;
@@ -684,7 +692,7 @@ function handSkin(skin,look,other,own,side) {
       // Perturb the nail plate and fine knuckle creases in screen space.
       // Subpixel changes fade with distance to prevent moving highlights.
       float height=(nail*(1.-.55*plate.x*plate.x)-.35*cuticle-.28*padFade*recess
-        +.081*pores+.083*textureDepth*lines-1.12*gather)*fine + (.90*vein+1.54*tendon)*textureDepth+1.43*heads;
+        +.081*pores+.083*textureDepth*lines-1.12*gather)*fine + (.82*vein+1.21*tendon)*textureDepth+1.38*heads;
       vec3 tx=dFdx(vViewPosition),ty=dFdy(vViewPosition);
       vec3 u=cross(ty,normal), v=cross(normal,tx);
       float det=dot(tx,u);

@@ -320,8 +320,9 @@ async function start() {
     const room = THREE.MathUtils.clamp(label / height, .055, .24);
     const tilt = Math.abs(Math.sin(orbit.getAzimuthalAngle()));
     let span;
+    camera.position.copy(rig.position);
     if (deal) {
-      span = deal.frame(target,aspect,room,dealDetail==="grip");
+      span = deal.frame(target,aspect,room,dealDetail==="grip",camera.position);
     } else if (frame === "portrait") {
       span = Math.max(.305/(1-room), (.178 + .076*tilt)/aspect);
       if (original) {
@@ -346,7 +347,6 @@ async function start() {
       target.set(0, h*.486-room*span*.5, sit ? .084*tilt : .02);
     }
     const distance = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));
-    camera.position.copy(rig.position);
     if (frame === "hands") {
       // A slight three-quarter view separates the resting wrist from its
       // support. Fade this offset out on the way to the profile.

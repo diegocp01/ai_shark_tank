@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { GREETING, planHandshake } from "./studio/performance.js";
+import { GREETING, greetingLift, planHandshake } from "./studio/performance.js";
 
 // The two actors share the same marks, arm solver and contact timing as a
 // deal on stage. The local origin is the clasp so the user can orbit it.
@@ -71,16 +71,33 @@ export function stageDeal(investor, founder, shadow) {
         if (this.finished) playing = false;
       }
     },
-    frame(target, aspect, room, close) {
+    frame(target, aspect, room, close, eye) {
       const full = 1-THREE.MathUtils.smoothstep(aspect,.92,1.39);
       const pairSpan = Math.max((1.29+.969*full)/(1-room), (distance+.64)/aspect);
       const middle = THREE.MathUtils.lerp(1.28, 1, THREE.MathUtils.smoothstep(pairSpan, 1.42, 2.2));
-      // Follow the approach out from the wide shot. A macro of an empty
-      // point in space would lose both hands before they meet or separate.
-      const zoom = close ? !elapsed ? 1 : THREE.MathUtils.smoothstep(elapsed, .19, GREETING.approach) *
-        (1-THREE.MathUtils.smoothstep(elapsed, GREETING.release+.06, GREETING.release+.48)) : 0;
-      const span = THREE.MathUtils.lerp(pairSpan, Math.max(.263/(1-room), .39/aspect), zoom);
-      target.set((1-zoom)*(reach-distance/2), THREE.MathUtils.lerp(middle,height,zoom)-span*room*.48, 0);
+      if (!close) {
+        target.set(reach-distance/2, middle-pairSpan*room*.48, 0);
+        return pairSpan;
+      }
+      // A level orbit on the actors' axis would go through a hanging arm
+      // and then the jacket. Rise over the nearer shoulder and return to
+      // wrist level on the far side. Preserve the user's zoom and drag.
+      const azimuth = Math.atan2(eye.x,eye.z);
+      // One diagonal encounters the reaching forearm before the far sleeve.
+      const reaching = eye.x*eye.z < 0;
+      const over = THREE.MathUtils.smoothstep(Math.abs(Math.sin(azimuth)),
+        reaching ? .105 : .545, reaching ? .773 : .934);
+      const angle = Math.atan2(eye.y,Math.hypot(eye.x,eye.z));
+      const elevation = THREE.MathUtils.lerp(angle,1.49+.1*angle,over);
+      eye.setFromSphericalCoords(eye.length(), Math.PI/2-elevation, azimuth);
+      // Include the open hands before contact and follow a little of
+      // the shared lift. Stay close enough to see the fingers uncurl.
+      const zoom = !elapsed ? 1 : THREE.MathUtils.smoothstep(elapsed, .08, GREETING.approach-.104) *
+        (1-THREE.MathUtils.smoothstep(elapsed, GREETING.release+.112, GREETING.release+.56));
+      const openSpan = Math.max(.77/(1-room), (distance+.25)/aspect);
+      const span = THREE.MathUtils.lerp(openSpan, Math.max(.211/(1-room), .324/aspect), zoom);
+      const lift = greetingLift(elapsed || .738);
+      target.set((1-zoom)*(reach-distance/2), height-.102*(1-zoom)+.58*lift-span*room*.47, 0);
       return span;
     },
     render(renderer, scene, camera) {

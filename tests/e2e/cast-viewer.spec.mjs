@@ -102,6 +102,33 @@ test("the cast viewer uses the episode meshes for faces, seated and standing vie
   expect(errors).toEqual([]);
 });
 
+test("turning through either shoulder keeps the grip visible between the navy sleeves", async ({page}) => {
+  for (const angle of [90, 131, -90]) {
+    await page.goto("/cast.html?frame=deal&detail=grip&pitch=barklight&angle="+angle+"#mark");
+    await expect(page.locator("#status")).toBeEmpty({timeout:20000});
+    const canvas = page.locator("#portrait canvas");
+    const {x,y,width,height} = await canvas.boundingBox();
+    // Sample a small patch of the actual shot. The resting arm, the
+    // reaching elbow and the back of the jacket can each block this
+    // sightline, even though the hands stay at the correct 3D point.
+    const side = Math.floor(Math.min(width, height)*.16);
+    const clip = {x:x+(width-side)/2, y:y+.45*height-side/2, width:side, height:side};
+    const shot = await page.screenshot({clip});
+    const coverage = await page.evaluate(async png => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],{type:"image/png"}));
+      const ctx = new OffscreenCanvas(bitmap.width,bitmap.height).getContext("2d");
+      ctx.drawImage(bitmap,0,0);
+      const {data} = ctx.getImageData(0,0,bitmap.width,bitmap.height);
+      let warm = 0;
+      for(let i=0;i<data.length;i+=4) {
+        if (data[i]>85 && data[i]>1.18*data[i+2] && data[i]>1.04*data[i+1]) warm++;
+      }
+      return warm*4/data.length;
+    }, shot.toString("base64"));
+    expect(coverage,"hands in the centre at "+angle+" degrees").toBeGreaterThan(.75);
+  }
+});
+
 test("a deal opens with Mark first, changes partners, replays and releases the actors for other poses", async ({page}) => {
   const requests = [], errors = [];
   page.on("request", r => { if (r.method() !== "GET") requests.push(r.method()+" "+new URL(r.url()).pathname); });
