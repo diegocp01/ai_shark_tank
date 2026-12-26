@@ -594,14 +594,29 @@ function lapels(spine,body,look,lapel,cloth,shirt,follow) {
       const turn=1-ramp(v,.03,.25);
       return frontOf(body,x,y,rise+(.007*turn-.002)*(1-u)**4,.81+.17*u);
     };
-    piece(spine,'Notch',lapel,13,14,side<0,upper);
+    // Turn the outside of the gorge down into the shoulder. The return
+    // continues into the coat collar so the white shirt stays underneath.
+    const returnEdge=(point,t,v)=>{
+      const [x,y,z]=point;
+      const back=ramp(v,0,.15);
+      const angle=Math.PI*v*.5;
+      return [x-side*.012*t*Math.cos(angle),
+        y-(.006+.009*(1-back))*t-.0015*Math.sin(Math.PI*t),
+        z+lerp(-.014,.018,back)*t,.61-.42*t];
+    };
+    piece(spine,'Notch',lapel,17,14,side<0,(u,v)=>{
+      const s=u*17;
+      return s<=13 ? upper(s/13,v) : returnEdge(upper(1,v),(s-13)/4,0);
+    });
     // The jacket collar rolls from the notch over the shoulder, closing
     // across the nape with a narrow strip of shirt still visible above.
     const rollBack=(u,v)=>{
       const [nx,ny,nz]=upper(u,1);
       const a=lerp(.89+.16*u,Math.PI,v);
       const snug=(.004+.005*ramp(-Math.cos(a),0,.83))*(1-ramp(u,0,.82));
-      const radius=.073+.031*u+.003*Math.sin(Math.PI*u)-snug;
+      const back=ramp(-Math.cos(a),.1,.97);
+      const radius=.073+.031*u+.003*Math.sin(Math.PI*u)-snug
+        -.013*back*ramp(u,.09,1);
       const bend=ramp(v,0,.24);
       const x=side*radius*Math.sin(a);
       const y=.496-.034*u-.009*Math.cos(a)-.006*ramp(v,.36,1)+.002*Math.sin(3.14*u);
@@ -610,15 +625,26 @@ function lapels(spine,body,look,lapel,cloth,shirt,follow) {
         .83+.18*Math.sin(Math.PI*u)-.21*ramp(u,.94,1)-.16*bell(v,.015)];
     };
     if(!blazer) {
-      piece(spine,'Coat collar',lapel,12,44,side<0,rollBack);
+      // Roll the free edge back into the wool. The extra four columns
+      // share the top surface's boundary and close the silhouette at
+      // the nape, even when a seated shoulder moves below the collar.
+      piece(spine,'Coat collar',lapel,16,44,side<0,(u,v)=>{
+        if(u<=.75) return rollBack(u/.75,v);
+        return returnEdge(rollBack(1,v),(u-.75)*4,v);
+      });
       edge(spine,Array.from({length:30},(_,i)=>rollBack(1,i/29)),cloth,.00086);
     }
     // Back the notch with the undercollar, so a profile view never
     // sees through the jacket between the two folded pieces.
-    piece(spine,'Undercollar',cloth,12,8,side<0,(u,v)=>{
-      const x=side*lerp(blazer?.077:mark?.067:.071,.130,u),y=lerp(.412+.009*u,.456-.016*u,v);
-      const tuck=.011*(1-ramp(u,.05,.31))+.005*(1-ramp(v,0,.26));
-      return frontOf(body,x,y,.003-.007*ramp(v,.65,1)-tuck,.71);
+    piece(spine,'Undercollar',cloth,13,8,side<0,(u,v)=>{
+      // Both boundaries come from the actual cut. An independent patch
+      // can leave a triangular opening when the shirt is unbuttoned.
+      const start=blazer?.077:mark?.067:.071;
+      const fraction=((blazer?.109:.12)-start)/(blazer?.055:peak?.086:.072);
+      const from=at(u*fraction,1),to=upper(u,0);
+      const inset=Math.sin(v*Math.PI)*(.004+.008*u);
+      return [lerp(from[0],to[0],v),lerp(from[1],to[1],v),
+        lerp(from[2],to[2],v)-inset,.58-.23*Math.sin(Math.PI*v)];
     });
     // Low jet pockets and a shadow under each welt.
     movingPiece(spine,'Waist pocket',lapel,22,8,side<0,follow,(u,v)=>{

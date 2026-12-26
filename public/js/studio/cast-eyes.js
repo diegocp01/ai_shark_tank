@@ -63,9 +63,19 @@ const fragmentShader=/* glsl */ `
     top+=.79*blink*height;
     bottom-=.21*blink*height;
 
-    // A pigmented annulus behind a clear, convex cornea. Refraction
-    // displaces the iris a little at grazing angles, never the lid.
-    vec2 q=local-sight+vec2(eyeView.x,-eyeView.y)*1.12;
+    // Trace from the curved tear film to the recessed iris. Differentiate
+    // the dome in globe() in atlas units, with a downward image Y axis.
+    // Keep the lids, corners and catchlights on the outer surface.
+    vec2 lens=local-.57*sight;
+    vec3 observer=normalize(eyeView);
+    float dome=spot(lens,127.69);
+    vec2 slope=local/35.5+vec2(side*.247,0.)+.04856*lens*dome;
+    vec3 normal=normalize(vec3(slope.x,-slope.y,1.));
+    vec3 ray=refract(-observer,normal,1./1.376);
+    float chamber=.89+2.65*dome;
+    vec2 q=local-sight+vec2(ray.x,-ray.y)*chamber/max(.51,-ray.z);
+    // The measured radii already include the frontal magnification.
+    q+=slope*(.264*chamber);
     vec2 d=q/radius;
     d*=1.+.034*abs(sight)/radius;
     float r=length(d);
@@ -91,18 +101,30 @@ const fragmentShader=/* glsl */ `
     float above=smoothstep(-.65,7.8,local.y-top);
     float below=smoothstep(-.56,4.5,bottom-local.y);
     float occlusion=(.25+.74*above)*(.62+.38*below);
-    white*=occlusion*(1.-.24*corner);
+    // The receding sclera picks up less light near the temporal corner.
+    // Trace a few faint vessels away from it in the fixed lid frame.
+    float incidence=clamp(dot(normal,observer),0.,1.);
+    float network=0.;
+    for(int i=0;i<3;i++){
+      float root=float(i)*4.3-2.97+side;
+      float path=root*(1.23-abs(u)*.37)+.78*sin(8.*u+root)+.32*cos(26.*u+root);
+      network+=spot(vec2(local.y-path,0.),.098);
+    }
+    white*=occlusion*(1.-.24*corner)*(.61+.39*incidence);
+    white*=1.-vec3(.024,.158,.171)*network*smoothstep(.37,.83,abs(u))
+      *(1.-smoothstep(.53,1.31,fwidth(local.y)));
     vec3 col=mix(colour*(.51+.64*above),white,smoothstep(.921-edge,1.061+edge,r));
     float inner=smoothstep(.64,.88,-u);
     col=mix(col,texture2D(source,centre+pixel*local).rgb,.74*inner+.49*smoothstep(.67,1.,u));
 
     // Keep the angular size and energy of each softbox as the shot widens.
-    vec2 lens=local-.57*sight;
     vec2 pixelSize=fwidth(local);
     float blur=min(62.,.087*dot(pixelSize,pixelSize));
     col+=vec3(.57,.56,.55)*reflection(keyHalf,lens,1.75,blur);
     col+=vec3(.18,.22,.29)*reflection(fillHalf,lens,.88,blur);
     col+=vec3(.034,.038,.049)*reflection(keyHalf,lens,29.,blur);
+    float film=pow(1.-incidence,3.)*above*below;
+    col+=vec3(.087,.112,.136)*film*(1.-corner);
     float wet=spot(vec2(.084*local.x,bottom-local.y-.66),.52+blur);
     col+=vec3(.17,.15,.14)*wet*.52/(.52+blur);
     gl_FragColor=vec4(col,1.);

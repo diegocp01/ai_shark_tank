@@ -83,17 +83,22 @@ function nasalRelief(p,x,y) {
   const columella=septum*gaussian(axis,9.3)*gaussian(u-16.7,7.8);
   const sill=.558*wing+.19*(dy-12);
   const floor=dy-12+.19*(a-sill)-.009*(a-sill)**2;
-  const wingPad=gaussian(a-.69*wing,.32*wing)*gaussian(dy-6,11.9);
+  const wingPad=gaussian(a-.71*wing,.30*wing)*gaussian(dy-6,12.4);
   // A broad wing overlaps more of the dome. Seat it behind the apex
   // rather than adding two full cartilage thicknesses at the overlap.
-  const ala=flare*(1.06-.29*dome)*wingPad
-    +(roll*.72+1.37)*gaussian(a-sill,.25*wing)*gaussian(floor+4.5,5.9);
-  const nostril=gaussian(a-sill,wing*.21)*gaussian(floor,3.95);
-  const crease=3.98*gaussian(a-wing+.018*(dy-6)**2,wing*.115)*gaussian(dy-7,13);
+  const ala=flare*(1.13-.36*dome)*wingPad
+    +(roll*.72+1.81)*gaussian(a-sill,.25*wing)*gaussian(floor+4.6,5.8);
+  const nostril=gaussian(a-sill,wing*.21)*gaussian(floor,4.2);
+  const groove=gaussian(a-wing+.018*(dy-6)**2,wing*.115)*gaussian(dy-7,13);
+  // Curl the alar rim out toward the cheek, then tuck it back under
+  // the nostril. Use the unrolled coordinate for the colour chart.
+  const rim=gaussian(a-.837*wing,.153*wing)*gaussian(dy-7.8,8.8);
+  const lateral=Math.sign(axis)*(.165*flare*rim-.91*nostril);
   // Roll the tip over the septum. Mapping only in Z makes every
   // silhouette a wedge with the nostrils printed on its outer slope.
-  const drop=(4.9+turn*.7)*gaussian(u-7.9,9.9)*dome+.86*wingPad-1.29*nostril;
-  return {depth:dorsum+tipPad+columella+ala-6.1*nostril-crease,drop,nostril};
+  const drop=(4.9+turn*.7)*gaussian(u-7.9,9.9)*dome+1.29*wingPad-1.79*nostril+.98*rim;
+  return {depth:dorsum+tipPad+columella+ala-7.3*nostril-4.13*groove,
+    drop,lateral,shade:.61*nostril+.148*groove};
 }
 
 // Shape the frontal and temporal planes, including a concave orbit with
@@ -526,12 +531,13 @@ export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) 
       *ramp(-cos,-.55,-.06)*ramp(y,36,125)*(1-ramp(y,187,253)) : 0;
     const earShade=gaussian(z-5,29)*gaussian(y-p.ear[1]-4,p.ear[2]*.91);
     const ambient = 1 - .30*ramp(-cos,-.37,.76)*(1-pole) - .38*jawShade - .17*ramp(y,p.chin-28,p.chin) - stubble-.27*earShade
-      - .53*(nasal?.nostril??0);
+      - (nasal?.shade??0);
     const cheek = cheekPatch(p,x,y,z,p===portraits.daymond
       ? .11+.71*ramp(y,line-136,line+90)
       : .21+.61*ramp(y,line-41,line+76));
     if(nasal) y+=nasal.drop*mask;
-    const vertex={x,y,z,s,t,light:ambient,motion,patch:[su,sv,blend*(1-pole)],cheek,anchor:0};
+    const vertex={x:x+(nasal?.lateral??0)*mask,y,z,s,t,light:ambient,motion,
+      patch:[su,sv,blend*(1-pole)],cheek,anchor:0};
     if(j===jaw-3)rim[i]=vertex;
     if(j===jaw) {
       const before=rim[i];

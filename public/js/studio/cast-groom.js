@@ -198,10 +198,13 @@ function scalp(p,name,sample,surface,mat,shape) {
     let x = ((u<0 ? left : right)+lift)*u;
     let z = side+((c>0 ? front-side : side-back)+lift)*c;
     let anchor=0;
-    if(guide && f>Math.PI*.5 && y>p.eyeLine-7) {
+    // The skull starts its turn toward the nape above the ear. Follow
+    // that turn from its first ring, including the short cut at the back.
+    // Waiting until the eye line exposes a band of scalp on a rear view.
+    if(guide && f>Math.PI*.5 && y>p.eyeLine-55) {
       const [skinX,skinZ,weight]=guide(a,y);
-      const follow=ramp(-c,.01,.29)*ramp(y,p.eyeLine-7,p.eyeLine+32);
-      const off=grey?.65:lerp(lift+.72,-1.45,ramp(t,.84,1));
+      const follow=ramp(-c,.01,.29)*ramp(y,p.eyeLine-55,p.eyeLine-24);
+      const off=grey?.65:lerp(lift+1.27,-1.45,ramp(t,.84,1));
       x=lerp(x,skinX+off*u,follow);
       z=lerp(z,skinZ+off*c,follow);
       anchor=weight*follow;
@@ -302,8 +305,8 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
   const flow = [
     [24,20,76,108,3],[49,35,112,122,5],[87,58,138,145,9],[149,98,123,154,0],
     [219,115,101,166,-2],[269,118,100,163,3],[330,111,107,153,8],
-    [398,99,120,150,30],[465,109,116,177,34],[525,122,130,203,53],
-    [602,125,156,234,87],[685,129,176,231,114],[770,142,199,208,141],[835,142,221,172,165],
+    [398,99,120,150,30],[465,109,116,177,34],[525,122,130,203,60],
+    [602,125,152,234,114],[685,129,172,231,144],[770,142,196,208,166],[835,142,217,172,187],
   ];
   const paths=[];
   for(const sign of [-1,1]){
@@ -311,7 +314,10 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
       const end = 782+40*Math.sin(8*u+sign)-128*u+46*Math.sin(41*u)+22*Math.cos(33*u+2*sign);
       const y=station??lerp(26,p.style==='bob'?472+24*Math.sin(4*u)+8*Math.sin(26*u):Math.min(833,end),v);
       const [inner,face,outer,side] = sample(flow,y);
-      const angle = u*Math.PI*.55;
+      // The seam between front and back falls over the shoulder ridge.
+      // Curve the outer fibres forward as they come to rest on the chest.
+      const drape = ramp(y,455,664);
+      const angle = u*Math.PI*(.55-.064*drape);
       const wave = ramp(y,201,465);
       const curl = wave*(10*Math.sin(y*.027+sign*1.4+3*u)+5*Math.sin(y*.04+u*5)
         +7*Math.sin(y*.018+sign*1.16+u*6));
@@ -478,14 +484,18 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
     const wave=ramp(y,180,411);
     const sweep=.023*Math.sin(7*u+y*.024)+.014*Math.cos(u*19+y*.014);
     const turn=u+sweep*wave;
-    const a=lerp(1.225,2*Math.PI-1.225,turn);
+    // Fan the rear curtain back across the shoulder blade. Its sides part
+    // just above the dress, while the centre follows the spine.
+    const fall=long ? ramp(y,431,661) : 0;
+    const arc=1.225+1.24*fall;
+    const a=lerp(arc,2*Math.PI-arc,turn);
     const sa=Math.sin(a),ca=Math.cos(a);
     const [span,depth,line]=sample(back,y);
     const lock=6.2*Math.sin(turn*89)+2.9*Math.cos(turn*203)+1.3*Math.sin(turn*449);
     const sway=wave*(9*Math.sin(.022*y+u*24)+5*Math.sin(y*.049+u*8));
     const offset=lock+lift+sway;
-    const x=sa*(span+offset-26*ramp(v,.83,1));
-    const z=line+ca*(depth+offset)+.36*sway;
+    const x=sa*(span+offset-26*ramp(v,.83,1))*(1+.345*fall);
+    const z=line+ca*(depth+offset)+.36*sway+12*fall;
     const radial=a>Math.PI?a-2*Math.PI:a;
     const root=scalpAt(radial,Math.min(1,(y+8)/(sample(hairlines.lori,Math.abs(radial))[0]+8)));
     const drift=18*Math.sin(u*28)+16*Math.sin(u*77);

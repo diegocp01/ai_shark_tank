@@ -388,7 +388,20 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
       // outside the skull. Cast along local Y through the visible crown.
       const crown=root.getObjectByName("Crown");
       eyelids.wide=lashes.geometry.drawRange.count;
-      const coverage=[];
+      const coverage=[], rear=[];
+      function checkNape() {
+        if(name!=='barbara' && name!=='mark') return;
+        // A vertical check misses a bald strip behind the ear. Sample across
+        // the change in curvature where the cranium turns into the neck.
+        const ray=new THREE.Raycaster();
+        ray.ray.direction.set(0,0,1).transformDirection(head.matrixWorld);
+        for(const x of [-.043,.003,.04]) for(const y of [.023,.012,.002,-.007]){
+          ray.ray.origin.set(x,y,-.21).applyMatrix4(head.matrixWorld);
+          const hair=ray.intersectObject(crown,false)[0];
+          const skin=ray.intersectObject(head,false)[0];
+          rear.push(hair && skin ? skin.distance-hair.distance : -1);
+        }
+      }
       if (crown) {
         const ray=new THREE.Raycaster();
         ray.ray.direction.set(0,-1,0).transformDirection(head.matrixWorld);
@@ -399,10 +412,12 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
           coverage.push(hair && skull ? skull.distance-hair.distance : -1);
         }
       }
+      checkNape();
       actor.setWide(false);
+      checkNape();
       if(beard) beard.close=whiskers.geometry.drawRange.count;
       const restored=head.geometry.drawRange;
-      const detail={full,distant,inWide,coverage,eyelids,spacing,restored:restored.start===0 && restored.count===full};
+      const detail={full,distant,inWide,coverage,rear,eyelids,spacing,restored:restored.start===0 && restored.count===full};
       actor.sayWord('ee',1.1);
       actor.update(.066,1.166);
       const spread=head.morphTargetInfluences[6];
@@ -546,6 +561,10 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
     if (["lori","barbara","mark"].includes(r.name)) {
       expect(r.detail.coverage).toHaveLength(12);
       expect(Math.min(...r.detail.coverage),r.name+" hair covers the crown in the wide cut").toBeGreaterThan(0);
+    }
+    if (["barbara","mark"].includes(r.name)) {
+      expect(r.detail.rear).toHaveLength(24);
+      expect(Math.min(...r.detail.rear),r.name+" hair clears the nape in both cuts").toBeGreaterThan(0);
     }
     if(r.name==='daymond') {
       expect(r.beard.followsJaw).toBe(true);
