@@ -8,49 +8,74 @@ const {smoothstep,lerp,clamp} = THREE.MathUtils;
 export const SEAT = { cushion: .495, arm: .702, inset: .058, hip: .591 };
 export const restingPose = { kevin: "sit", daymond: "sit", mark: "sitSlouch", barbara: "sitLean", lori: "sitCrossLegs" };
 
+// The episode seed directs the entrance. Only the pitch and the name
+// determine a presenter's fit, so a replay never recasts the speaker.
+export function castFounder({founder,category}) {
+  const {name,accent,skin,suit,hair,hairStyle,beard,lashes,voiceRegister}=founder;
+  const top=founder.top || ({
+    hardware:'open-collar',food:'open-collar',consumer:'blazer',
+    climate:'turtleneck',health:'turtleneck',
+  }[category] || 'suit');
+  // A consumer pitch gets a blazer. Keep its shoe last independent of
+  // the jacket, since ankle height sets the pelvis and handshake reach.
+  const look={top,suit,skin,hair,hairStyle,beard,lashes,
+    footwear:founder.footwear || (top==='dress'?'pump':'oxford'),
+    faceShape:voiceRegister==='higher'?'oval':'broad',brows:'soft',mouth:'smile'};
+  const seed=Array.from(name || 'Founder').reduce((v,c)=>(v*31+c.charCodeAt(0))>>>0,0);
+  return {look,color:accent,seed,pose:'stand'};
+}
+
 // Shoulder to elbow and elbow to wrist are physical lengths in metres.
 // They stay independent of chest, hip and garment width during rotation.
 const stance = {
-  barbara: { shift: .026, step:-.062, turnout:.128, turn: .114, arm:.282, forearm:.229, stoop:.063, slope:.011, hand:[.925,.928,.90] },
-  kevin:   { shift:-.011, step: .023, turnout:.175, turn:-.058, arm:.304, forearm:.264, stoop:.106, slope:.018, hand:[1.075,1.043,1.10] },
-  daymond: { shift: .015, step: .045, turnout:.233, turn: .079, arm:.289, forearm:.254, stoop:.074, slope:.019, hand:[1.115,1.033,1.107] },
-  lori:    { shift:-.036, step: .082, turnout:.107, turn:-.142, arm:.289, forearm:.234, stoop:.034, slope:.015, hand:[.94,.950,.924] },
-  mark:    { shift: .038, step:-.077, turnout:.138, turn: .096, arm:.329, forearm:.272, stoop:.091, slope:.021, hand:[1.062,1.097,1.05] },
+  barbara: { shift: .026, step:-.092, turnout:.128, turn: .114, arm:.282, forearm:.229, stoop:.063, slope:.011, hand:[.925,.928,.90] },
+  kevin:   { shift:-.011, step: .082, turnout:.175, turn:-.058, arm:.304, forearm:.264, stoop:.106, slope:.018, hand:[1.075,1.043,1.10] },
+  daymond: { shift: .015, step: .121, turnout:.233, turn: .079, arm:.289, forearm:.254, stoop:.074, slope:.009, hand:[1.115,1.033,1.107] },
+  lori:    { shift:-.036, step: .108, turnout:.107, turn:-.142, arm:.289, forearm:.234, stoop:.034, slope:.012, hand:[.94,.950,.924] },
+  mark:    { shift: .038, step:-.144, turnout:.138, turn: .096, arm:.329, forearm:.272, stoop:.091, slope:.021, hand:[1.062,1.097,1.05] },
 };
 
 const fit = {
   // Bicep, sleeve (at cuff) and shoulder padding vary independently. Girth
   // and taper apply to the torso, so the waist never changes the arm size.
-  // Sternum height and abdominal projection are in metres in the pattern.
+  // Sternum height, abdominal projection and forward displacement of
+  // the joint under the occiput from the collar are in metres.
   kevin:   { width:.978, height:1.022, depth:1.14, girth:1.085, taper: .087, chest:.012, sternum:.317, abdomen:.019, sleeve:1.03, bicep:1.008, pad:.91,
-    leg:1.035, hip:.096, thigh:1.07, ankle:.057, shoe:1, spread:.072, stance:.041, tilt:-.018, skull:[1.070,1.025,1.04], rise:-.001 },
-  daymond: { width:1.022, height:.952, depth:1.185, girth:1.082, taper:-.057, chest:.025, sternum:.309, abdomen:.016, sleeve:1.055, bicep:1.016, pad:1,
-    leg:.971, hip:.098, thigh:1.115, ankle:.057, shoe:.975, spread:.166, stance:.058, tilt:.013, skull:[1.068,1.023,1.054], rise:-.002 },
-  mark:    { width:1.066, height:1.116, depth:1.06, girth:.977, taper:-.082, chest:.019, sternum:.326, abdomen:.007, sleeve:.99, bicep:.947, pad:.72,
-    leg:1.122, hip:.095, thigh:1.014, ankle:.057, shoe:1.09, spread:.009, stance:.077, tilt:.03, skull:[1.073,1.019,1.065], rise:.000 },
+    leg:1.035, hip:.096, thigh:1.07, ankle:.057, shoe:1, spread:.072, stance:.041, tilt:-.018, skull:[1.070,1.025,1.04], rise:.004, projection:.030 },
+  daymond: { width:1.022, height:.952, depth:1.185, girth:1.082, taper:-.057, chest:.025, sternum:.309, abdomen:.016, sleeve:1.055, bicep:1.033, pad:1.1,
+    leg:.971, hip:.098, thigh:1.115, ankle:.057, shoe:.975, spread:.166, stance:.058, tilt:.013, skull:[1.097,1.039,1.075], rise:.002, projection:.027 },
+  mark:    { width:1.066, height:1.116, depth:1.121, girth:1.022, taper:-.059, chest:.033, sternum:.326, abdomen:.024, sleeve:1.015, bicep:.972, pad:.74,
+    leg:1.122, hip:.095, thigh:1.014, ankle:.057, shoe:1.09, spread:.009, stance:.077, tilt:.03, skull:[1.073,1.008,1.095], rise:.004, projection:.032 },
   lori:    { width:.842, height:.97, depth:.994, girth:1.0, taper:-.177, chest:.051, sternum:.281, abdomen:.005, sleeve:.866, bicep:.756, pad:.12,
-    leg:.995, hip:.085, thigh:.947, ankle:.095, shoe:1, spread:-.036, stance:.008, tilt:-.023, skull:[1.069,1.004,1.03], rise:.001 },
+    leg:.995, hip:.085, thigh:.947, ankle:.095, shoe:1, spread:-.036, stance:.008, tilt:-.023, skull:[1.083,1.015,1.053], rise:.007, projection:.021 },
   barbara: { width:.794, height:.933, depth:.932, girth:1.01, taper:-.126, chest:.035, sternum:.275, abdomen:.009, sleeve:.94, bicep:.784, pad:.84,
-    leg:.949, hip:.083, thigh:.892, ankle:.095, shoe:.948, spread:-.09, stance:.015, tilt:.011, skull:[1.039,.991,1.01], rise:-.008 },
+    leg:.949, hip:.083, thigh:.892, ankle:.095, shoe:.948, spread:-.09, stance:.015, tilt:.011, skull:[1.039,.991,1.01], rise:-.002, projection:.024 },
 };
 
-export function buildFor(look,seed) {
+export function buildFor(look,seed=1) {
   const person = look.portrait || look.model;
-  if (fit[person]) return { ...fit[person], ...stance[person] };
+  if (fit[person]) return { ...fit[person], ...stance[person], heel:fit[person].ankle>.07 };
   const slim = look.faceShape === 'oval';
-  const heel = look.top === 'blazer' || look.top === 'dress';
+  const heel = look.footwear ? look.footwear==='pump' : look.top === 'blazer' || look.top === 'dress';
   const varied = look.faceShape || look.top !== 'suit';
   const length = varied ? Math.sin(seed*1.431)*.045 : 0;
   const frame = varied ? Math.cos(seed*3.41)*.065 : 0;
+  const reach=look.faceShape ? .032*Math.sin(seed*.927) : 0;
+  const mass=look.faceShape ? .071*Math.cos(seed*1.283) : 0;
+  const carriage=look.faceShape?Math.cos(seed*.331):0;
+  const palm=slim?[.934,.957,.93]:[1.024,1.056,1.03];
   return {
     width:(slim?.844:.979)+frame, height:(slim?.996:1.061)+length*.63,
-    depth:(slim?.957:1.035)+frame, girth:1+frame*.7, taper:(slim?-.1:-.036)+frame,
-    chest:slim?.021:.012, sternum:slim?.288:.312, abdomen:.007, sleeve:(slim?.934:1)+frame, leg:(slim?.986:1)+length,
-    bicep:(slim?.84:.954)+frame, pad:look.top==='dress'||look.top==='turtleneck'?.15:.77,
-    hip:slim?.085:.092, thigh:(slim?.944:1)+frame, ankle:heel?.095:.057, shoe:slim?.97:1,
-    spread:0, stance:slim?.014:.051, tilt:0, skull:slim?[1.036,1,1]:[1.075,1.012,1.04], rise:.004,
-    shift:slim?-.027:.019, step:slim?.063:-.050, turnout:slim?.134:.165, turn:slim?-.08:.054, arm:slim?.299:.312,
-    forearm:slim?.238:.259, stoop:slim?.045:.067, slope:slim?.012:.016, hand:slim?[.934,.957,.93]:[1.024,1.056,1.03],
+    depth:(slim?.957:1.035)+frame+.45*mass, girth:1+frame*.7+mass, taper:(slim?-.124:-.068)+frame+.79*mass,
+    chest:slim?.027:.021, sternum:slim?.288:.312, abdomen:.007+.067*mass, sleeve:(slim?.934:1)+frame, leg:(slim?.986:1)+length,
+    bicep:(slim?.84:.906)+frame+.61*mass, pad:look.top==='dress'||look.top==='turtleneck'?.15:.77,
+    hip:slim?.085:.092, thigh:(slim?.944:1)+frame+.71*mass, heel, ankle:heel?.095:.057, shoe:slim?.97:1,
+    spread:0, stance:slim?.014:.051, tilt:0, skull:slim?[1.036,1,1]:[1.075,.99,1.101],
+    rise:.008+.003*carriage, projection:(slim?.022:.026)-.0025*carriage,
+    shift:slim?-.027:.019, step:slim?.102+.017*carriage:-.116+.025*carriage, turnout:(slim?.134:.165)+.036*carriage, turn:slim?-.08:.054,
+    arm:(slim?.299:.312)*(1+reach), forearm:(slim?.238:.259)*(1+.63*reach+.37*length),
+    stoop:(slim?.045:.067)+.013*carriage, slope:(slim?.012:.016)+.004*carriage,
+    hand:[palm[0]*(1+.44*mass),palm[1]*(1+reach),palm[2]*(1+.5*mass)],
   };
 }
 
@@ -154,6 +179,16 @@ function fabric(material) {
   return cloth;
 }
 
+// Both the trouser yoke and a knit hem are fitted to this same oval.
+export function trouserWaist(body) {
+  const cinch=body.girth+.8*body.taper;
+  return {
+    waist:Math.min((body.hip+.070*body.thigh)*.954,(.181*cinch-.011)*body.width),
+    lowerBack:Math.min(.126,.13*cinch*body.depth-.012),
+    beltFront:Math.min(.078,.099*body.depth*cinch-.012),
+  };
+}
+
 // Cut each trouser half from the waistband down through the inseam. A
 // third of the top loop is sewn to the other half on the sagittal plane.
 // The rest forms the waistband. Below this the grain turns with the thigh.
@@ -164,10 +199,7 @@ function trouserYoke(hip,side,body,geometry,profile,steps) {
   const reach=end*.001*body.leg;
   // The top edge sits at the waist, well above the widest part of the
   // seat. Match the jacket's suppression here without narrowing the thigh.
-  const cinch=body.girth+.8*body.taper;
-  const waist=Math.min((body.hip+.070*body.thigh)*.954,(.181*cinch-.011)*body.width);
-  const lowerBack=Math.min(.126,.13*cinch*body.depth-.012);
-  const beltFront=Math.min(.078,.099*body.depth*cinch-.012);
+  const {waist,lowerBack,beltFront}=trouserWaist(body);
   const seams=[];
   for(let i=0;i<=steps;i++) {
     const a=i*2*Math.PI/steps;
@@ -528,6 +560,11 @@ export function fitSkirt(pelvis,limbs,materials,body) {
       const width=lerp(.096,.063,t);
       const sweep=lerp(.131,.079,t);
       const weight=sitting*smoothstep(axis.z,.52,.89);
+      // Standing, the skirt hangs from a continuous hip line. Following
+      // both thigh centres immediately would pinch it between the legs.
+      const hip=1-Math.max(0,1-q/.35)**1.62;
+      const drape=smoothstep(q,.19,.72);
+      const slack=.24+.76*sitting;
       for(let i=0;i<=n;i++) {
         const a=Math.PI*2*i/n;
         const u=Math.sin(a),v=Math.cos(a);
@@ -542,8 +579,8 @@ export function fitSkirt(pelvis,limbs,materials,body) {
         const tension=weight*flanks*(1-smoothstep(v,.36,.79));
         const crease=tension*(.0073*bell(biasLine,.052)-.0047*bell(biasLine-.064,.042)
           +.0054*bell(biasLine+.16,.047)-.0038*bell(biasLine+.102,.045));
-        const fold=Math.sin(t*33+u*2.8)*bell(q-.34,.18)*.0036+Math.sin(a*7+q)*.0012+
-          flanks*(.0042*gather+.0049*flute)+hem+crease;
+        const fold=slack*(Math.sin(t*33+u*2.8)*bell(q-.34,.18)*.0036+flanks*.0042*gather)
+          +Math.sin(a*7+q)*.0012+flanks*.0049*flute+hem+crease;
         const bias=Math.tanh((across.dot(halfSpan)*u+front.dot(halfSpan)*v)*pull);
         p.copy(middle).addScaledVector(halfSpan,bias).addScaledVector(across,u*(width+fold)).addScaledVector(front,v*(sweep+fold));
         // A crossed knee pulls the high side of the hem upward. Let the
@@ -552,9 +589,9 @@ export function fitSkirt(pelvis,limbs,materials,body) {
           +weight*(.014*flanks-.026*bell(v+.57,.414)))*t**3;
         p.addScaledVector(axis,loose);
         const waist=.114+.27*q;
-        const x=lerp(waist*u,p.x,transition);
-        const y=lerp(.107-q*.65,p.y,transition);
-        const z=lerp((.088+q*.096)*v-.018,p.z,transition);
+        const x=lerp(lerp((.114+.055*hip)*u,p.x,drape),lerp(waist*u,p.x,transition),sitting);
+        const y=lerp(lerp(.107-q*(length+.147),p.y,drape),lerp(.107-q*.65,p.y,transition),sitting);
+        const z=lerp(lerp((.088+.031*hip)*v-.018,p.z,drape),lerp((.088+q*.096)*v-.018,p.z,transition),sitting);
         // The underside rests on the cushion, then curves over its front
         // edge. Ease some of the displaced cloth out toward each side.
         const frontEdge=smoothstep(z+advance,.233,.351);
@@ -572,16 +609,22 @@ export function fitSkirt(pelvis,limbs,materials,body) {
 
 // Find the drop at which the straighter knee carries the weight. Both soles
 // stay level, including when one foot is forward and the hips are off centre.
-export function standingHeight(body) {
-  const outer = .83 * body.leg * body.stance + Math.abs(body.shift);
-  return .04 + body.ankle + Math.sqrt((.83*body.leg)**2 - outer**2 - body.step**2) - .002;
+export function standingHeight(body,shift=null) {
+  const length=.83*body.leg;
+  const spread=length*body.stance;
+  const x=body.shift+(shift?.x??0), z=shift?.z??0;
+  // Whichever ankle is farther from its hip limits how high both hips
+  // can sit. Allow a small amount of bend even on the straighter side.
+  const longest=Math.max((spread-x)**2+(body.step-z)**2,(spread+x)**2+(body.step+z)**2);
+  return .04+body.ankle+Math.sqrt(length**2-longest)-.002;
 }
 
-export function standingLegs(body,side) {
-  const down=standingHeight(body)-.04-body.ankle;
-  const lateral=side*.83*body.leg*body.stance-body.shift;
+export function standingLegs(body,side,shift=null) {
+  const down=standingHeight(body)-.04-body.ankle+(shift?.y??0);
+  const lateral=side*.83*body.leg*body.stance-body.shift-(shift?.x??0);
+  const forward=side*body.step-(shift?.z??0);
   const sole=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,side*body.turnout,0));
-  return solveLeg(body,lateral,side*body.step,down,side*body.turnout*.48,sole);
+  return solveLeg(body,lateral,forward,down,side*body.turnout*.48,sole);
 }
 
 // Two-bone IK. Keep the knee pointed out along the natural line of the
@@ -602,6 +645,8 @@ export function solveLeg(body,lateral,step,down,yaw,sole) {
 }
 
 export const STAND_FORWARD = .42;
+// Neutral blocking for single-actor previews. The episode fits both reaches.
+export const CLASP = { reach: .485, height: 1.067 };
 
 // Find the floor with each foot, bring the shoulders over the knees, then
 // lift and unfold. The pelvis and the stage use the same transfer clock.

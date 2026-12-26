@@ -5,7 +5,9 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createCharacter } from "./studio/character.js";
 import { leadingSide } from "./studio/gesture.js";
-import { restingPose } from "./studio/body.js";
+import { softwareFrameQueue } from "./studio/software-frames.js";
+import { stageDeal } from "./cast-deal.js";
+import { castFounder, restingPose } from "./studio/body.js";
 import { chairMaterials, loungeChair } from "./studio/set.js";
 import { contactTexture } from "./studio/textures.js";
 import { icon } from "./icons.js";
@@ -14,23 +16,42 @@ const main = document.querySelector("main");
 const mount = document.querySelector("#portrait");
 const status = document.querySelector("#status");
 const angle = document.querySelector("#angle");
+const quarter = document.querySelector("#quarter");
 const lineup = document.querySelector("#lineup");
 const actors = [...document.querySelectorAll("[data-actor]")];
 const modes = [...document.querySelectorAll("[data-mode]")];
 const gestures = [...document.querySelectorAll("[data-gesture]")];
+const replay = document.querySelector("#replay");
+const timeline = document.querySelector("#deal-time");
+const founder = document.querySelector("#founder");
+const details = [...document.querySelectorAll("[data-detail]")];
 const frames = [...document.querySelectorAll("button[data-frame]")];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const options = new URLSearchParams(location.search);
-const archive = options.get("quality") === "high";
-if (archive) document.querySelector("button[data-frame=hands]").hidden = true;
+// Quality is a renderer preference everywhere in the studio. Only an
+// explicit archive link should replace the current cast with legacy rigs.
+const archive = new URLSearchParams(location.search).get("archive") === "blender";
+if (archive) {
+  document.querySelector("button[data-frame=hands]").hidden = true;
+  document.querySelector("button[data-frame=deal]").hidden = true;
+  document.querySelector("header > span").textContent = "Blender archive";
+  document.title = "Blender archive · AI Shark Tank";
+}
 
 async function start() {
   const response = await fetch("/api/config");
   if (!response.ok) throw Error("Failed to load the cast.");
-  const { sharks } = await response.json();
+  const { sharks, pitches = [] } = await response.json();
+  for (const pitch of pitches) founder.add(new Option(pitch.founder.name,pitch.id));
+  if (!pitches.length) document.querySelector("button[data-frame=deal]").hidden = true;
   const scene = new THREE.Scene();
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  // This renderer clears manually before drawing the five viewports. Set
+  // transparency before that first clear, including for a single still.
+  renderer.setClearColor(0x000000,0);
+  const gl = renderer.getContext();
+  const queue = softwareFrameQueue(gl);
+  const software = Boolean(queue);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, software ? 1 : 2));
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = .96;
   renderer.autoClear = false;
@@ -64,9 +85,8 @@ async function start() {
   let chair = null;
   const cache = new Map();
   const clock = new THREE.Clock();
-  let visible = [], selected = null, mode = "neutral";
-  let frame = frames.find(b => !b.hidden && b.dataset.frame === options.get("frame"))?.dataset.frame || "portrait";
-  let gesture = gestures.find(b => b.dataset.gesture === options.get("gesture"))?.dataset.gesture || "rest";
+  let visible = [], selected = null;
+  let mode, degrees, frame, gesture, deal, dealDetail;
   let serial = 0, lastFrame = -1, dirty = true, windows = [];
   const target = new THREE.Vector3();
 
@@ -86,20 +106,38 @@ async function start() {
   observer.observe(mount);
   actors.forEach(b => observer.observe(b.parentElement));
 
-  function setView(profile = false) {
-    const elevation = frame === "hands" ? (profile ? .20 : .41) : 0;
-    rig.position.set(profile ? 1 : 0, elevation, profile ? 0 : 1).normalize();
+  function setView(turn = 0) {
+    const azimuth=THREE.MathUtils.degToRad(turn);
+    // See the thumb web and the four fingertips rounding the far palm.
+    const elevation = frame === "hands" ? .41-.21*Math.abs(Math.sin(azimuth))
+      : deal ? (dealDetail === "grip" ? .218 : .038) : 0;
+    rig.position.set(Math.sin(azimuth),elevation,Math.cos(azimuth)).normalize();
     orbit.update();
+    syncAngle();
+    linkView();
     dirty = true;
   }
-  orbit.addEventListener("change", () => {
-    angle.textContent = Math.abs(orbit.getAzimuthalAngle()) > .7 ? "Front" : "Profile";
+  function syncAngle() {
+    degrees=Math.round(THREE.MathUtils.radToDeg(orbit.getAzimuthalAngle()));
+    angle.textContent = deal ? (Math.abs(degrees)>100 ? "Flip back" : "Reverse")
+      : Math.abs(degrees) > 65 ? "Front" : "Profile";
+    quarter.setAttribute("aria-pressed",Math.abs(degrees)===45);
     dirty = true;
-  });
-  angle.onclick = () => setView(angle.textContent === "Profile");
+  }
+  orbit.addEventListener("change",syncAngle);
+  orbit.addEventListener("end",linkView);
+  quarter.onclick = () => setView((degrees<0?-1:1)*45);
+  angle.onclick = () => setView(deal ? (Math.abs(degrees)>100 ? 0 : 180)
+    : Math.abs(degrees)>65 ? 0 : (degrees<0?-90:90));
   const reset = document.querySelector("#reset");
   reset.innerHTML = icon("restart");
-  reset.onclick = () => setView();
+  reset.onclick = () => {
+    if (deal) {
+      deal.hold();
+      syncReplay();
+    }
+    setView();
+  };
 
   function express(name) {
     mode = name;
@@ -113,12 +151,22 @@ async function start() {
 
   function linkView() {
     const url = new URL(location.href);
+    if(degrees) url.searchParams.set("angle",degrees);
+    else url.searchParams.delete("angle");
+    if(!deal && frame!=="hands" && mode!=="neutral") url.searchParams.set("expression",mode);
+    else url.searchParams.delete("expression");
     if (frame === "portrait") url.searchParams.delete("frame");
     else url.searchParams.set("frame",frame);
     if (frame === "hands" && gesture !== "rest") url.searchParams.set("gesture",gesture);
     else url.searchParams.delete("gesture");
+    if (deal) url.searchParams.set("pitch",founder.value);
+    else url.searchParams.delete("pitch");
+    if (deal && dealDetail === "grip") url.searchParams.set("detail",dealDetail);
+    else url.searchParams.delete("detail");
+    if (deal?.started && !deal.playing) url.searchParams.set("at",deal.elapsed.toFixed(2));
+    else url.searchParams.delete("at");
     url.hash = selected?.dataset.actor || "lineup";
-    history.replaceState(null,"",url);
+    if(url.href!==location.href) history.replaceState(null,"",url);
   }
 
   // Freeze an actual moment of delivery so orbiting the camera never
@@ -150,14 +198,54 @@ async function start() {
     dirty = true;
   }
 
-  function pose(next) {
+  function syncTime() {
+    timeline.value = deal.elapsed.toFixed(2);
+    timeline.style.setProperty("--progress", (100 * deal.elapsed / deal.duration) + "%");
+    timeline.setAttribute("aria-valuetext", timeline.value + " seconds");
+  }
+  function syncReplay() {
+    syncTime();
+    const state = deal.playing ? "Pause" : deal.finished || !deal.started ? "Replay" : "Resume";
+    if (replay.title === state+" handshake") return;
+    replay.setAttribute("aria-label",state+" handshake");
+    replay.title = state+" handshake";
+    replay.innerHTML = icon(deal.playing ? "pause" : "play")+"<span>"+state+"</span>";
+  }
+  function showDetail(next) {
+    dealDetail = next;
+    details.forEach(b=>b.setAttribute("aria-pressed", b.dataset.detail===next));
+    syncReplay();
+    setView(degrees);
+  }
+  details.forEach(b=>b.onclick=()=>showDetail(b.dataset.detail));
+  replay.onclick = () => {
+    deal.toggle();
+    lastFrame = clock.getElapsedTime();
+    syncReplay();
+    linkView();
+    dirty = true;
+  };
+  // Keep pointer movement local. Update a shareable pose once on release.
+  timeline.onchange = linkView;
+  timeline.oninput = () => {
+    if (!deal) return;
+    deal.seek(timeline.valueAsNumber);
+    syncReplay();
+    dirty = true;
+  };
+  founder.onchange = () => select(selected, "deal");
+
+  function pose(next, partner, at) {
     frame = next;
     main.dataset.frame = frame;
     const hands = frame === "hands";
     const sitting = frame === "seated" || hands;
-    document.querySelector("#expressions").hidden = hands;
+    document.querySelector("#expressions").hidden = hands || !!partner;
+    document.querySelector("#partner").hidden = !partner;
+    document.querySelector("#deal").hidden = !partner;
+    timeline.hidden = !partner;
     document.querySelector("#gestures").hidden = !hands;
-    if (!hands) express(mode);
+    if (!hands && !partner) express(mode);
     if (sitting && !chair) {
       chair = loungeChair(chairMaterials());
       scene.add(chair);
@@ -166,21 +254,30 @@ async function start() {
     shadow.visible = frame === "standing" || frame === "seated";
     shadow.scale.setScalar(sitting ? 1.65 : 1);
     for (const {person, id} of visible) {
+      person.setWide(software && !selected && (frame === "standing" || frame === "seated"));
       person.setPose(sitting ? restingPose[id] : "stand");
       person.update(0, clock.elapsedTime, true);
     }
     frames.forEach(button => button.setAttribute("aria-pressed", button.dataset.frame === next));
-    if (hands) showGesture(gesture);
-    else linkView();
-    setView();
+    if (partner) {
+      deal = stageDeal(visible[0].person,partner.person,shadow);
+      timeline.max = deal.duration.toFixed(2);
+      if (Number.isFinite(at)) deal.seek(at);
+      showDetail(dealDetail);
+    } else {
+      if (hands) showGesture(gesture);
+      setView(degrees);
+    }
   }
 
   async function load(button) {
-    const id = button.dataset.actor;
-    const shark = sharks.find(s => (s.look.model || s.look.portrait) === id);
-    const asset = archive && shark.look.model;
+    const id = button.dataset?.actor;
+    const shark = id && sharks.find(s => (s.look.model || s.look.portrait) === id);
+    const asset = archive && shark?.look.model;
     const model = asset && await new GLTFLoader().loadAsync("/models/" + asset + "/" + asset + "-rigged.glb");
-    const person = createCharacter({ look:shark.look, color:shark.color, seed:1+sharks.indexOf(shark) });
+    const person = createCharacter(shark
+      ? { look:shark.look, color:shark.color, seed:1+sharks.indexOf(shark) }
+      : castFounder(button));
     scene.add(person.root);
     person.root.visible = false;
     if (model) person.attachSkin(model.scene);
@@ -196,51 +293,76 @@ async function start() {
     return cache.get(button);
   }
 
-  async function select(button = null) {
+  async function select(button, next = frame, at = null) {
     const request = ++serial;
-    status.textContent = button ? "Loading portrait…" : "Loading the cast…";
+    const pitch = next === "deal" && pitches.find(p=>p.id===founder.value);
+    if (pitch && !button) button = actors.find(b=>b.dataset.actor==="mark");
+    status.textContent = pitch ? "Loading the pair…" : button ? "Loading portrait…" : "Loading the cast…";
     try {
-      const people = await Promise.all((button ? [button] : actors).map(ensure));
+      const [people,partner] = await Promise.all([
+        Promise.all((button ? [button] : actors).map(ensure)),
+        pitch ? ensure(pitch) : null,
+      ]);
       if (request !== serial) return;
+      deal?.clear();
+      deal = null;
       visible = people;
       selected = button;
       main.dataset.layout = button ? "solo" : "lineup";
       lineup.hidden = !button;
       document.querySelector("h1").textContent = button?.textContent || "Meet the cast";
       actors.forEach(el => el.setAttribute("aria-pressed", el === button));
-      pose(frame);
+      pose(next,partner,at);
       size();
       status.textContent = "";
     } catch {
       if (request === serial) status.textContent = "Portrait unavailable. Select a name to retry.";
     }
   }
-  actors.forEach(button => button.onclick = () => select(selected === button ? null : button));
-  modes.forEach(button => button.onclick = () => express(button.dataset.mode));
+  actors.forEach(button => button.onclick = () => select(!deal && selected === button ? null : button));
+  modes.forEach(button => button.onclick = () => { express(button.dataset.mode); linkView(); });
   gestures.forEach(button => button.onclick = () => showGesture(button.dataset.gesture));
-  frames.forEach(button => button.onclick = () => pose(button.dataset.frame));
-  lineup.onclick = () => select();
+  frames.forEach(button => button.onclick = () => select(selected,button.dataset.frame));
+  lineup.onclick = () => select(null,deal ? "portrait" : frame);
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && selected) select();
+    if (event.key === "Escape" && selected && event.target !== founder) lineup.click();
   });
-  const initial = actors.find(b => "#" + b.dataset.actor === location.hash);
-  await select(initial || (archive && !location.hash ? actors[0] : null));
+  function openLink() {
+    const options = new URLSearchParams(location.search);
+    mode = modes.find(b=>b.dataset.mode===options.get("expression"))?.dataset.mode || "neutral";
+    degrees = THREE.MathUtils.clamp(Math.round(Number(options.get("angle")) || 0),-180,180);
+    const next = frames.find(b => !b.hidden && b.dataset.frame === options.get("frame"))?.dataset.frame || "portrait";
+    gesture = gestures.find(b => b.dataset.gesture === options.get("gesture"))?.dataset.gesture || "rest";
+    const actor = actors.find(b => "#" + b.dataset.actor === location.hash);
+    dealDetail = options.get("detail")==="grip" ? "grip" : "pair";
+    founder.value = (pitches.find(p=>p.id===options.get("pitch")) || pitches[0])?.id || "";
+    const at = options.get("at")?.trim();
+    return select(actor || (archive && !location.hash ? actors[0] : null), next, at ? Number(at) : null);
+  }
+  // Opening an adjacent portrait in an existing tab only changes the
+  // fragment. The browser does not reload the module in that case.
+  window.addEventListener("hashchange",openLink);
+  await openLink();
 
   function aim({person, id, original, detail}, aspect, height) {
     const label = (selected ? actors[0] : null)?.clientHeight || (height < 340 ? 40 : 60);
     const room = THREE.MathUtils.clamp(label / height, .055, .24);
     const tilt = Math.abs(Math.sin(orbit.getAzimuthalAngle()));
     let span;
-    if (frame === "portrait") {
-      span = Math.max(.285/(1-room), (.171 + .060*tilt)/aspect);
+    camera.position.copy(rig.position);
+    if (deal) {
+      span = deal.frame(target,aspect,room,dealDetail==="grip",camera.position);
+    } else if (frame === "portrait") {
+      span = Math.max(.305/(1-room), (.178 + .076*tilt)/aspect);
       if (original) {
         const offset = ({ kevin:.033, mark:.022, barbara:-.011 })[id] || 0;
         target.set(0, 1.54 + offset, .035);
         span *= 1.45;
       } else {
         person.headPosition(target);
-        target.y -= span*(room*.43+.028);
-        target.z += .043*(1-tilt);
+        target.y -= span*(room*.43+.023);
+        // Centre the whole skull as the ear and occiput come into view.
+        target.z += THREE.MathUtils.lerp(.043,-.002,tilt**.61);
       }
     } else if (frame === "hands") {
       span = Math.max(.264/(1-room), detail.span/aspect);
@@ -254,7 +376,6 @@ async function start() {
       target.set(0, h*.486-room*span*.5, sit ? .084*tilt : .02);
     }
     const distance = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));
-    camera.position.copy(rig.position);
     if (frame === "hands") {
       // A slight three-quarter view separates the resting wrist from its
       // support. Fade this offset out on the way to the profile.
@@ -272,7 +393,8 @@ async function start() {
   renderer.setAnimationLoop(() => {
     const now = clock.getElapsedTime();
     if (document.hidden || !visible.length || windows.length !== visible.length || (!dirty && now - lastFrame < 1/30)) return;
-    const still = frame === "hands" || (reducedMotion.matches && mode !== "talk");
+    if (queue && !queue.ready(dirty || Boolean(deal))) return;
+    const still = deal ? !deal.playing : frame === "hands" || (reducedMotion.matches && mode !== "talk");
     if (still && !dirty) return;
     const dt = Math.min(.1, now - lastFrame);
     lastFrame = now;
@@ -286,7 +408,13 @@ async function start() {
       const {person} = actor;
       const [x,y,width,height] = windows[index];
       if (width <= 0 || height <= 0) return;
-      if (frame !== "hands") {
+      if (deal) {
+        if (deal.playing) {
+          deal.advance(dt);
+          if (deal.playing) syncTime();
+          else { syncReplay(); linkView(); }
+        }
+      } else if (frame !== "hands") {
         if (mode === "talk" && word !== previousWord) person.sayWord(words[(word + index) % words.length], time);
         person.update(dt, time, still);
       }
@@ -294,10 +422,14 @@ async function start() {
       aim(actor, width/height, height);
       renderer.setScissor(x,y,width,height);
       renderer.setViewport(x,y,width,height);
-      person.root.visible = true;
-      renderer.render(scene,camera);
-      person.root.visible = false;
+      if (deal) deal.render(renderer,scene,camera);
+      else {
+        person.root.visible = true;
+        renderer.render(scene,camera);
+        person.root.visible = false;
+      }
     });
+    queue?.submitted();
     previousWord = word;
   });
 }

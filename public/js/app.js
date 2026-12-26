@@ -993,7 +993,9 @@ async function prepareStudio(episode) {
   if (panelReady) {
     elements.startStatus.textContent = "Lighting the stage…";
     await new Promise(resolve => requestAnimationFrame(resolve));
-    await studio.prime();
+    await studio.prime(() => {
+      elements.startStatus.textContent = "Rendering the opening shot…";
+    });
   }
 }
 

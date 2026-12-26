@@ -11,7 +11,9 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { PortraitFocusPass } from "./lens.js";
 import { createPortraitPanel } from "./portrait-panel.js";
 import { slideInset } from "../pitchDeck.js";
-import { STAND_FORWARD, chairRise, restingPose } from "./body.js";
+import { CLASP, STAND_FORWARD, castFounder, chairRise, restingPose } from "./body.js";
+import { GREETING, planHandshake } from "./performance.js";
+import { softwareFrameQueue } from "./software-frames.js";
 import { firstNote } from './props.js';
 import { coverage, cutAt, motivation, performanceAt } from "./acting.js";
 import { createCharacter } from "./character.js";
@@ -73,6 +75,27 @@ function requestedQuality() {
   return requested === "low" || requested === "high" ? requested : null;
 }
 
+// Use a single frame for the reach, clasp and release. Measure from the
+// taller crown to the lower relaxed hand, even when captions or controls
+// are temporarily hidden. A hover must never move the camera.
+export function dealFrame(host, guest, distance, width, height) {
+  // Match the positions of the terms card and player in styles.css.
+  const landscape = width > height && height <= 500;
+  const above = landscape ? 60 : width <= 760 ? 89 : width / height <= 1.3 ? 104 : 0;
+  const below = landscape ? 144 : width <= 560 ? 239 : 213;
+  const usable = Math.max(.36, 1 - (above + below) / height);
+  const top = Math.max(host.shoulder.y, guest.shoulder.y) + .48;
+  // Allow for the investor's free hand and the founder's near hand
+  // dropping below the cuff at the end of the release.
+  const bottom = Math.min(
+    host.shoulder.y - host.arm - host.forearm - .196,
+    guest.shoulder.y - guest.arm - guest.forearm - .229,
+  );
+  const vertical = (top - bottom) / usable;
+  const span = Math.max(vertical, (distance + .4) * height / width);
+  return { span, target: top - vertical * (.5 - above / height) };
+}
+
 export function createStudio({ mount, onFootfall }) {
   let renderer;
 
@@ -85,8 +108,8 @@ export function createStudio({ mount, onFootfall }) {
   }
 
   const gl = renderer.getContext();
-  const info = gl.getExtension("WEBGL_debug_renderer_info");
-  const software = info && /SwiftShader|llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+  const queue = softwareFrameQueue(gl);
+  const software = Boolean(queue);
   const quality = requestedQuality() || (software || matchMedia("(pointer: coarse)").matches ? "low" : "high");
   // Keep the first frame responsive on CPU renderers, even with high effects selected.
   const frameInterval = 1 / (software ? 24 : quality === "high" ? 60 : 30);
@@ -113,10 +136,10 @@ export function createStudio({ mount, onFootfall }) {
   scene.environmentIntensity = 0.24;
 
   const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.05, 80);
-  const set = createSet({ quality, software });
+  const set = createSet({ quality, software, environment: scene.environment });
   const portraitPanel = createPortraitPanel(renderer,scene);
   scene.add(set.root);
-  addStudioLights(scene, { quality, software });
+  const followFill = addStudioLights(scene, { quality, software });
 
   let composer = null;
   let bloom = null;
@@ -205,13 +228,15 @@ export function createStudio({ mount, onFootfall }) {
   let time = 0;
   const founderMotion = { mode: "offstage", from: new THREE.Vector3(), to: new THREE.Vector3(), start: 0, duration: 0, face: -Math.PI / 2, onArrive: null };
   let handshakeId = null;
+  let clasp = {...CLASP, distance:2*CLASP.reach, tilt:0};
   let releaseAt = Infinity;
   let reactionAt = Infinity;
   function releaseHandshake() {
     if (!handshakeId) return;
     const investor = sharks.get(handshakeId);
-    founder?.setHandshake(false);
-    investor?.setHandshake(false);
+    const release = Math.min(time,releaseAt);
+    founder?.finishGreeting(release);
+    investor?.finishGreeting(release);
     // Give the investor the first nod, then let the founder respond.
     if (!reducedMotion) {
       investor?.listen(time + .08);
@@ -222,7 +247,10 @@ export function createStudio({ mount, onFootfall }) {
     reactionAt = time + (time >= releaseAt && !reducedMotion ? 2.34 : 0);
     releaseAt = Infinity;
     mount.dataset.founder = "standing";
+    const start = shot.start;
     setShot("profile");
+    // Continue the move through the release until the reaction cut.
+    shot.start = start;
   }
   let entranceStyle = "stride";
   let slides = [];
@@ -258,10 +286,22 @@ export function createStudio({ mount, onFootfall }) {
 
   function handshakeSpot(sharkId) {
     const { position, forward } = seatOf(sharkId);
-    return position.clone().addScaledVector(forward, 1.12);
+    return position.clone().addScaledVector(forward, STAND_FORWARD + clasp.distance);
   }
 
   // --- Camera -----------------------------------------------------------------
+
+  function dealPair(id) {
+    const {position,forward}=seatOf(id);
+    const middle=position.clone().addScaledVector(forward, STAND_FORWARD + clasp.reach).setY(1.345);
+    // The camera looks just past the founder. At the far end of the
+    // row it must clear the heads of the other seated investors, while
+    // on the near end a smaller angle shows the founder's free hand.
+    const yaw = THREE.MathUtils.degToRad(3 + 4 * THREE.MathUtils.smoothstep(position.z, -2.5, 0));
+    const pos=middle.clone().addScaledVector(rightOf(forward),-3.87*Math.cos(yaw))
+      .addScaledVector(forward,3.87*Math.sin(yaw)).setY(1.525);
+    return {pos:pos.toArray(),target:middle.toArray(),fov:29,dolly:.23};
+  }
 
   function computeShot(name, focusId, variant = 0) {
     const side = variant % 2 ? -1 : 1;
@@ -270,14 +310,7 @@ export function createStudio({ mount, onFootfall }) {
       case "panel":
         return { pos: [8.04, 1.30, .045], target: [.5, .794, 0], fov: 28.1, dolly: .12 };
       case "profile": {
-        if (handshakeId) {
-          const {position,forward} = seatOf(handshakeId);
-          const middle = position.clone().addScaledVector(forward,.77);
-          const towardCenter = position.z>.01 ? -1 : 1;
-          const pos = middle.clone().addScaledVector(forward,.43)
-            .addScaledVector(rightOf(forward),2.52*towardCenter).setY(1.54);
-          return {pos:pos.toArray(),target:middle.setY(1.385).toArray(),fov:32,dolly:.13};
-        }
+        if (handshakeId) return dealPair(handshakeId);
         // Shoot past the deck. The founder looks into open space on
         // the left and the figures on the slide stay out of the face.
         return { pos: [2.82,1.53,1.83], target: [FOUNDER_MARK.x,1.31,-.247], fov: 22.6, dolly: .16 };
@@ -298,17 +331,27 @@ export function createStudio({ mount, onFootfall }) {
         const {position,forward}=seatOf(focusId);
         const lateral=rightOf(forward).negate();
         const from=(x,y,z)=>position.clone().addScaledVector(lateral,x).addScaledVector(forward,z).setY(y);
-        if(name==='notebook')return {pos:from(-.86,1.02,.77).toArray(),
-          target:from(-.505,.585,.211).toArray(),fov:24.8,dolly:.036};
+        // Square the insert to the sheet. Looking across the pen from
+        // the thumb side keeps the numbers legible as they are written.
+        if(name==='notebook') {
+          const {folio}=set.desks[sharkOrder.indexOf(focusId)-1];
+          const at=(x,y,z)=>folio.localToWorld(new THREE.Vector3(x,y,z)).toArray();
+          return {pos:at(.225,.621,.222),target:at(.003,.054,-.005),fov:24.8,dolly:.036,
+            up:new THREE.Vector3(-.13,0,1).transformDirection(folio.matrixWorld)};
+        }
         if(name==='exchange') {
           const other=seatOf(coveragePlan?.partner);
           const midpoint=position.clone().lerp(other.position,.5);
           const axis=forward.clone().lerp(other.forward,.5).normalize();
-          return {pos:midpoint.clone().addScaledVector(axis,3.19).setY(1.24).toArray(),
-            target:midpoint.setY(1.062).toArray(),fov:23.8,dolly:.115};
+          // Look along the row at a slight angle. Leave room for the
+          // nearer armrest as both speakers settle back in their seats.
+          const pos=midpoint.clone().addScaledVector(axis,3.95)
+            .addScaledVector(lateral,.74).setY(1.22);
+          return {pos:pos.toArray(),target:midpoint.addScaledVector(lateral,.074).setY(1.062).toArray(),fov:23.8,dolly:.115};
         }
-        const sign=focusId==='wes'?-1:1;
-        return {pos:from(sign*1.37,1.34,1.89).toArray(),target:from(sign*.265,.913,.13).toArray(),fov:27,dolly:.10};
+        if (coveragePlan?.kind==='notes')return {pos:from(-1.48,1.56,2.08).toArray(),
+          target:from(-.257,.80,.164).toArray(),fov:32,dolly:.06};
+        return {pos:from(1.37,1.34,1.89).toArray(),target:from(.265,.913,.13).toArray(),fov:27,dolly:.10};
       }
       case "shark-close": {
         const { position, forward } = seatOf(focusId);
@@ -335,19 +378,11 @@ export function createStudio({ mount, onFootfall }) {
         const { position, forward } = seatOf(focusId);
         const start = founder?.root.position || FOUNDER_MARK;
         const middle = position.clone().lerp(start, 0.53).setY(0.96);
-        const side = position.z > 0 ? -1 : 1;
-        const pos = middle.clone().addScaledVector(rightOf(forward), 4.9 * side).addScaledVector(forward, 0.5).setY(1.58);
+        const pos = middle.clone().addScaledVector(rightOf(forward), -4.9).addScaledVector(forward, 0.5).setY(1.58);
         return { pos: pos.toArray(), target: middle.toArray(), fov: 45, dolly: 0.2 };
       }
-      case "handshake": {
-        const id = focusId || handshakeId || sharkOrder[0];
-        const { position, forward } = seatOf(id);
-        const middle = position.clone().addScaledVector(forward,.77);
-        const right = rightOf(forward);
-        const towardCenter = Math.abs(position.z) < 0.01 ? 1 : position.z > 0 ? -1 : 1;
-        const pos = middle.clone().addScaledVector(forward, 1.03).addScaledVector(right, 1.76 * towardCenter).setY(1.44);
-        return { pos: pos.toArray(), target: middle.setY(1.37).toArray(), fov: 35, dolly: .095 };
-      }
+      case "handshake":
+        return dealPair(focusId || handshakeId || sharkOrder[0]);
       case "establishing":
       default:
         return { pos: [2.8, 3.05, 8.4], target: [2.4, 0.85, -0.2], fov: 38, dolly: 0.7 };
@@ -365,6 +400,7 @@ export function createStudio({ mount, onFootfall }) {
     framing.copy(shot.target);
     shot.drift.copy(shot.target).sub(shot.from).normalize().multiplyScalar(spec.dolly);
     shot.fov = spec.fov;
+    shot.up = spec.up;
     shot.start = time;
     // The opening crane begins behind the founder's presentation screen.
     // Clear the rig in camera without changing the set or its reflections.
@@ -374,7 +410,7 @@ export function createStudio({ mount, onFootfall }) {
       focusPass.uniforms.clip.value.x = camera.near;
       focusPass.enabled = mood !== "lobby" && !software;
       const tight = ["product", "founder-close", "shark-close", "shark-medium", "business", "notebook", "exchange", "ots", "handshake", "profile", "hallway"].includes(resolved);
-      focusPass.uniforms.lens.value.y = tight ? .009 : resolved === "panel" ? .0036 : .001;
+      focusPass.uniforms.lens.value.y = tight ? .0134 : resolved === "panel" ? .0036 : .001;
     }
     mount.dataset.shot = resolved;
     mount.dataset.action = insert ? coveragePlan.kind : "";
@@ -469,14 +505,13 @@ export function createStudio({ mount, onFootfall }) {
         fov=angleFor(3.18,camera.position.distanceTo(shot.target));
       }
     } else if (shot.name==="profile" && handshakeId && time >= reactionAt) {
-      const { position, forward } = seatOf(handshakeId);
-      const side = position.z > .01 ? -1 : 1;
+      const { forward } = seatOf(handshakeId);
       const face = headOf(handshakeId);
       const push = reducedMotion ? 0 : easeInOut(Math.min(1, (time - reactionAt) / 6));
       // Focus on the eyes beyond the nearer shoulder. Keep that shoulder
       // peripheral even in a square crop or a tall portrait viewport.
       camera.position.copy(face).addScaledVector(forward, 1.62 - .093 * push)
-        .addScaledVector(rightOf(forward), side * (portrait ? .963 : .884));
+        .addScaledVector(rightOf(forward), portrait ? -.963 : -.884);
       camera.position.y += .027;
       shot.target.copy(face).addScaledVector(forward, portrait ? .029 : Math.min(.20, camera.aspect * .115));
       // Portrait graphics sit above the action. Reserve space for the
@@ -485,24 +520,25 @@ export function createStudio({ mount, onFootfall }) {
       shot.target.y -= portrait ? height * .142 : .102;
       focalDistance = camera.position.distanceTo(face) - .04;
       fov = angleFor(height, focalDistance + .085 * push);
-    } else if (shot.name === "handshake" || (shot.name === "profile" && handshakeId)) {
-      if (portrait) shot.target.y = 1.185;
+    } else if (handshakeId && (shot.name === "handshake" || shot.name === "profile")) {
+      const { span, target } = dealFrame(
+        sharks.get(handshakeId).greeting, founder.greeting, clasp.distance, frameWidth, frameHeight,
+      );
+      shot.target.y = target;
       const depth = camera.position.distanceTo(shot.target);
-      const span = shot.name === "handshake" ? 1.21 : 1.103;
-      fov = angleFor(Math.max(span, 1.06 / camera.aspect), depth + .10 * progress);
+      fov = angleFor(span, depth + .19 * progress);
     } else if (shot.name==="deal-walk" && founder) {
       // Pan with the two performers, closing the frame as they meet. On
       // phones, travel alongside the founder outside the arc of chairs.
       const seat = seatOf(handshakeId || shot.focus);
       const lead = founder.root.position;
       const judge=sharks.get(handshakeId || shot.focus).root.position;
-      const direction = seat.position.z>.01 ? -1 : 1;
       const gap=lead.distanceTo(judge);
-      const drawIn=1-THREE.MathUtils.smoothstep(gap,.7,5);
+      const drawIn=1-THREE.MathUtils.smoothstep(gap,clasp.distance,5);
       if (portrait) {
-        const settle=1-THREE.MathUtils.smoothstep(gap,.71,1.6);
+        const settle=1-THREE.MathUtils.smoothstep(gap,clasp.distance,1.6);
         shot.target.copy(lead).addScaledVector(seat.forward,-.125-.217*settle).setY(.93+.12*settle);
-        camera.position.copy(shot.target).addScaledVector(rightOf(seat.forward),direction*3.17)
+        camera.position.copy(shot.target).addScaledVector(rightOf(seat.forward),-3.17)
           .addScaledVector(seat.forward,-.59+1.62*drawIn).setY(1.42);
         fov=angleFor(Math.max(2.36,1.10/camera.aspect),camera.position.distanceTo(shot.target));
       } else if (!reducedMotion) {
@@ -515,7 +551,10 @@ export function createStudio({ mount, onFootfall }) {
       const book=shot.name==="notebook";
       const two=shot.name==="exchange";
       const distance=camera.position.distanceTo(shot.target);
-      const height=book?Math.max(.328,.285/camera.aspect):two?Math.max(1.129,2.11/camera.aspect):Math.max(1.09,.683/camera.aspect);
+      const height=book ? Math.max(.232,.219/camera.aspect)
+        : two ? Math.max(1.129,2.11/camera.aspect)
+        : coveragePlan?.kind==='notes' ? Math.max(1.405,.824/camera.aspect)
+        : Math.max(1.09,.683/camera.aspect);
       if (two && portrait) {
         // Cut to a single on a narrow screen, with room for the eyeline.
         const head=headOf(shot.focus);
@@ -578,7 +617,9 @@ export function createStudio({ mount, onFootfall }) {
         }
       }
     }
+    if (shot.up) camera.up.copy(shot.up);
     camera.lookAt(shot.target);
+    if (shot.up) camera.up.set(0,1,0);
     if (focusPass?.enabled) focusPass.uniforms.focusMeters.value = focalDistance ?? camera.position.distanceTo(shot.target);
   }
 
@@ -679,6 +720,8 @@ export function createStudio({ mount, onFootfall }) {
       const seat = seatOf(handshakeId);
       const transfer = chairRise((progress-.08)/.81);
       shark.setRise(transfer);
+      shark.prepareGreeting(progress);
+      founder.prepareGreeting(progress);
       shark.root.position.copy(seat.position).addScaledVector(seat.forward, transfer.forward);
     }
 
@@ -699,10 +742,13 @@ export function createStudio({ mount, onFootfall }) {
 
   // --- Render loop ------------------------------------------------------------
 
+  let frameWidth = 1, frameHeight = 1;
   function resize() {
     sinceFrame = Infinity;
     const width = mount.clientWidth || window.innerWidth;
     const height = mount.clientHeight || window.innerHeight;
+    frameWidth = width;
+    frameHeight = height;
     // Budget the HDR targets in physical pixels. At 2x density, a large
     // window otherwise costs four full frames of bandwidth per refresh.
     const ratio = software ? .75 : quality === "high"
@@ -735,7 +781,10 @@ export function createStudio({ mount, onFootfall }) {
 
   function drawFrame() {
     const delta = clock.getDelta();
-    if (mood === "lobby" || document.hidden || (playbackStatus === "paused" && sinceFrame !== Infinity)) return;
+    // A software renderer can spend seconds redrawing the final panel
+    // behind the results. Keep that frame until a resize, seek or replay.
+    const held = playbackStatus === "paused" || (software && playbackStatus === "finished");
+    if (mood === "lobby" || document.hidden || (held && sinceFrame !== Infinity)) return;
     sinceFrame += delta;
 
     // A small scheduling tolerance prevents a 16.6 ms refresh from
@@ -745,6 +794,7 @@ export function createStudio({ mount, onFootfall }) {
     }
 
     const cut = sinceFrame === Infinity;
+    if (queue && !queue.ready(cut)) return;
     const wallDt = Math.min(0.25, cut ? delta : sinceFrame);
     if (playbackStatus === "finished") time += wallDt;
     const dt = Math.min(0.5, time - renderedTime);
@@ -788,6 +838,7 @@ export function createStudio({ mount, onFootfall }) {
       }
     }
     const location = founderMotion.mode === "offstage" ? null : founder?.root.position;
+    followFill(handshakeId ? location : null);
     set.update(time, location?.x, location?.z, founderMotion.mode === "walking" ? jumpHeight : 0);
 
     set.reflectFloor(distant, time,
@@ -804,14 +855,15 @@ export function createStudio({ mount, onFootfall }) {
     } else {
       renderer.render(scene, camera);
     }
+    if (mood === "show") queue?.submitted();
   }
 
   return {
-    async prime() {
+    async prime(onSlowFrame) {
       // Compile the opening shot and upload the meshes behind the title.
       // The director, sound and subtitles must start together after that.
       if (mood !== "lobby" || document.hidden) return;
-      mood="show";
+      mood="priming";
       try {
         setShot("panel");
         // Start all variants together so expensive skin and garment shaders
@@ -833,10 +885,24 @@ export function createStudio({ mount, onFootfall }) {
         if (fence) {
           gl.flush();
           const start=performance.now();
-          while (gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED && performance.now()-start<2500) {
-            await new Promise(resolve=>requestAnimationFrame(resolve));
+          // CPU renderers may compile the first draw after returning
+          // from render(). Starting the clock then can skip the opening
+          // narration. Poll without queuing extra frames on a busy GPU.
+          const budget=software ? 30_000 : 2500;
+          let notified=false;
+          try {
+            while (gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) {
+              const elapsed=performance.now()-start;
+              if (elapsed>=budget || gl.isContextLost()) break;
+              if (!notified && elapsed>1500) {
+                notified=true;
+                onSlowFrame?.();
+              }
+              await new Promise(resolve=>setTimeout(resolve,software ? 40 : 8));
+            }
+          } finally {
+            gl.deleteSync(fence);
           }
-          gl.deleteSync(fence);
         }
       } finally {
         mood="lobby";
@@ -884,26 +950,12 @@ export function createStudio({ mount, onFootfall }) {
     },
     setPitch(pitch, seed = 1) {
       entranceStyle = reducedMotion ? "stride" : ["stride", "wave", "stride"][(seed - 1) % 3];
-      const look = {
-        top: pitch.founder.top || ({
-          hardware: "open-collar", food: "open-collar", consumer: "blazer",
-          climate: "turtleneck", health: "turtleneck",
-        }[pitch.category] || "suit"),
-        suit: pitch.founder.suit,
-        skin: pitch.founder.skin,
-        hair: pitch.founder.hair,
-        hairStyle: pitch.founder.hairStyle,
-        beard: pitch.founder.beard,
-        lashes: pitch.founder.lashes,
-        faceShape: pitch.founder.voiceRegister === "higher" ? "oval" : "broad",
-        brows: "soft",
-        mouth: "smile",
-      };
-      const key = JSON.stringify([look, pitch.founder.name, pitch.founder.accent]);
+      const role = castFounder(pitch);
+      const key = JSON.stringify([pitch.founder.name,role]);
 
       if (key !== founderLook) {
         const previous = founder;
-        founder = createCharacter({ look, color: pitch.founder.accent, seed: Array.from(pitch.founder.name || "Founder").reduce((value, char) => value * 31 + char.charCodeAt(0) >>> 0, 0), pose: "stand" });
+        founder = createCharacter(role);
 
         if (previous) {
           founder.root.position.copy(previous.root.position);
@@ -975,6 +1027,7 @@ export function createStudio({ mount, onFootfall }) {
       }
 
       handshakeId = sharkId;
+      clasp = planHandshake(shark.greeting,founder.greeting);
       reactionAt = Infinity;
       const { position, forward } = seatOf(sharkId);
       const spot = handshakeSpot(sharkId);
@@ -987,12 +1040,12 @@ export function createStudio({ mount, onFootfall }) {
         shark.setPose("stand", true);
         const standSpot = position.clone().addScaledVector(forward, STAND_FORWARD);
         shark.root.position.copy(standSpot);
-        const contact = position.clone().addScaledVector(forward, 0.77).setY(1.04);
+        const contact = position.clone().addScaledVector(forward, STAND_FORWARD + clasp.reach).setY(clasp.height);
         founder.setExpression("smile");
         shark.setExpression("smile");
-        founder.setHandshake(true, contact, shark);
-        shark.setHandshake(true, contact, founder);
-        releaseAt = time + 1.65;
+        founder.setHandshake(true, contact, shark, -clasp.tilt, time);
+        shark.setHandshake(true, contact, founder, clasp.tilt, time);
+        releaseAt = time + GREETING.release;
       };
       if (durationMs === 0) {
         founder.setWalking(false, true);
@@ -1107,6 +1160,7 @@ export function createStudio({ mount, onFootfall }) {
     },
     setMood(next) {
       mood = next;
+      if (mood === "lobby") queue?.clear();
       renderer.setAnimationLoop(mood === "show" ? drawFrame : null);
       if (focusPass) focusPass.enabled = mood === "show" && !software;
       mount.dataset.mood = next;
@@ -1149,9 +1203,12 @@ export function createStudio({ mount, onFootfall }) {
       setShot("establishing");
     },
     destroy() {
+      queue?.clear();
       renderer.setAnimationLoop(null);
       observer?.disconnect();
       portraitInsert?.remove();
+      for(const pass of composer?.passes??[]) pass.dispose();
+      composer?.dispose();
       renderer.dispose();
     },
   };

@@ -154,6 +154,14 @@ body[data-captions="false"] .stage:not(.no-webgl) ~ .subtitles { display: none; 
 body[data-captions="false"] .stage:not(.no-webgl) ~ .lower-third {
   bottom: calc(28px + var(--safe-y) + var(--clearance));
 }
+/* On tablets the founder's resting hand reaches the usual terms card.
+   Keep the card above both profiles through the release. See dealFrame. */
+@media (min-width: 761px) and (max-aspect-ratio: 13/10) {
+  .stage:is([data-shot="handshake"], [data-shot="profile"][data-founder="standing"]) ~ .lower-third {
+    top: max(env(safe-area-inset-top), 24px);
+    bottom: auto !important;
+  }
+}
 .lt-kicker, .lt-title {
   border-left: 3px solid var(--lt-color, var(--gold));
   padding-inline: 17px 26px;
@@ -184,11 +192,14 @@ body[data-captions="false"] .stage:not(.no-webgl) ~ .lower-third {
   filter: drop-shadow(0 2px 6px #0006);
 }
 .sub-name {
-  display: block;
+  display: table;
+  padding: 2px 10px;
+  border-radius: 5px 5px 0 0;
+  background: #060b14dc;
+  color: color-mix(in srgb, var(--who, var(--gold)) 60%, white);
   font-size: clamp(12px, .96vw, 16px);
   font-weight: 660;
-  text-shadow: 0 1px 3px #000, 0 0 5px #000, 0 0 12px #030812;
-  margin-bottom: 4px;
+  margin: 0 auto;
 }
 .sub-text {
   font-size: clamp(17px, 1.5vw, 25px);
@@ -197,7 +208,7 @@ body[data-captions="false"] .stage:not(.no-webgl) ~ .lower-third {
   letter-spacing: -.008em;
   color: white;
   margin: 0;
-  background: #060b14ce;
+  background: #060b14dc;
   border-radius: 5px;
   padding: 6px 14px;
   overflow-wrap: anywhere;
@@ -214,15 +225,22 @@ body[data-captions="false"] .stage:not(.no-webgl) ~ .lower-third {
   transform: translateY(9px);
   transition: opacity .3s, transform .34s var(--ease);
   pointer-events: none;
-  background: linear-gradient(0deg, #03070ee8, #050a118c);
 }
-.player::before {
+/* The fade belongs behind the captions as well as behind the controls.
+   A gradient on the player itself dims the white text on a short screen. */
+[data-view="show"] .vignette::after {
   position: absolute;
-  inset: -110px 0 100%;
+  bottom: 0;
+  inset-inline: 0;
+  height: calc(var(--hud-height) + 110px);
   pointer-events: none;
   content: "";
-  background: linear-gradient(0deg, #050a118c, transparent);
+  opacity: 0;
+  transition: opacity .3s;
+  background: linear-gradient(0deg, #03070ee8, #050a118c var(--hud-height), transparent);
 }
+body:is(.controls-visible, [data-playback="paused"]) .vignette::after,
+.broadcast:has(.player:hover, .player :focus-visible) .vignette::after { opacity: 1; }
 body:is(.controls-visible, [data-playback="paused"]) .player, .player:is(:hover, :has(:focus-visible)) {
   opacity: 1;
   transform: none;

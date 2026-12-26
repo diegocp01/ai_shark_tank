@@ -7,13 +7,13 @@ const {lerp,clamp}=THREE.MathUtils;
 
 // A tapered sleeve needs extra clearance over the rounded edge of a chair.
 // Measure the height under four cross sections of the relaxed forearm.
-const sections = [[.055,.050],[.22,.051],[.55,.044],[.82,.038]];
-function padOverlap(elbow,wrist,ease) {
+const sections = [[.055,.062],[.22,.060],[.55,.047],[.82,.038]];
+function padOverlap(elbow,wrist,ease,slim) {
   let overlap=0;
   for(const [u,r] of sections) {
     const dx=Math.max(0,Math.abs(Math.abs(lerp(elbow.x,wrist.x,u))-.323)-.029);
     const dz=Math.max(0,Math.abs(lerp(elbow.z,wrist.z,u)+.037)-.224);
-    const radius=r*ease+.016;
+    const radius=(r-.0057*slim*(1-THREE.MathUtils.smoothstep(u,.14,.69)))*ease+.016;
     const y2=radius*radius-dx*dx-dz*dz;
     if(y2<=0)continue;
     overlap=Math.max(overlap,SEAT.arm-.017+Math.sqrt(y2)-lerp(elbow.y,wrist.y,u));
@@ -24,24 +24,24 @@ function padOverlap(elbow,wrist,ease) {
 function restPose(person,side,lean) {
   const left=side===1;
   // Wrist, direction toward the middle finger, palm normal, curl, and
-  // optional contour of the supporting thigh under the fingers.
+  // optional weight on the supporting thigh or on the opposite hand.
   switch(person) {
     case 'kevin': // Fingertips meeting above the lap.
       return [[side*.07833,.826,.195],[-side*.308,.78,.43],[-side,-.15,-.18],.086];
     case 'lori': // One hand lies over the crossed knee.
-      return left ? [[.0075,.7487,.2543],[-.9534,-.0667,.2944],[-.082,-.8813,-.4653],.062]
-                  : [[-.1554,.7322,.2001],[.689,-.0101,.7247],[.4296,-.7996,-.4196],.0804,.6357];
+      return left ? [[.011,.7549,.2445],[-.9296,-.0355,.3668],[-.1274,-.903,-.4102],.3737,.7921]
+                  : [[-.1593,.7348,.1891],[.5962,-.0142,.8027],[.4201,-.8465,-.327],.4117,.4944];
     case 'barbara':
-      return left ? [[.0073,.657,.2638],[-.9093,-.3547,.2178],[.2627,-.8949,-.3607],.158]
-                  : [[-.1111,.5998,.2086],[.4065,-.0934,.9088],[.1315,-.9784,-.1594],.4997,.5366];
+      return left ? [[.0058,.6572,.2453],[-.886,-.3539,.2997],[.2033,-.8772,-.435],.0014,.4537]
+                  : [[-.117,.605,.2055],[.4062,-.2246,.8858],[.1935,-.9262,-.3235],.1999,.8631];
     case 'daymond':
       // One forearm bears weight on the armrest. The other hand settles
       // across the near thigh, free to open into a gesture.
       return left ? [[.319,SEAT.arm+.0439+lean*.016,.201],[-.14,-.33,.94],[-.47,-1,-.18],.48]
-                  : [[-.1863,.6139,.1471],[.1356,-.1136,.9842],[.43,-.8882,-.1618],.228,.748];
+                  : [[-.1955,.6144,.1297],[.1378,-.1471,.9795],[.5459,-.8139,-.1991],.1266,.9644];
     case 'mark':
       return left ? [[.319,SEAT.arm+.0341,.196],[.053,-.55,.85],[-.42,-1,.08],.55]
-                  : [[-.1952,.6379,.1927],[.1886,-.0051,.982],[.2005,-.9787,-.0435],.435,.7305];
+                  : [[-.1962,.6435,.1733],[.1579,-.1029,.9821],[.2708,-.9519,-.1433],.047,.9024];
     default:
       return [[side*(left?.319:.315),SEAT.arm+.0439+lean*.016,left?.201:.192],
         [-side*(left?.20:.39),left?-.54:-.43,.83],[-side*(left?.31:.70),-1,-.18],left?.44:.58];
@@ -70,7 +70,7 @@ function pinchesAtPrice(person) {
 // Settle into a grip through the half-closed hand. A line has one lead
 // gesture and a later, softer response from the supporting palm. Leave
 // the supporting hand alone if it has barely lifted off the chair.
-export function articulateFingers(mesh, person, leading, bend, seat, talk, stroke, precise, question, contact, support=0) {
+export function articulateFingers(mesh, person, leading, bend, seat, talk, stroke, precise, question, contact, support=0, hang=0, offer=0) {
   const {smoothstep}=THREE.MathUtils;
   const poses=mesh.morphTargetDictionary;
   const weights=mesh.morphTargetInfluences;
@@ -79,7 +79,10 @@ export function articulateFingers(mesh, person, leading, bend, seat, talk, strok
   const pinch=pinchesAtPrice(person);
   const invitation=person==='daymond'?.85:.53+.32*question;
   const raised=leading ? lerp(invitation,1,measured) : .41*(phrasing[person]?.support??.8);
-  const open=1-contact;
+  const available=1-contact;
+  const reaching=poses.offer==null ? 0 : offer*available;
+  const drape=poses.hang==null ? 0 : hang*(available-reaching);
+  const open=available-reaching-drape;
   const together=person==='kevin' ? open*seat*(1-smoothstep(talk,0,.52)) : 0;
   const accent=(open-together)*emphasis*raised;
   const rest=open-together-accent;
@@ -92,6 +95,27 @@ export function articulateFingers(mesh, person, leading, bend, seat, talk, strok
   weights[poses.steeple]=together;
   weights[poses.pinch]=pinch ? accent*measured : 0;
   weights[poses.present]=accent*(1-measured);
+  if(poses.hang!=null) weights[poses.hang]=drape;
+  if(poses.offer!=null) weights[poses.offer]=reaching;
+  // The additive midpoint follows the same curve on release. Either
+  // endpoint or another gesture removes the correction completely.
+  if(poses.wrap!=null) weights[poses.wrap]=4*contact*reaching;
+  if(poses.write!=null) weights[poses.write]=0;
+  if(poses.rollPen!=null) weights[poses.rollPen]=0;
+}
+
+// The signed correctives are differences between two grips, independent
+// of the normal pose mix. The web rides higher on a broad hand, while
+// the other person's palm length decides where the thumb must land.
+export function fitGrip(mesh, own, other, contact) {
+  const {morphTargetDictionary:poses,morphTargetInfluences:weights}=mesh;
+  if(poses.gripSpan==null) return;
+  const breadth=(own.x+own.z)*.5;
+  const edge=other ? (other.x+other.z)*.5 : 0;
+  const span=other ? lerp(other.y,edge,.37)-lerp(own.y,breadth,.75) : 0;
+  weights[poses.gripSpan]=contact*clamp(span/.185,-1,1);
+  weights[poses.gripPalm]=other ? contact*clamp((breadth-own.y)/.08,-1,1) : 0;
+  weights[poses.gripEdge]=other ? contact*clamp((edge-other.y)/.08,-1,1) : 0;
 }
 
 function standingPose(person,side) {
@@ -154,8 +178,12 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
   const socket=shoulder.position.clone();
   const restOnPad=(person==='daymond'||person==='mark')&&side===1;
   const ease=person==='daymond'?1.03:person==='mark'?(side<0?1.185:1.07):1;
+  const slim=1-THREE.MathUtils.smoothstep(spine.scale.x,.895,.968);
   const elbowSeat=new THREE.Vector3(),wristSeat=elbowSeat.clone();
   const fingers={curl:0,support:0};
+  // The free arm hangs by the thigh. Keep a little flexion at the
+  // elbow regardless of the length and twist of the jacket above it.
+  const hangingReach=Math.sqrt(a*a+b*b+2*a*b*Math.cos(person==='mark'?.385:.31));
   const toSeat=point=>point.applyQuaternion(spine.quaternion)
     .add(spine.position).add(spine.parent.position);
 
@@ -174,9 +202,10 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
       // relax the other shoulder toward its support.
       const across=person==='lori' ? side>0 : side<0;
       const drape=restWeight*(1-reachFor);
-      shoulder.position.z+=(across?.029:.011)*drape;
-      shoulder.position.x-=side*(across?.013:.004)*drape;
-      shoulder.position.y-=(across?.011:.006)*drape;
+      const lori=person==='lori';
+      shoulder.position.z+=(lori?(across?.042:.028):(across?.029:.011))*drape;
+      shoulder.position.x-=side*(across?.013:lori?-.005:.004)*drape;
+      shoulder.position.y-=(across?.011:lori?.029:.006)*drape;
     }
     const [position,direction,normal,curl,contour=0]=restPose(person,side,lean);
     const support=person==='lori' ? (1-seat)*phrase.support : phrase.support;
@@ -194,7 +223,7 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
     const supported=person==="mark" && side===1 ?
       weight*seat*(1-talk)*(1-thinking)*(1-shake)*(1-strength) : 0;
     if(supported>0) {
-      shoulder.position.y-=.0115*supported;
+      shoulder.position.y-=.002*supported;
       shoulder.position.z+=.009*supported;
     }
     inverse.copy(spine.quaternion).invert();
@@ -221,7 +250,16 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
       if(onTop) wrist.z+=.084*split;
     }
     // Release a clasped or raised support hand to clear the handshake.
-    wrist.lerp(goal.set(.256,-.102,.105).multiply(spine.scale),shake);
+    // Let the other arm hang under the shoulder as the hips move
+    // forward. A small bend keeps the wrist ahead of the jacket vent.
+    if (shake>0) {
+      goal.copy(shoulder.position).applyQuaternion(spine.quaternion);
+      const dx=side*(.208*spine.scale.x+.019)-goal.x;
+      const dz=(side<0?.139:person==='mark'?.110:.147)-goal.z;
+      goal.set(dx,-Math.sqrt(Math.max(0,hangingReach*hangingReach-dx*dx-dz*dz)),dz)
+        .applyQuaternion(inverse).add(shoulder.position);
+      wrist.lerp(goal,shake);
+    }
     // The leading hand lifts on the stressed syllable, then settles.
     const point=side*(phrase.width+.060*Math.sin(accent+side));
     // A forward lean tips the chest frame toward the floor. Lift a speaking
@@ -239,7 +277,7 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
         wrist.z+=(person==="kevin"?.012:.067)*clear;
         wrist.y+=.024*clear;
       }
-      if(person==="barbara") {
+      if(person==="barbara" && side>0) {
         const leave=4*shake*(1-shake);
         wrist.x+=.068*leave;
         wrist.z+=.021*leave;
@@ -285,12 +323,22 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
     pole.set(side*lerp(.28,outward,seat),-1,lerp(-1.1,-.53,seat));
     // The chair locates the resting elbow in seat space. Project its
     // target onto the circle of possible elbows before solving clearance.
-    if(person==='daymond' && side>0 && restWeight>0) {
-      goal.set(.296,SEAT.arm+.041,-.052).sub(spine.position).sub(spine.parent.position)
+    const folded=person==='lori' && side<0;
+    if((folded || person==='daymond' && side>0) && restWeight>0) {
+      if(folded) goal.set(-.295,SEAT.arm+.037,.037);
+      else goal.set(.286,SEAT.arm+.045,-.052);
+      goal.sub(spine.position).sub(spine.parent.position)
         .applyQuaternion(inverse).sub(shoulder.position).normalize();
       pole.lerp(goal,restWeight*(1-reachFor));
     }
-    if (reachFor && !move.chest) pole.lerp(goal.set(side*1.4,.2,-.77),reachFor);
+    if (shake>0) pole.lerp(goal.set(side*.27,-.29,-1).applyQuaternion(inverse),shake);
+    if (reachFor && !move.chest) {
+      // Set the writing elbow behind the wrist to keep the barrel along
+      // the thumb web without forcing the wrist around the chair.
+      if (performance.business==='notes') goal.fromArray(move.direction).negate().applyQuaternion(inverse);
+      else goal.set(side*1.4,.2,-.77);
+      pole.lerp(goal,reachFor);
+    }
     pole.addScaledVector(axis,-pole.dot(axis)).normalize();
     upArm.copy(axis).multiplyScalar(along).addScaledVector(pole,offset);
     if(seat>.9) {
@@ -298,16 +346,16 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
       // without moving the planted hand or changing either limb length.
       toSeat(wristSeat.copy(shoulder.position).addScaledVector(axis,reach));
       wristSeat.z+=transfer?.forward ?? 0;
-      const swivelSign=restOnPad?side:-side;
+      const swivelSign=restOnPad||folded?side:-side;
       // The inside sleeve passes the edge of the pad on the way down to
       // the thigh. The outer sleeve flattens against it under load.
       const relaxed=1-THREE.MathUtils.smoothstep(strength,.01,.14);
-      const clearance=ease-.151*supported+(person==="daymond"?
-        (side<0?.148:.096-.141*relaxed):0);
+      const clearance=ease-.096*supported-(folded?.085*restWeight:0)+(person==="daymond"?
+        (side<0?.148:.106-.210*relaxed):0);
       for(let i=0;i<7;i++) {
         toSeat(elbowSeat.copy(shoulder.position).add(upArm));
         elbowSeat.z+=transfer?.forward ?? 0;
-        const depth=padOverlap(elbowSeat,wristSeat,clearance);
+        const depth=padOverlap(elbowSeat,wristSeat,clearance,slim);
         if(depth<.0002)break;
         pole.applyAxisAngle(axis,swivelSign*Math.min(.106,depth*12.2));
         upArm.copy(axis).multiplyScalar(along).addScaledVector(pole,offset);
@@ -324,16 +372,16 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
     lower.setFromUnitVectors(down,forearm);
     shoulder.quaternion.slerp(upper,weight);
     elbow.quaternion.slerp(lower,weight);
-    // Pronate the leading forearm on a point so the curled fingers stay
-    // beneath the extended index, even when viewed straight downstage.
-    const pointAtPrice=lead && !pinchesAtPrice(person) ? precise : 0;
-    const turn=phrase.turn+.21*Math.sin(accent*1.38)+.22*question-.76*pointAtPrice;
+    // Turn the forearm inward to indicate a price with the right hand,
+    // outward to open the left palm. Keep the index clear of the thumb.
+    const price=lead && !pinchesAtPrice(person) ? precise : 0;
+    const turn=phrase.turn+.21*Math.sin(accent*1.38)+.22*question+(side>0?.21:-.32)*price;
     y.fromArray(direction).applyQuaternion(inverse).lerp(goal.fromArray(digits),1-seat)
-      .lerp(goal.set(-.12,-.965,.22),shake)
-      .lerp(goal.set(-side*(.39+.24*pointAtPrice),.74-.46*turn-.36*pointAtPrice,.84),strength)
+      .lerp(goal.set(-side*.077,-.961,.277).applyQuaternion(inverse),shake)
+      .lerp(goal.set(-side*(.39+.49*price),.74-.46*turn-(side>0?.046:.33)*price,.84-.13*price),strength)
       .normalize();
     z.fromArray(normal).applyQuaternion(inverse).lerp(goal.fromArray(inside),1-seat)
-      .lerp(goal.set(-.96,-.12,-.26),shake)
+      .lerp(goal.set(-side*.945,.03,person==='mark'?.315:-.428).applyQuaternion(inverse),shake)
       .lerp(goal.set(-side*(1-.56*turn),turn,-.12),strength);
     if(near>0) {
       y.lerp(goal.fromArray(chin[1]).applyQuaternion(skull),near).normalize();

@@ -89,13 +89,22 @@ export function deskProps(folio,pen,tumbler) {
     ink=new THREE.TubeGeometry(new InkPath(),segments,.00046,4,false);
     writing.geometry=ink;
   }
+  pen.name='Note pen';
   pen.position.y=.0274;
   const home=pen.position.clone(),rest=pen.quaternion.clone();
   const base=tumbler.position.clone();
   const tip=new THREE.Vector3(), grip=tip.clone(), axis=tip.clone(),rotation=new THREE.Quaternion();
   const atSeat=(node,point,actor)=>actor.worldToLocal(node.localToWorld(point));
+  const handFrame=new THREE.Quaternion(), sheet=new THREE.Quaternion();
+  const digits=new THREE.Vector3(), normal=new THREE.Vector3();
+  const flat=up.clone().applyQuaternion(rest);
+  const start=home.clone().addScaledVector(flat,.085);
+  const liftPen=new THREE.Quaternion().setFromUnitVectors(flat,new THREE.Vector3(-.08166,-.87711,.47329).normalize());
+  const palmDown=new THREE.Quaternion(.44020,-.04845,-.10399,.89054).normalize();
+  const pickup=new THREE.Vector3(.06348,.03266,-.08831);
   let written=0;
   return {
+    folio,
     reset(marked=false,text=null) {
       if(text)prepare(text);
       written=marked?1:0;
@@ -116,16 +125,28 @@ export function deskProps(folio,pen,tumbler) {
       const {x,y,z}=path(write);
       const hover=.012*(1-ramp(t,2.17,2.27)+ramp(t,3.51,3.61));
       tip.set(x,.02251+hover+y,z);
-      axis.set(.146+.038*Math.sin(51*write),-.927,.351).normalize();
-      rotation.setFromUnitVectors(up,axis);
-      const hold=ramp(t,1.79,2.22)*(1-ramp(t,3.61,3.99));
-      pen.quaternion.copy(rest).slerp(rotation,hold);
-      pen.position.copy(home).lerp(grip.copy(tip).addScaledVector(axis,-.085),hold);
+      // Roll a pen lying across the page into the web of the thumb.
+      // Keep the nib clear of the paper until the fingers have seated it.
+      const hold=ramp(t,1.84,2.21)*(1-ramp(t,3.61,3.99));
+      const roll=4*hold*(1-hold);
+      rotation.identity().slerp(liftPen,hold);
+      axis.copy(flat).applyQuaternion(rotation);
+      pen.quaternion.copy(rotation).multiply(rest);
+      tip.lerpVectors(start,tip,hold);
+      tip.y+=.017*roll;
+      pen.position.copy(tip).addScaledVector(axis,-.085);
       written=Math.max(written,write);
       ink.setDrawRange(0,Math.floor(segments*written)*24);
-      const target=atSeat(folio,tip.addScaledVector(axis,-.037),actor);
-      return {position:[target.x+.031,target.y+.062,target.z-.088],
-        direction:[-.68,-.32,.66],normal:[.52,-.83,.16],pinch:1};
+      // Rotate the wrist about the pinch point 34 mm behind the nib.
+      // As the pen rolls, it slides from the tips onto the finger pads.
+      grip.set(.06587,.02659,-.07405).lerp(pickup,1-hold);
+      rotation.identity().slerp(palmDown,1-hold);
+      tip.addScaledVector(axis,-.034).add(grip.applyQuaternion(rotation));
+      const target=atSeat(folio,tip,actor);
+      actor.getWorldQuaternion(handFrame).invert().multiply(folio.getWorldQuaternion(sheet)).multiply(rotation);
+      digits.set(-.94211,-.07447,.32692).applyQuaternion(handFrame);
+      normal.set(.30468,-.59717,.74200).applyQuaternion(handFrame);
+      return {position:target.toArray(),direction:digits.toArray(),normal:normal.toArray(),pinch:1,roll};
     },
   };
 }

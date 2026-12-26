@@ -104,7 +104,7 @@ export function wristWear(radius, look) {
   const polished=polish(gold,sport);
   const wrist=new THREE.Group();
   // The wider cases need a few more millimetres beyond the shirt cuff.
-  wrist.position.set(-.0008,fine ? .005 : .0015,.0004);
+  wrist.position.set(-.00072,fine ? .006 : .0057,.00035);
   radius.add(wrist);
   if (person==='lori') {
     // A slim double bangle with alternating satin and bright settings.
@@ -128,22 +128,32 @@ export function wristWear(radius, look) {
     color:linked?'#726e6d':gold?'#42221a':sport?'#1e252f':'#161210',
     metalness:linked?.61:.04,roughness:linked?.3:.52,
   });
-  mount(wrist,band(linked?.0256:.0262,width),bandMat,'Wristwatch');
+  const strap=band(linked?.0268:.0279,width);
+  mount(wrist,strap,bandMat,'Wristwatch');
   const parts=[];
   if (linked) {
     const step=Math.PI/16;
     for (let i=0;i<32;i++) {
-      parts.push(band(.02655,width,i*step,.908*step,3));
-      parts.push(band(.02693,width*.45,(i+.38)*step,.926*step,3));
+      parts.push(band(.02765,width,i*step,.908*step,3));
+      parts.push(band(.02803,width*.45,(i+.38)*step,.926*step,3));
     }
   } else {
-    const stitching=[];
+    // The buckle sits on the palm side of the wrist. Follow the band
+    // curvature so neither the pin nor the leather keeper can float.
+    const stitching=[band(.0293,width+.0029,.61,.134,6)];
+    for(const sign of [-1,1]) {
+      parts.push(band(.0293,.00155,-.314,.628,12).translate(0,sign*(width+.0015)*.5,0));
+      parts.push(new THREE.CylinderGeometry(.001,.001,width+.0025,10)
+        .translate(sign*.0088,0,.02084));
+    }
+    parts.push(new THREE.CylinderGeometry(.00068,.00072,.0104,10)
+      .rotateZ(Math.PI*.491).rotateY(-.083).translate(.004,0,.02154));
     const step=Math.PI/30;
     for (const s of [-1,1]) for(let i=0;i<60;i++) {
-      stitching.push(band(.02661,.00046,i*step,.64*step,2).translate(0,s*width*.391,0));
+      stitching.push(band(.0284,.00057,i*step,.64*step,2).translate(0,s*width*.391,0));
     }
     const thread=bandMat.clone();
-    thread.color.multiplyScalar(3.6);
+    thread.color.multiplyScalar(4.8);
     mount(wrist,mergeGeometries(stitching),thread,'Strap stitching');
   }
   for (const s of [-1,1]) {

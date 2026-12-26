@@ -417,7 +417,7 @@ function sideTable(materials) {
   place(box(.19,.012,.258,materials.piping,{radius:.002}),folio,[0,.010,0]);
   for(const x of [-.077,.076]) place(box(.0016,.001,.258,materials.piping,{radius:.0004}),folio,[x,.0205,0]);
   const pen = new THREE.Mesh(new THREE.CylinderGeometry(.0049,.005,.142,12),materials.notebook);
-  place(pen,folio,[.038,.025,0],[Math.PI/2,0,.19]);
+  place(pen,folio,[.038,.025,0],[Math.PI/2,0,Math.PI-.27137]);
   place(new THREE.Mesh(new THREE.ConeGeometry(.0049,.014,12),materials.brass),pen,[0,.078,0]);
   for(const y of [-.066,-.026,.064]) {
     place(new THREE.Mesh(new THREE.CylinderGeometry(.0052,.0053,.005,12),materials.brass),pen,[0,y,0]);
@@ -661,7 +661,7 @@ function soleShadows(root, contact, actorCount) {
   };
 }
 
-export function createSet({ quality = "high", software = false } = {}) {
+export function createSet({ quality = "high", software = false, environment = null } = {}) {
   const root = new THREE.Group();
   const floorWood = woodTexture({ base: "#503931", seed: 3 });
   floorWood.repeat.set(16, 24);
@@ -688,7 +688,11 @@ export function createSet({ quality = "high", software = false } = {}) {
     new THREE.PlaneGeometry(40, 40),
     new THREE.MeshStandardMaterial({
       map: floorWood, color: "#f0e9e3", bumpMap: floorWood, bumpScale: .00089,
-      roughness: .42, metalness: .028, transparent: reflectFloor,
+      // At grazing incidence the white softboxes in the lighting probe
+      // can replace the entire walnut grain. The planar pass supplies
+      // the room reflection. Keep the probe as a faint satin highlight.
+      envMap: environment, envMapIntensity: .068,
+      roughness: .53, metalness: .028, transparent: reflectFloor,
       opacity: reflectFloor ? .896 : 1,
     }),
   );
@@ -772,7 +776,6 @@ export function createSet({ quality = "high", software = false } = {}) {
   footprints.forEach((m,i)=>supports.setMatrixAt(i,m));
   root.add(supports);
 
-  groundShadow(6.24,1.59,1.4,1.4);
   dressSoundstage(root, materials);
   root.add(entranceWall(materials));
   batchFurniture(root);
@@ -997,4 +1000,18 @@ export function addStudioLights(scene, { quality = "high", software = false } = 
   const founderFill = new THREE.PointLight("#9fc8ff", 4, 7, 1.8);
   founderFill.position.set(7.4, 2.0, 1.6);
   scene.add(founderFill);
+  // As the two people meet, the presenter leaves the pool of light at
+  // the mark. Bring the existing fill around to the camera side, above
+  // the two wrists. Derive it from position so a seek lands on the
+  // same lighting as the walk, with no extra shadow map or light.
+  const mark=founderFill.position.clone(), cool=founderFill.color.clone();
+  const warm=new THREE.Color("#ffe6d2");
+  const pair=new THREE.Vector3();
+  return location=>{
+    const t=location ? THREE.MathUtils.smoothstep(FOUNDER_MARK.x-location.x,0,3.1) : 0;
+    if(location) pair.set(location.x-.69,2.54,location.z-2.44);
+    founderFill.position.lerpVectors(mark,pair,t);
+    founderFill.position.y+=4.8*t*(1-t);
+    founderFill.color.lerpColors(cool,warm,t);
+  };
 }

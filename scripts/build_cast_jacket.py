@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from cast_hands import hand_patterns
+from cast_hands import grip_nails, hand_patterns
 
 ROOT = Path(__file__).resolve().parents[1]
 sizes = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -57,12 +57,37 @@ def jacket_shell():
 
     seat, crown = np.where(rows == 1.262)[0][0], np.where(rows == 1.438)[0][0]
     half = 9  # half-width of each armhole in circumferential samples
-    for iy, h in enumerate(rows):
-        w, d, cy = (np.interp(h, torso[:, 0], torso[:, col]) for col in (1, 2, 3))
+    # Round the four corners of each armscye before sewing the sleeve.
+    # Ease the displacement out over the surrounding chest and back rows,
+    # so the line below the shoulder blade does not buckle during a reach.
+    def ease(r):
+        q = max(0., min(1., (1.86 - abs(r)) / .86))
+        return q * q * (3 - 2 * q)
+
+    for iy, row in enumerate(rows):
         for ix, t in enumerate(ring):
+            k = cols // 4 if ix < cols // 2 else 3 * cols // 4
+            u, v = (ix - k) / half, (row - 1.35) / .088
+            fall = ease(u) * ease(v)
+            h = row
+            if fall:
+                rounding = .44 if v < 0 else .27
+                h = 1.35 + .088 * v * np.sqrt(1 - rounding * min(1, u*u) * fall)
+                arc = np.sqrt(1 - .42 * min(1, v*v) * fall)
+                t += (ix - k) * (arc - 1) * (2 * np.pi / cols)
+            w, d, cy = (np.interp(h, torso[:, 0], torso[:, col]) for col in (1, 2, 3))
             x, z = w * np.sin(t), -cy + d * np.cos(t)
             x *= .97
-            z = (z - .020) * .96 - .023 * np.clip((h - 1.423) / .066, 0, 1)
+            # The nape is pitched forward. Soften the break in slope at
+            # the base of the trapezius, keeping the front cut unchanged.
+            pitch = np.clip((h - 1.423) / .066, 0, 1)
+            z = (z - .020) * .96 - .023 * pitch
+            if z < -.05 and h > 1.32:
+                heights = h + np.arange(-4,5)*.008
+                depth, centre = (np.interp(heights, torso[:,0], torso[:,col]) for col in (2,3))
+                sample = (depth*np.cos(t)-centre-.020)*.96
+                sample -= .023*np.clip((heights-1.423)/.066,0,1)
+                z += np.clip((-z-.05)/.060,0,1)*np.clip((1.48-h)/.04,0,1)*(np.mean(sample)-z)
             y = .495 + (h - 1.489) * .98
             # Narrow an armhole smoothly into the collar/neck, keep a hollow
             # beside the pectoral at the front edge and fullness at the scapula.
@@ -106,15 +131,16 @@ def jacket_shell():
                 # Hole boundary must oppose the adjacent chest edge.
                 quad(a, last[n], loop[n], loop[i])
             last = loop
-        for i, idx in enumerate(hole):
-            weights[idx] = arm_weights(side, .12 + .19 * (sx[i] + 1) / 2, 0)
+        seam = .072 + .238 * (sx + 1) / 2
+        for idx, blend in zip(hole, seam):
+            weights[idx] = arm_weights(side, blend, 0)
         for t in np.linspace(.07, 1, 14):
             p = start * (1 - t) + bicep * t
             # Crown ease over the deltoid: a convex lateral contour and a
             # shallow inward fold only at the underarm.
             p[:, 0] += side * np.sin(t * np.pi) * (.009 + .021 * np.maximum(sx, 0))
             p[:, 1] += np.sin(t * np.pi) * (.013 + .023 * np.maximum(sx, 0))
-            sew([vertex(v, arm_weights(side, (.12 + .19 * (ss + 1) / 2) * (1 - t) + t, 0)) for v, ss in zip(p, sx)])
+            sew([vertex(v, arm_weights(side, blend * (1 - t) + t, 0)) for v, blend in zip(p, seam)])
         sleeve_rows = np.array([
             # y, centre x, centre z, side radius, front radius
             [-.094, .20, -.006, .032, .034], [-.091, .20, -.006, .036, .038], [-.085, .20, -.006, .037, .039],
@@ -143,13 +169,21 @@ def jacket_shell():
     ends = np.concatenate((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
     edges = np.unique(np.sort(ends, axis=1), axis=0)
     degree = np.maximum(1, np.bincount(edges.ravel(), minlength=len(points)))
-    movable = (abs(points[:, 0]) > .085) & (points[:, 1] > .216) & (points[:, 1] < .465)
+    def feather(d):
+        t = np.clip(d,0,1)
+        return t*t*(3-2*t)
+
+    # Fade the smoothing through the yoke. Stopping along a fixed
+    # column leaves a hard ridge when light grazes the upper back.
+    travel = feather((abs(points[:, 0])-.039)/.071)
+    travel *= feather((points[:, 1]-.203)/.024)*feather((.480-points[:,1])/.052)
+    movable = travel > 0
     for _ in range(9):
         for field in (points, weights):
             total = np.zeros_like(field)
             np.add.at(total, edges[:, 0], field[edges[:, 1]])
             np.add.at(total, edges[:, 1], field[edges[:, 0]])
-            field[movable] += .56 * (total[movable] / degree[movable, None] - field[movable])
+            field[movable] += .56 * travel[movable,None] * (total[movable] / degree[movable, None] - field[movable])
     return points, weights, faces
 
 
@@ -200,6 +234,24 @@ hands = np.load(ROOT / "assets/kevin/source/anatomical_hands_cc0.npz")
 for side, letter in ((1, "l"), (-1, "r")):
     rest, faces, tint, nail, ridges, poses = hand_patterns(hands, side)
     base_normal = normals(rest, faces)
+
+    def hand_target(key, pose):
+        if key == "wrap":
+            # The renderer adds only the departure from a straight blend.
+            # Correct normals by the same amount as the finger pads turn.
+            start, end = poses["offer"], poses["handshake"]
+            displacement = pose - .5*(start+end)
+            normal = normals(pose,faces) - .5*(normals(start,faces)+normals(end,faces))
+        elif isinstance(pose, tuple):
+            plus, minus = pose
+            displacement = (plus - minus)*.5
+            normal = (normals(plus, faces) - normals(minus, faces))*.5
+        else:
+            displacement = pose - rest
+            normal = normals(pose, faces) - base_normal
+        return {"POSITION": store(displacement, "VEC3", 5126, True),
+                "NORMAL": store(normal, "VEC3", 5126)}
+
     name = "Hand" + letter.upper()
     prim = {"attributes": {"POSITION": store(rest, "VEC3", 5126, True),
                            "NORMAL": store(base_normal, "VEC3", 5126),
@@ -207,9 +259,10 @@ for side, letter in ((1, "l"), (-1, "r")):
                            "_JOINT": store(ridges, "VEC4", 5126),
                            "COLOR_0": store(tint, "VEC3", 5126)},
             "indices": store(faces, "SCALAR", 5123),
-            "targets": [{"POSITION": store(pose - rest, "VEC3", 5126, True),
-                         "NORMAL": store(normals(pose, faces) - base_normal, "VEC3", 5126)}
-                        for pose in poses.values()]}
+            "targets": [hand_target(key, pose) for key, pose in poses.items()]}
+    attrs = prim["attributes"]
+    attrs["_GRIPNAIL"] = (store(grip_nails(rest, poses["handshake"], nail), "VEC3", 5126)
+                          if side < 0 else attrs["_NAIL"])
     out["nodes"][0]["children"].append(len(out["nodes"]))
     out["nodes"].append({"name": name, "mesh": len(out["meshes"])})
     out["meshes"].append({"name": name, "primitives": [prim], "weights": [0]*len(poses),

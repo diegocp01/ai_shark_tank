@@ -11,9 +11,13 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({serviceWorkers:'block'});
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{ if(message.type()==='error')errors.push(message.text()); });
   await page.route('**/*',route=>{
     const {hostname,pathname} = new URL(route.request().url());
     if(hostname!=='localhost') return route.abort();
+    if(pathname==='/favicon.ico') return route.fulfill({status:204});
     if(pathname==='/') return route.fulfill({
       contentType:'text/html',
       body:'<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>',
@@ -89,6 +93,7 @@ try {
     render.render(stage,camera);
     return render.domElement.toDataURL('image/webp',.947).split(',')[1];
   },{cast:SHARK_PROFILES,width:Number(process.env.ART_WIDTH)||2400});
+  if(errors.length) throw new Error('Portrait render failed\n'+errors.join('\n'));
   await writeFile(process.argv[2] || 'public/lineup.webp',Buffer.from(result,'base64'));
 } finally {
   await browser.close();

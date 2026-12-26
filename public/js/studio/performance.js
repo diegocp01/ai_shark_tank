@@ -171,7 +171,80 @@ export function gripFrame(scale) {
     rad(29.05-10.78*bias-1.96*(length-1)),
     rad(.166+9.21*bias+1.17*(length-1)),
     rad(21.367-1.88*bias-2.89*(length-1)), 'YXZ'));
-  return {offset,rotation};
+  // Both actors turn the entire joined pair through the same angle.
+  // This keeps the thumb webs touching and lines up the wrists with
+  // the two forearms crossing towards the centre of the stage.
+  const swivel=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),rad(17));
+  return {offset:offset.applyQuaternion(swivel),rotation:rotation.premultiply(swivel)};
+}
+
+// Predict the reaching shoulder in a neutral standing pose. This is also
+// the lean and turn used by the spine when the grip is fully established.
+export function greetingFor(body, person) {
+  const tall=THREE.MathUtils.smoothstep(body.leg,1,1.128);
+  const lean=person==='mark' ? .134 : .101+.034*tall;
+  const turn=Math.max(.045,.18-body.turn);
+  // Transfer weight to the forward shoe. Settle the hips slightly so
+  // the trailing leg can stay planted without stretching the knee.
+  const balance=new THREE.Vector3(.018*Math.sign(body.step)-.52*body.shift,0,.017+.007*tall);
+  balance.y=standingHeight(body,balance)-standingHeight(body)-.0011;
+  const shoulder=new THREE.Vector3(-.20*body.width,.42*body.height,-.006*body.depth)
+    .applyEuler(new THREE.Euler(body.stoop+lean,body.turn+turn,.86*body.shift))
+    .add(new THREE.Vector3(body.shift,standingHeight(body)+.03,0)).add(balance);
+  const {offset}=gripFrame(new THREE.Vector3().fromArray(body.hand));
+  return {lean,turn,balance,shoulder,offset,arm:body.arm,forearm:body.forearm};
+}
+
+// Block each participant separately. Their palms meet at one point, but
+// that point is closer to the shorter reach. Set the marks before the walk
+// begins so the actor never has to slide their feet to make contact.
+export function planHandshake(investor, founder) {
+  const first=investor.shoulder.y-investor.arm;
+  const second=founder.shoulder.y-founder.arm;
+  // Just below the resting elbows. Tilt the entire grip toward the lower
+  // elbow rather than forcing one wrist to absorb the height difference.
+  const height=.5*(first+second)-.086;
+  const tilt=THREE.MathUtils.clamp(first-second,-.18,.18);
+  function reach({shoulder,offset,arm,forearm}, angle) {
+    const wrist=offset.clone().applyAxisAngle(new THREE.Vector3(1,0,0),angle);
+    // Shorter arms need a little more extension at the same height.
+    // Find the distance at that bend, then project it into stage space.
+    const bend=43+2.8*THREE.MathUtils.smoothstep(arm+forearm,.52,.60);
+    const span=arm*arm+forearm*forearm+2*arm*forearm*Math.cos(THREE.MathUtils.degToRad(bend));
+    const dx=shoulder.x-wrist.x, dy=shoulder.y-height-wrist.y;
+    return shoulder.z-wrist.z+Math.sqrt(Math.max(0,span-dx*dx-dy*dy));
+  }
+  const near=reach(investor,tilt);
+  return {height,tilt,reach:near,distance:near+reach(founder,-tilt)};
+}
+
+// The stage and the cast viewer share one clock for the greeting.
+// Meet, lift once, and let a smaller return stroke settle before release.
+export const GREETING = { approach:.674, release:1.65, withdraw:.66 };
+const stroke = [[.529,0],[.725,.015],[.965,-.017],[1.205,.008],[1.44,-.003],[GREETING.release,0]];
+export function greetingLift(seconds) {
+  for (let i=1;i<stroke.length;i++) {
+    const [end,high]=stroke[i];
+    if(seconds>end)continue;
+    const [start,low]=stroke[i-1];
+    return THREE.MathUtils.lerp(low,high,THREE.MathUtils.smoothstep(seconds,start,end));
+  }
+  return 0;
+}
+
+// Keep a common clock even if the two actors were last drawn on
+// different frames. The investor offers first and holds the open palm.
+// Both wrists arrive together before either set of fingers closes.
+export function greetingReach(seconds, investor, releasing) {
+  const progress = THREE.MathUtils.clamp(seconds/(releasing ? GREETING.withdraw : GREETING.approach),0,1);
+  const extension = releasing ? 1-progress : progress;
+  const lead = extension*(1-THREE.MathUtils.smoothstep(extension,.225,.56));
+  const offset = releasing ? (investor ? .071 : -.083) : (investor ? .166 : -.143);
+  return THREE.MathUtils.smoothstep(extension+lead*offset,0,1);
+}
+
+export function claspWeight(reach) {
+  return THREE.MathUtils.smoothstep(reach,.60,.975);
 }
 
 // Position both segments from measured joint distances. Each rig can have
@@ -185,6 +258,7 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
   const oldDirection = new THREE.Vector3(), newDirection = new THREE.Vector3();
   const rotation = new THREE.Quaternion(), desired = new THREE.Quaternion();
   const parent = new THREE.Quaternion(), rootRotation = new THREE.Quaternion();
+  const incline = new THREE.Quaternion();
   const grip = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0)));
   const {offset,rotation:turn}=gripFrame(wrist.scale);
@@ -204,26 +278,40 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
     node.quaternion.slerp(desired.premultiply(parent), weight);
   }
 
-  return (contact, weight, time) => {
+  return (contact, weight, time, tilt = 0, paired = false) => {
     root.getWorldQuaternion(rootRotation);
     upper.getWorldPosition(shoulder);
     forearm.getWorldPosition(elbow);
     wrist.getWorldPosition(hand);
     const upperLength = shoulder.distanceTo(elbow), lowerLength = elbow.distanceTo(hand);
     // The reference point is between the two palms, ahead of each wrist.
-    wristGoal.copy(offset).applyQuaternion(rootRotation).add(contact);
-    wristGoal.y += Math.sin(time*7.6) * 0.017;
+    incline.setFromAxisAngle(axis.set(1,0,0),tilt);
+    wristGoal.copy(offset);
+    if (paired) {
+      // Both thumbs clear the opposite knuckle. Once within reach, guide
+      // the two wrists in the same frame while the open fingers close.
+      const open=1-claspWeight(weight);
+      const travel=1-THREE.MathUtils.smoothstep(weight,0,.695);
+      wristGoal.x-=.007*open+.044*travel;
+      wristGoal.z-=.025*open+.138*travel;
+      wristGoal.y-=.073*travel;
+      weight=1-Math.max(0,1-weight/.67)**2;
+    }
+    wristGoal.applyQuaternion(incline).applyQuaternion(rootRotation).add(contact);
+    wristGoal.y += paired ? greetingLift(time) : Math.sin(time*7.6) * 0.017;
     axis.subVectors(wristGoal, shoulder);
     const distance = Math.min(axis.length(), upperLength + lowerLength - 0.00001);
     axis.normalize();
     const projection = (upperLength**2 - lowerLength**2 + distance**2) / (2 * distance);
     const bend = Math.sqrt(Math.max(0, upperLength**2 - projection**2));
-    pole.set(-0.64, -1, -0.16).applyQuaternion(rootRotation);
+    // Fold from the elbow just outside the ribs. A wide lateral pole
+    // brings the sleeve forward and foreshortens the forearm on camera.
+    pole.set(-.09, -1, -.53).applyQuaternion(rootRotation);
     pole.addScaledVector(axis, -pole.dot(axis)).normalize();
     elbowGoal.copy(shoulder).addScaledVector(axis, projection).addScaledVector(pole, bend);
     aim(upper, forearm, elbowGoal, weight);
     aim(forearm, wrist, wristGoal, weight);
-    desired.copy(rootRotation).multiply(grip);
+    desired.copy(rootRotation).multiply(incline).multiply(grip);
     wrist.parent.getWorldQuaternion(parent).invert();
     wrist.quaternion.slerp(desired.premultiply(parent), weight);
   };

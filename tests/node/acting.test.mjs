@@ -45,6 +45,7 @@ test('a listener gets one action and the insert stays inside the real reach',()=
       }
     }
   }
+  assert.equal(coverage(answers[0],script,new Map(),['wes','rex']),null);
   assert.equal(firstNote(answers[0].text),'$80');
   assert.equal(firstNote('The cost was $1,000.'),'?');
   for(const note of ['$80','$31','?','$249','$567']) {

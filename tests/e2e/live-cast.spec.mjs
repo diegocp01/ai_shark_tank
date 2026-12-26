@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.mjs';
+import { expect, test, waitForStudio } from './fixtures.mjs';
 import { createLiveEpisode } from '../../src/lib/liveEpisode.js';
 import { resolvePitch } from '../../src/lib/scriptedEngine.js';
 import { createPitchDeck } from '../../src/lib/pitchDeck.js';
@@ -13,7 +13,7 @@ for (const choice of ['counter','decline']) test(`mixed-provider contract plays 
  });
  await page.goto('/?quality=low');
  await page.getByRole('button',{name:'Watch episode',exact:true}).click();
- await expect(page.locator('body')).toHaveAttribute('data-view','show');
+ await waitForStudio(page);
  await page.getByRole('button',{name:'Skip to verdict'}).press('Enter');
  const dialog=page.locator('dialog.end-card');await expect(dialog).toBeVisible();
  if(choice==='counter') {

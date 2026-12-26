@@ -1,3 +1,17 @@
+import { ShaderChunk } from 'three';
+
+// The centre of a multisampled pixel can be far outside the last triangle
+// of a lash or lock. Interpolate at a covered sample, otherwise its colour
+// and dye weights extrapolate past the tip into the HDR bloom pass.
+export function strandSamples(shader) {
+  for(const part of ['vertex','fragment']) {
+    const color='color_pars_'+part;
+    const key=part+'Shader';
+    shader[key]=shader[key].replace('#include <'+color+'>',
+      ShaderChunk[color].replaceAll('varying ','centroid varying '));
+  }
+}
+
 // Both cuts read the same skin, UVs, normals and animation channels. Only
 // the triangle list changes. Keep one index buffer so a cut never uploads
 // another head or compiles a second material, even on the first close-up.
