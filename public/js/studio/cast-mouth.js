@@ -28,14 +28,18 @@ function dentalLight(skin,unit,span,start,width) {
     shader.vertexShader = `
       attribute float mandibular;
       varying vec2 enamelPosition;
+      varying float throughCheek;
       uniform vec2 jawShift;
     `+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       enamelPosition=(position.xy+mandibular*jawShift)*1000.;
+      vec3 view=normalize(-(modelViewMatrix*vec4(position,1.)).xyz);
+      throughCheek=smoothstep(.03,.73,abs(dot(view,normalize(normalMatrix[2]))));
     `);
     shader.fragmentShader=`
       uniform vec3 lipEdge[5];
       varying vec2 enamelPosition;
+      varying float throughCheek;
     `+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 limits=lipEdge[0].yz;
@@ -48,7 +52,8 @@ function dentalLight(skin,unit,span,start,width) {
       float bounce=enamelPosition.y-limits.y;
       float key=smoothstep(-1.33,4.31,underLip)*(.53+.47*smoothstep(-.5,2.7,bounce));
       float light=smoothstep(-.1,5.6,opening);
-      diffuseColor.rgb*=mix(vec3(.11,.062,.061),vec3(1.06,1.07,1.09),(.12+.88*key)*light);
+      float returnLight=.49+.51*throughCheek;
+      diffuseColor.rgb*=mix(vec3(.11,.062,.061),vec3(1.06,1.07,1.09),(.12+.88*key)*light*returnLight);
     `);
   };
   function update(lower) {
@@ -81,11 +86,15 @@ export function oralCavity(p, parent, skin, surface) {
   const cols = Math.ceil(span / left * center) + 4;
   const point = (attr,index,v) => new THREE.Vector3().fromBufferAttribute(attr,index)
     .lerp(new THREE.Vector3().fromBufferAttribute(attr,index+width),v);
-  const rows=24;
+  const rows=32;
   const throat = surface(p,lining,'Oral cavity',2*cols,rows,(i,j)=>{
     const vertex = start-cols+i;
     const v = j/rows;
-    const pos = point(g.attributes.position,vertex,v);
+    // Roll inward over a few millimetres of tissue. Use the same fraction
+    // for every target so both ends stay sealed on a closed consonant.
+    const edge = Math.min(v,1-v);
+    const fraction = v + .072*(1-2*v)*(1-Math.exp(-edge*33))*gaussian(edge,.128);
+    const pos = point(g.attributes.position,vertex,fraction);
     const depth = Math.sin(v*Math.PI);
     const centre = (pos.x/unit - p.lips[0])/span;
     // The tongue rises from the floor of the mouth. Blending it into
@@ -94,10 +103,10 @@ export function oralCavity(p, parent, skin, surface) {
     const groove = 1-.31*gaussian(centre,.091);
     const recess = 1-.76*ramp(Math.abs(centre),.62,1);
     // A rolled inner rim turns into the cheek before the back molars.
-    const z = pos.z/unit-.08-recess*(42*depth**1.24-13*tongue*groove);
+    const z = pos.z/unit-.04-recess*(42*depth**1.45-13*tongue*groove);
     return {x:pos.x/unit,y:p.eyeLine+(.011-pos.y)/unit,z,
       motion:g.morphAttributes.position.map(attr=>{
-        const d = point(attr,vertex,v);
+        const d = point(attr,vertex,fraction);
         return [d.x/unit,-d.y/unit,d.z/unit];
       })};
   },true);
@@ -113,7 +122,7 @@ export function oralCavity(p, parent, skin, surface) {
     const tongue=gaussian(v-.69+.062*u*u,.133)*gaussian(u,.54);
     const glint=gaussian(v-.934,.024)*gaussian(u,.69);
     shade.copy(deep).lerp(tongueTone,.58*groove*tongue)
-      .lerp(rim,(v<.5?.42:.74)*gaussian(edge,.097))
+      .lerp(rim,(v<.5?.46:.67)*gaussian(edge,.091))
       .multiplyScalar(1-.8*ramp(Math.abs(u),.42,1));
     colors.setXYZ(idx,shade.r+.038*glint,shade.g+.021*glint,shade.b+.021*glint);
   }

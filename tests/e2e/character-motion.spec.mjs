@@ -362,6 +362,18 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
       const open=lipGap();
       const raised=clearance([coat,...hands]);
       const full=head.geometry.drawRange.count;
+      const beads=root.getObjectByName('Pearls');
+      const spacing=[];
+      if(beads) {
+        const beadFrame=new THREE.Matrix4(),centre=new THREE.Vector3();
+        const previous=new THREE.Vector3();
+        for(let i=0;i<=beads.count;i++) {
+          beads.getMatrixAt(i%beads.count,beadFrame);
+          centre.setFromMatrixPosition(beadFrame).applyMatrix4(beads.matrixWorld);
+          if(i) spacing.push(centre.distanceTo(previous));
+          previous.copy(centre);
+        }
+      }
       const whiskers=root.getObjectByName('Goatee');
       const beard=whiskers && {
         followsJaw:whiskers.morphTargetInfluences === head.morphTargetInfluences,
@@ -390,7 +402,7 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
       actor.setWide(false);
       if(beard) beard.close=whiskers.geometry.drawRange.count;
       const restored=head.geometry.drawRange;
-      const detail={full,distant,inWide,coverage,eyelids,restored:restored.start===0 && restored.count===full};
+      const detail={full,distant,inWide,coverage,eyelids,spacing,restored:restored.start===0 && restored.count===full};
       actor.sayWord('ee',1.1);
       actor.update(.066,1.166);
       const spread=head.morphTargetInfluences[6];
@@ -526,6 +538,11 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
     expect(r.detail.eyelids.finite,r.name+' lash motion is finite').toBe(true);
     expect(r.detail.eyelids.wide).toBeGreaterThan(0);
     expect(r.detail.eyelids.wide).toBeLessThan(r.detail.eyelids.close);
+    if(r.name==='barbara') {
+      expect(r.detail.spacing.length).toBeGreaterThan(40);
+      expect(Math.min(...r.detail.spacing)).toBeGreaterThan(.009);
+      expect(Math.max(...r.detail.spacing)).toBeLessThan(.011);
+    }
     if (["lori","barbara","mark"].includes(r.name)) {
       expect(r.detail.coverage).toHaveLength(12);
       expect(Math.min(...r.detail.coverage),r.name+" hair covers the crown in the wide cut").toBeGreaterThan(0);
@@ -619,4 +636,55 @@ test('folded hands separate during the rise and open before the handshake', asyn
     expect(r.finger,r.name+' finger clearance').toBeGreaterThan(.007);
     if(r.name!=='founder') expect(r.opening,r.name+' released clasp').toBeGreaterThan(.16);
   }
+});
+test('a moving portrait keeps tapered hair and lashes finite before bloom', async ({page})=>{
+  await prepare(page);
+  const errors=[];
+  page.on('console',m=>{if(m.type()==='error') errors.push(m.text().slice(0,550));});
+  const stats=await page.evaluate(async look=>{
+    const T=await import('three');
+    const {createCharacter}=await import('/js/studio/character.js');
+    const actor=createCharacter({look,seed:2,pose:'sitCrossLegs'});
+    const scene=new T.Scene();
+    scene.add(actor.root,new T.HemisphereLight(0xffefe7,0xcfcdd7,.85));
+    const key=new T.DirectionalLight(0xffecdb,2.63);
+    key.position.set(-1.4,2.7,4);
+    scene.add(key);
+    await actor.ready;
+    const renderer=new T.WebGLRenderer({antialias:true});
+    const w=444,h=378;
+    const target=new T.WebGLRenderTarget(w,h,{type:T.HalfFloatType,samples:4});
+    const pixels=new Uint16Array(w*h*4);
+    const camera=new T.PerspectiveCamera(24,w/h,.02,12);
+    const active=actor.root.getObjectByName('Tapered locks')?.visible;
+    let peak=0,lit=0;
+    renderer.setRenderTarget(target);
+    for(let i=0;i<7;i++) {
+      const angle=-.84+i*.281;
+      actor.setLookTarget(new T.Vector3(1,1.3,2));
+      actor.update(.066,1+.066*i,true);
+      const aim=actor.headPosition();
+      aim.y-=.126;
+      camera.position.set(1.37*Math.sin(angle),.031,1.37*Math.cos(angle)).add(aim);
+      camera.lookAt(aim);
+      renderer.render(scene,camera);
+      renderer.readRenderTargetPixels(target,0,0,w,h,pixels);
+      for(let k=0;k<pixels.length;k++) {
+        if(k%4===3) continue;
+        const c=T.DataUtils.fromHalfFloat(pixels[k]);
+        if(!Number.isFinite(c)) throw Error('Nonfinite radiance on frame '+i);
+        peak=Math.max(peak,c);
+        if(c>.05) ++lit;
+      }
+    }
+    renderer.dispose();
+    target.dispose();
+    return {active,peak,lit};
+  }, SHARK_PROFILES.find(p=>p.look.model==='lori').look);
+  expect(errors).toEqual([]);
+  expect(stats.active).toBe(true);
+  expect(stats.lit).toBeGreaterThan(5000);
+  // A pinprick of extrapolated colour on a subpixel triangle can otherwise
+  // illuminate a whole screen tile when the postprocessing pass runs.
+  expect(stats.peak).toBeLessThan(12);
 });

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { atlasHeight, atlasWidth, canthus, eyeTilt, globe, targets } from './cast-shape.js';
 import { portraits } from './cast-landmarks.js';
-import { addDistantCut } from './detail.js';
+import { addDistantCut, strandSamples } from './detail.js';
 
 const {clamp,lerp,smoothstep:ramp}=THREE.MathUtils;
 
@@ -257,6 +257,7 @@ function lidMargins(p,skin,row) {
   const material=new THREE.MeshBasicMaterial({
     side:THREE.DoubleSide,transparent:true,depthWrite:false,vertexColors:true,forceSinglePass:true,
   });
+  material.onBeforeCompile=strandSamples;
   const mesh=new THREE.Mesh(geometry,material);
   mesh.name='Lid margins and lashes';
   mesh.morphTargetInfluences=skin.morphTargetInfluences;

@@ -99,47 +99,63 @@ function bindGrid(grid,material) {
 }
 
 function ears(p, parent, mat, materials) {
-  const [,cy,ry,rx] = p.ear;
-  const unit = p.mm/1000;
+  const [,cy,ry,rx]=p.ear;
+  const unit=p.mm*.001;
+  // Depth, upper setback, lobule length and ear projection. The tip
+  // leans back relative to the jaw and the lobe inclines towards it.
+  const [depth,tilt,lobeLength,flare]=p===portraits.kevin ? [33,7,7,1.13] :
+    p===portraits.daymond ? [30,9.7,3,.84] :
+    p===portraits.barbara ? [28,7.6,3,.92] :
+    p===portraits.mark ? [31.6,10,4,1.08] : [29,9,2,.93];
   for(const side of [-1,1]) {
-    // The ear faces out and slightly forward. A helix curls around its
-    // recessed bowl, with a second ridge above the tragus and a soft lobe.
-    const ear = surface(p,mat,'Auricle',68,46,(i,j)=>{
-      const a = side*i/68*Math.PI*2;
-      const foldBack = Math.max(0,(j-36)/10);
-      const r = j<=36 ? .912*j/36 : .912-.145*foldBack**2+.051*Math.sin(foldBack*Math.PI);
-      const v = Math.sin(a)*r, u = Math.cos(a)*r;
-      // The rim folds into the bowl before it reaches the front of the ear.
-      // Two branches of the antihelix enclose a small triangular fossa.
-      const helix = gaussian(r-.847,.104)*(1-.84*ramp(u,.28,.84)*ramp(v,-.33,.11));
-      const lower = gaussian(u+.33-.70*(v-.013)**2,.147)*gaussian(v-.13,.46);
-      const crus = gaussian(u+.17+.22*v,.124)*gaussian(v+.38,.21);
-      const branch = gaussian(u-.08+1.11*(v+.39),.172)*gaussian(v+.415,.149);
-      const fold = lower+crus+.73*branch;
-      const tragus = gaussian(u-.552,.151)*gaussian(v-.13,.181);
-      const anti = gaussian(u-.11,.215)*gaussian(v-.471,.124);
-      const canal = gaussian(u-.301,.166)*gaussian(v-.11,.157);
-      const lobe = gaussian(v-.747,.261)*gaussian(u,.499);
-      const concha = gaussian(u-.084,.399)*gaussian(v-.104,.345);
-      const scapha = gaussian(r-.649,.103)*gaussian(u+.39,.56)*(1-ramp(v,.1,.5));
-      const y = cy+ry*v-.067*ry*u;
-      const z = 5 + u*(29-5.4*v)+11*v+3.1*lobe-3.8*gaussian(v-.225,.17)*ramp(u,.25,.89);
-      const width = section(p.sections,y)[Number(side>0)];
-      const ridge = rx*(.44*helix+.37*fold+.54*tragus+.28*anti+.34*lobe-.22*concha-.14*scapha-.24*canal);
-      const rim = (1-.35*v*v)*(1-.17*v);
-      const x = side*(width + (9.7-10.8*u + ridge)*rim-14*r**13-31*foldBack);
-      const s = side*(76 + u*16 - v*5);
-      const shade = .611+.43*helix+.23*fold-.297*concha-.241*canal-.207*scapha+.31*tragus+.29*lobe+.24*anti;
+    const cols=88, rows=46;
+    const ear=surface(p,mat,'Auricle',cols,rows+10,(i,j)=>{
+      const a=side*i/cols*Math.PI*2;
+      const foldBack=Math.max(0,(j-rows)/10);
+      const r=j<=rows ? .938*j/rows : .938-.15*foldBack**2+.037*Math.sin(foldBack*Math.PI);
+      const v=Math.sin(a)*r,u=Math.cos(a)*r;
+      const hill=(x,y,w,h)=>gaussian(u-x,w)*gaussian(v-y,h);
+      // Trace each branch in the plane of the ear. Positive u points
+      // toward the cheek. The Y-shaped fold rises behind the ear canal.
+      const curl=gaussian(r-.826,.095)*(1-ramp(v,.21,.84)*.93)*
+        (1-.91*ramp(u,.18,.83)*ramp(v,-.35,.04));
+      const bowl=hill(-.01,.13,.39,.32);
+      const canal=hill(.237,.111,.176,.172);
+      const crus=gaussian(v+.184+.36*u,.079)*gaussian(u-.3,.36);
+      const ridge=gaussian(u+.406-.89*(v-.028)**2,.123)*gaussian(v-.083,.427);
+      const superior=gaussian(u+.286+.28*(v+.369),.113)*gaussian(v+.406,.242);
+      const fork=gaussian(v+.336+.23*(u+.255),.091)*gaussian(u+.048,.31);
+      const fossa=hill(.011,-.573,.29,.128);
+      const scapha=gaussian(r-.628,.097)*gaussian(u+.42,.53)*(1-ramp(v,.12,.51));
+      const tragus=hill(.5,.135,.186,.173);
+      const anti=hill(-.091,.422,.21,.12);
+      const notch=hill(.215,.386,.116,.14);
+      const lobe=hill(-.028,.72,.564,.263);
+      const fold=.88*ridge+.67*superior+.81*fork;
+      const ridgeDepth=(.61*curl+.60*fold+.48*crus+.76*tragus+.57*anti+.39*lobe
+        -.286*bowl-.18*scapha-.19*fossa-.24*canal-.27*notch);
+      const y=cy+ry*v-.062*ry*u+lobeLength*ramp(v,.45,.92)+side*1.18;
+      const width=section(p.sections,y)[Number(side>0)];
+      const z=5+u*(depth-6.25*v)+tilt*v+3.4*lobe-4.35*hill(.77,.19,.34,.23);
+      const rim=(1-.38*v*v)*(1-.185*v);
+      const x=side*(width+(11.5-u*10*flare+rx*ridgeDepth)*rim-14*r**15-foldBack*34);
+      const s=side*(78+u*17-v*6);
+      const light=.60+.43*curl+.32*fold+.28*crus-.33*bowl-.41*canal-.26*scapha
+        -.25*fossa+.33*tragus+.31*anti-.31*notch+.34*lobe;
       return {x,y,z:z+8*foldBack-3.6*gaussian(u+.64,.46)*ramp(foldBack,0,.26),
         s:s+13*foldBack,t:p.eyeLine+55+v*23+11*foldBack,
-        light:Math.max(.09,shade*(1-.47*ramp(foldBack,.03,.56)))};
+        light:Math.max(.04,light*(1-.55*ramp(foldBack,.03,.56)))};
     });
     parent.add(ear);
-    if (p===portraits.barbara || p===portraits.daymond) {
-      const pearl = p===portraits.barbara;
-      const gem = new THREE.Mesh(pearl?new THREE.SphereGeometry(.004,20,12):new THREE.IcosahedronGeometry(.0027,0),
-        pearl?materials.pearl:new THREE.MeshStandardMaterial({color:0xf5fcff,roughness:.1,metalness:.24}));
-      gem.position.set(side*(section(p.sections,cy+ry*.70)[Number(side>0)]+7)*unit,.011+(p.eyeLine-cy-ry*.70)*unit,24*unit);
+    if(p===portraits.barbara || p===portraits.daymond) {
+      const pearl=p===portraits.barbara;
+      const gem=new THREE.Mesh(pearl?new THREE.SphereGeometry(.004,24,16):new THREE.IcosahedronGeometry(.00292,0),
+        pearl?materials.pearl:new THREE.MeshPhongMaterial({color:0xf1f6ff,specular:0xfffcf5,shininess:19,flatShading:true}));
+      gem.name=pearl?'Pearl':'Stud';
+      const lobeY=cy+ry*.686+side*1.18+1.2;
+      const x=section(p.sections,lobeY)[Number(side>0)]+(pearl?12:11);
+      gem.position.set(side*x*unit,.011+(p.eyeLine-lobeY)*unit,(pearl?23:21.2)*unit);
+      gem.rotation.set(.27,side*.56,-.16);
       parent.add(gem);
     }
   }
@@ -176,7 +192,7 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
   const gaze = eyePair(p,group,atlas,skin,shape.openings[0],surface);
   const speak = oralCavity(p,group,skin,surface);
   ears(p,group,mat,materials);
-  dressPanelHair({p,name,group,mat,skeleton:skin.skeleton,sample:section,surface});
+  dressPanelHair({p,name,group,mat,shape,skeleton:skin.skeleton,sample:section,surface});
   head.add(group);
   const offset=neck.position.clone().add(pivot.position).add(head.position);
   const bind=new THREE.Matrix4().compose(offset,new THREE.Quaternion(),head.scale);

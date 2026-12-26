@@ -502,12 +502,18 @@ function collarStand(spine,body,material,open,knit,blazer) {
     const slope=open?.037:knit?.006:blazer?.013:.021;
     const rise=v-.18*fold;
     const y=lerp(knit?.475:blazer?.469:.459,(knit?.502:.515)-slope*face**2,rise)-.0021*fold;
-    const r=radius+(blazer?.011:.009)*(1-v)+.0016*Math.sin(v*3.2)-.017*fold;
+    // Fit the top of the stand independently of the seam on the chest.
+    // At the back the cloth turns in towards the smaller nape radius.
+    const rear=ramp(-Math.cos(a),.27,.99);
+    const fit=(body.width<.92?.0046:.0038)+rear*(open?.0043:.0063);
+    const tuck=fit*ramp(v,.05,.79);
+    const r=radius+(blazer?.011:.009)*(1-v)+.0016*Math.sin(v*3.2)-tuck
+      -(.018-fit*.84)*fold+.0012*face**4;
     const x=Math.sin(a)*r+(open?Math.sign(Math.sin(a))*.006*fold*face**7:0);
     const foldUnder=(open?.002:blazer?.005:.013)*face**2*(1-ramp(v,0,.58));
     const z=-.012+Math.cos(a)*r*.94 + .006*face**5+.0016*bell(v-.76,.08)-foldUnder
       -.0021*fold-.0055*face**6*Number(!open&&!blazer&&!knit);
-    const shadow=.84+.12*face-.65*fold-(open?.052:.15)*(1-v)**2-.085*bell(v-.67,.05)+.084*bell(v-.77,.056);
+    const shadow=.84+.12*face-(.64+.05*rear)*fold-(open?.052:.15)*(1-v)**2-.085*bell(v-.67,.05)+.084*bell(v-.77,.056);
     return [x,y,z,shadow];
   }
   piece(spine,'Collar stand',material,94,20,false,at);
@@ -594,7 +600,8 @@ function lapels(spine,body,look,lapel,cloth,shirt,follow) {
     const rollBack=(u,v)=>{
       const [nx,ny,nz]=upper(u,1);
       const a=lerp(.89+.16*u,Math.PI,v);
-      const radius=.073+.031*u+.003*Math.sin(Math.PI*u);
+      const snug=(.004+.005*ramp(-Math.cos(a),0,.83))*(1-ramp(u,0,.82));
+      const radius=.073+.031*u+.003*Math.sin(Math.PI*u)-snug;
       const bend=ramp(v,0,.24);
       const x=side*radius*Math.sin(a);
       const y=.496-.034*u-.009*Math.cos(a)-.006*ramp(v,.36,1)+.002*Math.sin(3.14*u);
@@ -691,6 +698,37 @@ function breastPocket(spine,body,silk,lapel,plain) {
   });
   piece(spine,'Breast welt',lapel,22,5,false,(u,v)=>
     frontOf(body,.093+.073*u,.307+.011*u+.015*v,.009+v*.001,v<.3?.71:1));
+}
+
+// Drape a closed necklace over the finished cutting block, once, in spine
+// coordinates. Read the fabric under the beads, including the two raised
+// lapels. At the shoulder the support direction turns from front to up.
+function drapeNecklace(path,spine,shell) {
+  const surfaces=['Rolled lapel','Notch','Shirt front','Collar stand','Undercollar'];
+  const cloth=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
+  const panels=[shell,...spine.children.filter(child=>surfaces.includes(child.name))]
+    .map(mesh=>new THREE.Mesh(mesh.geometry,cloth));
+  const ray=new THREE.Raycaster();
+  ray.far=.089;
+  const front=path.map(point=>{
+    const upper=ramp(point.y,.402,.476);
+    const normal=new THREE.Vector3(.11*Math.sign(point.x)*upper,upper,1-upper).normalize();
+    ray.ray.origin.copy(point).addScaledVector(normal,.049);
+    ray.ray.direction.copy(normal).negate();
+    const [contact]=ray.intersectObjects(panels,false);
+    return {normal,offset:contact ? .049-contact.distance+.0066 : .003};
+  });
+  cloth.dispose();
+  // The string can bridge a notch but cannot pass through its high edge.
+  for(let pass=0;pass<3;pass++) {
+    const offsets=front.map(({offset})=>offset);
+    for(const [i,fit] of front.entries()) {
+      const a=offsets[(i+offsets.length-1)%offsets.length], b=offsets[(i+1)%offsets.length];
+      fit.offset=Math.max(fit.offset,.45*(a+b)+.1*fit.offset);
+    }
+  }
+  return new THREE.CatmullRomCurve3(path.map((point,i)=>
+    point.addScaledVector(front[i].normal,front[i].offset).multiply(spine.scale)),true);
 }
 
 export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}) {
@@ -801,24 +839,29 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
     const path=[];
     for(let i=0;i<=32;i++) {
       const a=(i/32-.5)*Math.PI;
-      const x=.094*Math.sin(a),y=.457-.110*Math.cos(a);
+      const x=.09*Math.sin(a),y=.453-.106*Math.cos(a);
       const roll=bell(Math.abs(x)-.081,.018)*ramp(y,.373,.428);
-      const [w,h,d]=frontOf(body,x,y,.015+.007*roll+.006*ramp(y,.398,.445));
+      const [w,h,d]=frontOf(body,x,y,.0113+.0078*roll+.0014*ramp(y,.398,.445));
       path.push(new THREE.Vector3(w,h,d));
     }
     for(let i=0;i<=18;i++) {
-      const a=lerp(1.34,2*Math.PI-1.34,i/18);
-      const rise=.48-.020*Math.cos(a);
-      path.push(new THREE.Vector3(.082*Math.sin(a),rise,-.011+.078*Math.cos(a)));
+      const a=lerp(1.218,2*Math.PI-1.218,i/18);
+      const [x,y,z]=stand(a/(2*Math.PI),.085+.128*ramp(-Math.cos(a),-.38,1));
+      path.push(new THREE.Vector3(x+.0066*Math.sin(a),y,z+.0066*Math.cos(a)));
     }
-    const chain=new THREE.CatmullRomCurve3(path,true);
-    const count=Math.ceil(chain.getLength()/.0118);
-    attach(spine,new THREE.TubeGeometry(chain,112,.001,6,true),materials.gold,'Necklace');
-    const pearls=new THREE.InstancedMesh(new THREE.SphereGeometry(.00555,14,10),materials.pearl,count);
+    const chain=drapeNecklace(path,spine,shell);
+    // Space and size beads in metres, before returning to the narrower
+    // jacket frame. Otherwise the shoulder scale flattens the pearls.
+    const count=Math.round(chain.getLength()/.01018);
+    const inverse=spine.scale.clone().setScalar(1).divide(spine.scale);
+    const cord=new THREE.TubeGeometry(chain,144,.00092,6,true).scale(inverse.x,inverse.y,inverse.z);
+    attach(spine,cord,materials.gold,'Necklace');
+    const pearls=new THREE.InstancedMesh(new THREE.SphereGeometry(.00497,16,12),materials.pearl,count);
+    pearls.name='Pearls';
     const m=new THREE.Matrix4();
     for(let i=0;i<pearls.count;i++) {
-      const pt=chain.getPointAt(i/pearls.count);
-      m.makeScale(1,.972,1).setPosition(pt);
+      const pt=chain.getPointAt(i/pearls.count).multiply(inverse);
+      m.makeScale(inverse.x,inverse.y,inverse.z).setPosition(pt);
       pearls.setMatrixAt(i,m);
     }
     pearls.castShadow=true;

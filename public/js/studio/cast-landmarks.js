@@ -4,6 +4,7 @@
 // Eyes: iris x/y, outer and inner half-widths, upper/lower lid heights, iris radius.
 // Lips: X of centre, left/right extent, seam Y at nine stations, lip thickness,
 // jaw travel, and two independent corner lifts. Nose: tip Y, wing width, projection.
+// Nasal base: rotation of the tip, septum depth, flare along the rim.
 // Speech: upper lip contribution, aperture falloff, left/right bias, lateral
 // jaw excursion, corner elevation, pursing, and the incisal edges at rest.
 // Lift corrections use the nine lip stations during an open vowel. The
@@ -17,7 +18,7 @@ export const portraits = {
     center: 172, span: [13, 307], mm: .51, eyeLine: 231, chin: 441, neck: 89,
     eyes: [[-55.5,231,25,25,7,8,10.6],[57,230,25,25,7.4,8.3,10.8]],
     iris: 0x727579, nose: [305, 35, 44], chinPad: 14, ear: [134, 274, 53, 17],
-    profile: [7.1, 2.1, 15.4, 12, -1.25], planes: [5.7, 12.2, 3.6, 1.9, 6.8, 9.1],
+    profile: [7.1, 2.1, 15.4, 12, -1.25], nasalBase:[-.36,9.2,1.2], planes: [5.7, 12.2, 3.6, 1.9, 6.8, 9.1],
     lips: [0,52,53,[358,360,361,361,363,362,361,360,358],10,18,28,10,14],
     speech: {lift:.24,falloff:.76,bias:.15,slide:1.5,corners:3.7,purse:.216,upper:5.6,lower:4.7},
     lipLift:[0,-.6,.58,.86,.33,1.44,.63,-.75,0], dental:[15.2,12.6,12.2,-.83,.065],
@@ -33,8 +34,8 @@ export const portraits = {
   kevin: {
     center: 458, span: [312,598], mm: .538, eyeLine: 211, chin: 430, neck: 105,
     eyes: [[-61.5,211,28,24,5.5,7.6,11.1],[56.5,211,27,24,5.5,7.3,10.9]],
-    iris: 0x55372a, nose: [274,40,50], chinPad: 14, ear: [134,256,53,15],
-    profile: [9.6, 4.7, 17.8, 15.1, 1.3], planes: [9.5, 8.7, .72, 6.3, 5.2, 6.4],
+    iris: 0x55372a, nose: [274,40,48], chinPad: 14, ear: [134,256,53,15],
+    profile: [9.6, 5.3, 17.8, 15.1, 1.3], nasalBase:[2.3,11,2.2], planes: [9.5, 8.7, .72, 6.3, 5.2, 6.4],
     lips: [-1,54,56,[339,337,337,337,339,337,337,338,341],8,15,23.4,8,6],
     speech: {lift:.111,falloff:.55,bias:-.29,slide:-2.7,corners:-1.6,purse:.186,upper:3.6,lower:1.1},
     lipLift:[0,.32,-.6,-.24,2.17,.26,-.21,.54,0], dental:[16.9,13.3,11.5,-1.33,.027],
@@ -51,7 +52,7 @@ export const portraits = {
     center: 746, span: [605,882], mm: .531, eyeLine: 208, chin: 458, neck: 109,
     eyes: [[-60.5,208.5,28,26,8.4,8.6,11.7],[59.5,207,28,25,8.4,9.1,11.6]],
     iris: 0x4c3023, nose: [269,43,39], chinPad: 22, ear: [132,251,51,11],
-    profile: [6, -1.9, 19.1, 16.3, -.7], planes: [6.2, 11.2, 1.1, 7.5, 9.9, 11.4],
+    profile: [6, -1.9, 19.1, 16.3, -.7], nasalBase:[-.83,8.75,4.7], planes: [6.2, 11.2, 1.1, 7.5, 9.9, 11.4],
     lips: [1,56,55,[344,343,343,344,345,343,342,342,341],16,22,34.1,16,13],
     speech: {lift:.17,falloff:1.26,bias:.08,slide:.6,corners:.7,purse:.331,upper:4.9,lower:3.8},
     lipLift:[0,.26,-.42,1.1,.91,.28,-.43,-.56,0], dental:[17.4,14.8,11.4,1.05,.041],
@@ -68,8 +69,8 @@ export const portraits = {
   lori: {
     center: 1037, span: [889,1174], mm: .526, eyeLine: 214, chin: 436, neck: 85,
     eyes: [[-54.5,213.5,27,26,9.3,9.6,11.8],[53.5,213,27,25,9.3,9.3,11.7]],
-    iris: 0x674431, nose: [279,31,47], chinPad: 13, ear: [118,267,52,12],
-    profile: [6.5, -2.3, 13.7, 11.3, .6], planes: [4.7, 13.1, 1.9, 1.7, 7.1, 7.3],
+    iris: 0x674431, nose: [279,31,44], chinPad: 13, ear: [118,267,52,12],
+    profile: [6.5, -1.7, 13.7, 11.3, .6], nasalBase:[-2.6,8.45,.8], planes: [4.7, 13.1, 1.9, 1.7, 7.1, 7.3],
     lips: [-1,48,50,[350,349,348,348,350,349,349,348,347],10,16,29,13,11],
     speech: {lift:.274,falloff:.93,bias:-.12,slide:-.8,corners:2.8,purse:.274,upper:6.2,lower:5.5},
     lipLift:[0,-.33,.16,.15,1.22,.18,.88,.4,0], dental:[16.2,13.2,11.8,.47,.073],
@@ -85,8 +86,8 @@ export const portraits = {
   mark: {
     center: 1329, span: [1179,1469], mm: .546, eyeLine: 212, chin: 433, neck: 108,
     eyes: [[-57.5,212,28,26,7.2,8.4,11.3],[52,211,26,25,7.4,8.6,11.2]],
-    iris: 0x77513c, nose: [270,33,51], chinPad: 15, ear: [133,268,56,17],
-    profile: [10.1, 3.2, 14.3, 12.4, -1.7], planes: [9.1, 9.4, 2.67, 5.8, 6.3, 5.9],
+    iris: 0x77513c, nose: [270,33,48], chinPad: 15, ear: [133,268,56,17],
+    profile: [10.1, 3.2, 15.9, 12.4, -1.7], nasalBase:[1.05,9.8,2.3], planes: [9.1, 9.4, 2.67, 5.8, 6.3, 5.9],
     lips: [1,49,50,[339,339,337,335,336,335,335,336,335],9,11,31,8,13],
     speech: {lift:.14,falloff:.65,bias:.326,slide:3.2,corners:.3,purse:.239,upper:4.4,lower:1.5},
     lipLift:[0,-1.66,-1.04,-.76,1.25,1.54,1.84,.81,0], dental:[17.1,12.4,12.6,1.42,.056],

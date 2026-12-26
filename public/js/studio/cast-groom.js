@@ -2,7 +2,7 @@
 // uses its own comb direction, so it never samples a neighbouring portrait.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { addDistantCut } from './detail.js';
+import { addDistantCut, strandSamples } from './detail.js';
 const {lerp, smoothstep: ramp} = THREE.MathUtils;
 const tau = Math.PI*2;
 
@@ -14,9 +14,13 @@ function groomMaterial(map,name,p) {
     lori:[0x49301f,0xb19470,0xe8cda4],
     mark:[0x160f0c,0x392b25,0x705948],
   }[name] || [0x170e09,0x39251e,0x745640];
-  const material = new THREE.MeshBasicMaterial({map,vertexColors:true,side:THREE.DoubleSide});
+  const material = new THREE.MeshPhongMaterial({
+    map,vertexColors:true,side:THREE.DoubleSide,specular:0x090706,shininess:19,
+    alphaTest:.26,alphaToCoverage:true,
+  });
   material.userData.hair=true;
   material.onBeforeCompile=shader=>{
+    strandSamples(shader);
     shader.uniforms.dye={value:swatch.map(hex=>new THREE.Color(hex))};
     // Sample the same skin as the temporal plane, compensating for the
     // colour already applied to the hair. Each short strand tapers into it.
@@ -28,12 +32,11 @@ function groomMaterial(map,name,p) {
     shader.vertexShader = `
       attribute vec3 patchUv;
       attribute vec4 comb;
-      varying vec3 chart;
-      varying vec4 lock;
-      varying vec3 capNormal;
-      varying vec3 viewPoint;
+      centroid varying vec3 chart;
+      centroid varying vec4 lock;
+      centroid varying vec3 capNormal;
+      centroid varying vec3 viewPoint;
     `+shader.vertexShader
-      .replace('#if defined ( USE_ENVMAP ) || defined ( USE_SKINNING )','#if 1')
       .replace('#include <defaultnormal_vertex>',`#include <defaultnormal_vertex>
         capNormal=transformedNormal; chart=patchUv; lock=comb;`)
       .replace('#include <project_vertex>',`#include <project_vertex>
@@ -42,10 +45,10 @@ function groomMaterial(map,name,p) {
       uniform vec3 dye[3];
       uniform vec2 hairlineSkin;
       uniform vec3 below;
-      varying vec3 chart;
-      varying vec4 lock;
-      varying vec3 capNormal;
-      varying vec3 viewPoint;
+      centroid varying vec3 chart;
+      centroid varying vec4 lock;
+      centroid varying vec3 capNormal;
+      centroid varying vec3 viewPoint;
       float root(float a) {return fract(sin(mod(a,1073.)*19.07)*15261.267);}
       float band(float a) {
         float f=fract(a), i=floor(a);
@@ -54,13 +57,21 @@ function groomMaterial(map,name,p) {
       }
     `+shader.fragmentShader.replace('#include <map_fragment>',`
       vec3 n=normalize(capNormal);
-      vec3 light=normalize(vec3(-.42,.66,.72));
-      float depth=clamp(.72+.45*max(0.,dot(n,light))+.12*max(0.,n.z),.63,1.17);
-      float f=lock.x + 2.12*sin(.021*lock.y+.058*lock.x)+.76*sin(.058*lock.y+.178*lock.x);
-      float bunch=band(.079*f)+.88*band(.23*f+4.);
+      vec3 keyDirection=normalize(vec3(-.42,.66,.72));
+      #if NUM_DIR_LIGHTS > 0
+        keyDirection=directionalLights[0].direction;
+      #elif NUM_SPOT_LIGHTS > 1
+        vec3 k=normalize(spotLights[0].position-viewPoint);
+        vec3 b=normalize(spotLights[1].position-viewPoint);
+        keyDirection=normalize(mix(k,b,smoothstep(-.07,.13,b.z-k.z)));
+      #endif
+      float depth=.84+.24*max(0.,dot(n,keyDirection));
+      float f=lock.x+2.12*sin(.021*lock.y+.058*lock.x)+.76*sin(.058*lock.y+.178*lock.x);
+      f+=.86*sin(.035*lock.y-.23*f)+.43*sin(.041*lock.y+.73*f);
+      float bunch=band(.077*f)+.75*band(.159*f+4.);
       float thread=band(.53*f+.7)+.76*band(.81*f+15.)+.64*band(1.43*f);
       float crossComb=band(.187*f+.032*lock.y+11.)+.8*band(.28*f-.017*lock.y);
-      float dyeMix=clamp(.382+.214*bunch+.37*thread+.18*crossComb,.01,.96);
+      float dyeMix=clamp(.406+.184*bunch+.305*thread+.175*crossComb,.01,.95);
       vec3 strand=mix(dye[0],dye[1],smoothstep(.05,.55,dyeMix));
       strand=mix(strand,dye[2],smoothstep(.52,1.07,dyeMix));
       vec3 source=mix(texture2D(map,vMapUv).rgb,texture2D(map,chart.xy).rgb,chart.z);
@@ -71,13 +82,13 @@ function groomMaterial(map,name,p) {
       // Two lobes along a lock, at different offsets to the cuticle.
       // A back light picks up fine strands as the wearer turns.
       vec3 eye=normalize(-viewPoint);
-      vec3 halfKey=normalize(light+eye);
+      vec3 halfKey=normalize(keyDirection+eye);
       float glint=dot(normalize(tangent+.066*n),halfKey);
       vec3 rear=normalize(vec3(.86,.51,-.32));
       float rimDot=dot(normalize(tangent-.137*n),normalize(rear+eye));
       float sheen=pow(max(0.,1.-rimDot*rimDot),28.)*smoothstep(.07,.74,dot(n,rear));
       float shine=pow(max(0.,1.-glint*glint),14.);
-      float tone=1.+lock.z*(.45*thread+.19*bunch+.12*crossComb);
+      float tone=1.+lock.z*(.34*thread+.26*bunch+.14*crossComb);
       float lightRake=pow(max(0.,dot(n,normalize(vec3(.5,.48,.67)))),5.);
       vec3 fibres=depth*base*tone + lock.z*shine*(.018+.022*thread+.009*bunch)*vec3(1.,.91,.84)
         + lightRake*vec3(.022,.018,.014)*(.4+.5*bunch+.32*thread);
@@ -87,7 +98,14 @@ function groomMaterial(map,name,p) {
       float tip=clamp(lock.w*(.82+.59*thread+.44*crossComb+.34*bunch),0.,1.);
       vec2 pore=vec2(.012*sin(.038*f),.012*cos(.032*lock.y+.025*f));
       vec3 scalp=texture2D(map,hairlineSkin+pore).rgb*below*(.32+.18*max(0.,n.z));
-      diffuseColor.rgb*=mix(fibres,scalp,tip);
+      diffuseColor.rgb*=mix(fibres,scalp,tip*.78);
+      diffuseColor.a*=1.-tip;
+    `).replace('#include <opaque_fragment>',`
+      vec3 directHair=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.0001));
+      vec3 bounceHair=reflectedLight.indirectDiffuse/max(diffuseColor.rgb,vec3(.0001));
+      vec3 softKey=vec3(.39,.354,.34)+.53*bounceHair+.96*directHair/(1.+.6*directHair);
+      outgoingLight=diffuseColor.rgb*softKey+reflectedLight.directSpecular*.48;
+      #include <opaque_fragment>
     `);
   };
   return material;
@@ -103,21 +121,63 @@ const cropped=[[0,79],[.38,83],[.62,96],[.87,123],[1.05,162],[1.14,206],
   [1.19,229],[1.26,232],[1.39,208],[1.57,212],[1.75,238],[1.99,294],
   [2.19,315],[2.42,323],[2.76,322],[2.95,328],[3.15,325]];
 
-function scalp(p,name,sample,surface,mat) {
+// The rear of the skull turns into the neck much sooner than the face
+// turns under the chin. Interpolate its actual rear grid and bone weights
+// instead of extending a circular cap downward into empty space.
+function napeGuide(p,{lip:{center,width},rows,points,weights,colors},line,grey) {
+  const rear=width-1-2*center;
+  const unit=p.mm*.001;
+  function column(i,h) {
+    let lo=0,hi=rows;
+    while(hi>lo+1) {
+      const j=(lo+hi)>>1;
+      if(points[(i+j*width)*3+1]>h) lo=j;
+      else hi=j;
+    }
+    const a=i+lo*width,b=a+width;
+    const t=(h-points[3*a+1])/(points[3*b+1]-points[3*a+1]||1);
+    return [lerp(points[3*a],points[3*b],t)/unit,lerp(points[3*a+2],points[3*b+2],t)/unit,
+      lerp(weights[4*a+1],weights[4*b+1],t)];
+  }
+  // Diffuse contact at the edge of the cut between the individual hairs.
+  for(let i=0;i<rear;i++) {
+    const a=Math.PI*(.5+i/rear);
+    const angle=a>Math.PI ? tau-a : a;
+    const end=line(angle);
+    for(let j=0;j<rows;j++){
+      const b=3*(2*center+i+width*j);
+      const y=p.eyeLine+(.011-points[b+1])/unit;
+      const tone=(grey?.052:.27)*ramp(y,end-104,end-23)*(1-ramp(y,end-21,end+21));
+      for(let k=0;k<3;k++) colors[b+k]*=1-tone;
+    }
+  }
+  return (angle,y)=>{
+    const a=angle<0?angle+tau:angle;
+    const i=2*center+rear*(a/Math.PI-.5),lo=Math.floor(i);
+    const h=.011+(p.eyeLine-y)*unit;
+    const left=column(lo,h),right=column(lo+1,h);
+    return left.map((v,k)=>lerp(v,right[k],i-lo));
+  };
+}
+
+function scalp(p,name,sample,surface,mat,shape) {
   const grey = name==='kevin', pixie = name==='barbara';
   const flowing = name==='lori'||p.style==='long-straight'||p.style==='bob';
   const line = hairlines[name] || cropped;
   const short=!grey && !flowing && p.style!=='bun';
   const start = grey ? 1.34 : 0;
   const top = grey ? 89 : p.sections[0][0]+.02;
+  const guide=flowing ? null : napeGuide(p,shape,f=>sample(line,f)[0],grey);
   function at(a,t) {
+    if(a>Math.PI) a-=tau;
+    if(a<-Math.PI) a+=tau;
     const f = Math.abs(a), u = Math.sin(a), c = Math.cos(a);
     const [end] = sample(line,f);
     const ripple = .65*Math.sin(a*89+t*5)+.52*Math.sin(113*a-3*t);
     const hairTop = grey ? top + 65*(1-ramp(f,1.26,1.72))+76*ramp(f,1.84,2.96)+7*ripple : top;
     const soften=short;
     const fringe=short?(3.2*Math.sin(a*66)+2.3*Math.cos(a*89)+2.9*Math.cos(a*15))*ramp(f,.87,1.23):0;
-    const y = lerp(hairTop,end+(pixie ? 19*u : 0)+ripple*1.35+fringe,t);
+    const y = lerp(hairTop,end+(pixie ? 9*u : 0)+ripple*1.35+fringe,t);
     const [left,right,front,side,back] = sample(p.sections,y);
     const sweep = (flowing ? .129 : pixie ? .48 : -.36)*Math.sin(t*2.74)-t*.164;
     const tuck=short?ramp(f,1.72,2.41)*ramp(t,.56,.98):0;
@@ -131,16 +191,16 @@ function scalp(p,name,sample,surface,mat) {
     const styled=soften ? fade*(2+3*Math.cos(12*direction))*(1-ramp(f,1.31,2.21)) : 0;
     const rollIn=flowing ? 4.3*ramp(t,.904,1)*ramp(f,.25,.63) : 0;
     const lift = grey ? .51+.78*softness : (3.6+.62*clump+.36*ripple+coil)*root+1.32+1.1*ramp(f,1.28,1.88)+styled-rollIn;
-    const x = ((u<0 ? left : right)+lift)*u;
+    let x = ((u<0 ? left : right)+lift)*u;
     let z = side+((c>0 ? front-side : side-back)+lift)*c;
-    // Let the short hair lie against the nape below the occipital ridge.
-    if(c<-.2 && y>p.eyeLine+9 && !flowing) {
-      const nape=-30-p.neck*.94*Math.sqrt(Math.max(0,1-(x/(p.neck*.942))**2));
-      const inset=Math.min(z,nape-2-lift)-16*Math.max(0,1-Math.abs(z-nape+lift)/64)**2;
-      z=lerp(z,inset,ramp(-c,.29,.64)*ramp(y,p.eyeLine+9,p.eyeLine+47));
-      // Roll the tips inward to follow the base of the skull. Keep the
-      // nape clear of the collar as the head turns over the shoulder.
-      z+=tuck*(6+5*ramp(t,.94,1));
+    let anchor=0;
+    if(guide && f>Math.PI*.5 && y>p.eyeLine-7) {
+      const [skinX,skinZ,weight]=guide(a,y);
+      const follow=ramp(-c,.01,.29)*ramp(y,p.eyeLine-7,p.eyeLine+32);
+      const off=grey?.65:lerp(lift+.72,-1.45,ramp(t,.84,1));
+      x=lerp(x,skinX+off*u,follow);
+      z=lerp(z,skinZ+off*c,follow);
+      anchor=weight*follow;
     }
     const tone = .9 + .12*Math.sin(direction*93)+.085*Math.cos(31*direction)+.047*clump;
     const s = x*(p.study?.955:.73+.27*ramp(c,.36,.80));
@@ -153,15 +213,16 @@ function scalp(p,name,sample,surface,mat) {
     else if (pixie) chart=[37*Math.sin(2*a+.9*t),61+11*Math.sin(2.6*shear),1-ramp(c,.18,.77)];
     else chart=[62*Math.sin(a*2-.8*t),37+7*Math.sin(6*shear),1-ramp(c,.22,.74)];
     const texY=y+(pixie ? 32 : 27)*(1-ramp(y,top,top+88));
-    const comb=[(direction+(a<0?tau:0))*136,y,ramp(f,.38,1.31)*(.76+.23*ramp(f,1.1,1.83))];
-    const ends=short?ramp(f,.72,1.16)*ramp(t,lerp(.88,.765,tuck),1)
+    const sideBlend=ramp(f,flowing?.26:.39,flowing?.87:1.17);
+    const comb=[(direction+(a<0?tau:0))*136,y,sideBlend*(.85+.14*ramp(f,1.03,1.79))];
+    const ends=short?1.29*ramp(f,.72,1.16)*ramp(t,lerp(.88,.74,tuck),1)
       :flowing?.61*ramp(f,.58,.92)*ramp(t,.81,1):0;
     // Lift the roots on either side of the part. Fade the lift at the
     // temples so that the hairline still meets the skin.
     const crown=name==='lori' ? 1-ramp(y,4,117) : 0;
     const part=1-Math.exp(-((x+29+.18*z)**2)/540);
     const volume=crown*(4+part*(11+.043*x+2*Math.sin(x*.16+z*.041)));
-    return {x,y:y-(grey ? 0 : 2*root)-styled*1.2-volume,z,s:grey?x*.26:s,t:grey?110+.08*y:texY,patch:chart,comb,fade:ends,
+    return {x,y:y-(grey ? 0 : 2*root)-styled*1.2-volume,z,s:grey?x*.26:s,t:grey?110+.08*y:texY,patch:chart,comb,fade:ends,anchor,
       light:lerp(1,grey ? .9 : .84+.18*tone,ramp(f,.56,1.4))*(1-crown*(.10+.33*(1-part)))};
   }
   // The first few millimetres of height sweep a large radius around
@@ -258,8 +319,8 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
       const z = lerp(side,face,Math.cos(angle))+(lock+lift)*Math.cos(angle)+12*Math.sin(u*6)+wave*10*Math.cos(y*.03+5*u);
       const anchor=ramp(y,327,560);
       // Sample the blonde section below the ear, following strand direction.
-      const tex = 123.5 + 8.5*Math.sin(10.3*turn+.9*sign)+1.2*Math.cos(turn*37);
-      const sourceY = p.study ? 42+16*Math.cos(turn*3.6+v*7) : 418+59*Math.cos(turn*3.6+v*7);
+      const tex = 124 + 7.6*Math.sin(10.3*u+.9*sign)+1.2*Math.cos(u*37);
+      const sourceY = p.study ? 42+12*Math.cos(u*3.6+v*4) : 381+89*v+5*Math.sin(u*4);
       const under=ramp(u,.35,.99);
       // Continue the same angular sections across the part. Each lock
       // leaves the crown along a different path, with no horizontal hair seam.
@@ -278,8 +339,8 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
       return {x:lerp(rootX,sign*x,blend), y:lerp(root.y,y,blend), z:lerp(rootZ,z,blend),
         s:root.s,t:root.t,anchor,
         patch:[p.study ? 80*Math.cos(4*turn+v) : tex,sourceY,rampUV],
-        comb:[lerp(root.comb[0],(sign>0?131:tau*136-131)+sign*(u*105+wave*5*Math.sin(10*u+.02*y)),blend),
-          y,lerp(root.comb[2],rampUV*(.33+.4*under),blend)],
+        comb:[(sign>0?107:tau*136-107)+sign*(u*142+wave*2.4*Math.sin(10*u+.018*y)),
+          y,lerp(root.comb[2],rampUV*(.68+.22*under),blend)],
         light:lerp(root.light,tone,emergence)};
     }
     const sheet = surface(p,mat,'Shoulder waves',108,92,(i,j)=>point(i/108,j/92));
@@ -331,8 +392,11 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
         // leave dark rectangular ends on the temple in a profile view.
         const blend=ramp(t,.044,.31);
         r.light*=lerp(1,g.dye*(1.14-.37*s*s+.107*Math.sin(s*8+t)),blend);
-        r.comb[0]=lerp(r.comb[0],k*45+124*g.root+s*8+Math.sin(g.phase+t*5),blend);
-        r.comb[2]=lerp(r.comb[2],.52+.23*Math.abs(s),blend);
+        // Keep a fibre's coordinate from root to tip. Crossfading the
+        // phase with the cap draws horizontal rings when the values wrap
+        // at the part, particularly on the far side of the head.
+        r.comb[0]=k*45+124*g.root+s*8+Math.sin(g.phase+t*5);
+        r.comb[2]=lerp(r.comb[2],.77+.15*Math.abs(s),blend);
         return r;
       }
       const steps=58, across=10;
@@ -402,7 +466,7 @@ function longHair(p,mat,sample,surface,finish,fibres,rand,scalpAt) {
     const phase=ramp(y,69+drift*.51,260+drift);
     return {x:lerp(root.x+sa*raise,x,blend),y:lerp(root.y,y,blend),z:lerp(root.z+ca*raise,z,blend),
       s:root.s,t:root.t,patch:[lerp(root.patch[0],texX,phase),lerp(root.patch[1],texY,phase),1],
-      comb:[lerp(root.comb[0],a*136+8*wave*Math.sin(13*u+.022*y),phase),y,lerp(root.comb[2],.77,phase)],
+      comb:[lerp(1.225,tau-1.225,u)*136+3*wave*Math.sin(13*u+.022*y),y,lerp(root.comb[2],.77,phase)],
       light:lerp(root.light,light,ramp(y,89,198)),anchor:ramp(y,320,565)};
   }
   finish(surface(p,mat,'Nape',140,65,(i,j)=>nape(i/140,j/65)));
@@ -513,21 +577,86 @@ export function goatee(p, skin) {
     vertexColors:true,side:THREE.DoubleSide,transparent:true,depthWrite:false,opacity:.72,
   }));
   beard.material.forceSinglePass=true;
+  beard.material.onBeforeCompile=strandSamples;
   beard.name='Goatee';
   beard.morphTargetInfluences=skin.morphTargetInfluences;
   return beard;
 }
 
-export function dressPanelHair({p,name,group,mat,skeleton,sample,surface}) {
+// Overlapping sections follow the scalp in 3D. Both edges and the root
+// of a section dive underneath the crown, leaving a rounded, tapered lock
+// in relief. Its finest fibres use the identical guide as the solid volume.
+function shortLayers(p,name,mat,at,surface,finish,rand,paths,fibres) {
+  const pixie=name==='barbara', slick=p.style==='slick', curl=p.style==='curly-short';
+  const count=pixie?56:48;
+  const across=6, down=16, pieces=[], far=[];
+  for(let k=0;k<count;k++) {
+    const side=k%2?1:-1;
+    const fringe=k<16;
+    const phase=tau*rand();
+    const a=fringe ? (k+rand())/16*1.73-.865 :
+      side*(.74+2.27*(k-16+rand())/(count-16));
+    const begin=fringe ? .027+.255*rand() : .069+.36*rand();
+    const end=fringe ? .65+.33*rand() : Math.min(.983,begin+.392+.441*rand());
+    const sweep=fringe ? (pixie?.94:slick?-.16:-.39)*(.36+rand()) : side*(.09+.25*rand());
+    const w=(.052+.098*rand())*(pixie?.83:1);
+    const rise=(fringe?pixie?3.71:7.5:4.7)*(.72+.77*rand())*(slick?.57:1);
+    const tone=.87+.28*rand(), bend=.014+.03*rand();
+    function lock(t,s,fly=0) {
+      const life=Math.sin(Math.PI*t);
+      const roll=phase+t*(curl?16:6);
+      const angle=a+sweep*(t-.33)+bend*Math.sin(roll)
+        +s*w*(.22+.78*life**.58);
+      const v=lerp(begin,end,t);
+      const node=at(angle,v);
+      const high=(1-.84*s*s)*rise*(.97+.17*Math.cos(roll)+.104*Math.sin(9*s+roll));
+      const lift=life**.74*(high+fly)-1.93;
+      const level=ramp(node.y,p.sections[0][0],110);
+      node.x+=lift*Math.sin(angle)*level;
+      node.z+=lift*Math.cos(angle)*(.33+.67*level);
+      node.y-=lift*(1-.89*level);
+      const width=116*w*s;
+      node.comb=[phase*99+width+.95*Math.sin(roll+s),node.y,
+        lerp(node.comb[2],.88,ramp(lift,-.6,4)*(pixie&&fringe?.53:1))];
+      node.light*=lerp(.94,tone*(1.07-.16*s*s),ramp(lift,-2,3));
+      return node;
+    }
+    const patch=surface(p,mat,'Feathered layers',across,down,
+      (i,j)=>lock(j/down,2*i/across-1));
+    pieces.push(patch.geometry);
+    // As in the main cap, the wider cut uses fewer samples on each arc.
+    const start=k*(across+1)*(down+1);
+    for(let j=0;j<down;j+=2) for(let i=0;i<across;i+=2) {
+      const b=start+j*(across+1)+i,c=b+2*(across+1);
+      far.push(b,c,b+2,b+2,c,c+2);
+    }
+    for(let n=0;n<10;n++) {
+      const path=[], s=rand()*1.69-.845, above=.81+rand()**3*5.42;
+      for(let j=0;j<=down;j++) {
+        const t=j/down;
+        path.push(lock(t,s+.133*Math.sin(t*7+phase),above));
+      }
+      paths.push({path,width:.161+.31*rand(),shade:fibres()});
+    }
+  }
+  const geometry=mergeGeometries(pieces);
+  addDistantCut(geometry,far);
+  const hair=new THREE.SkinnedMesh(geometry,mat);
+  hair.name='Feathered layers';
+  hair.castShadow=true;
+  finish(hair);
+}
+
+export function dressPanelHair({p,name,group,mat,shape,skeleton,sample,surface}) {
   if(name==='daymond')return;
   mat=groomMaterial(mat.map,name,p);
-  const {cap,at}=scalp(p,name,sample,surface,mat);
-  if(name!=='kevin')group.add(cap);
+  const {cap,at}=scalp(p,name,sample,surface,mat,shape);
+  if(name!=='kevin') finish(cap);
   let state=7213+p.center;
   const rand=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296);
   const swatches={
     mark:[0x160f0d,0x3a2a24,0x422d22,0x6b5043,0x776155],
-    kevin:[0x6d645e,0x93918f,0xb3b1b0,0xb6b1ae,0xe0d9cf],
+    kevin:[0x51473f,0x897f76,0xaaa7a2,0x989493,0xe0d9cf],
     barbara:[0x554131,0xa38967,0xe6cda8,0x846749,0xcdad82],
     lori:[0x654632,0xc3a57b,0xefd3af,0x976f49,0xdfc49e],
   }[name] || [0x1b1110,0x412b21,0x584035,0x61463c,0x774d38];
@@ -536,14 +665,15 @@ export function dressPanelHair({p,name,group,mat,skeleton,sample,surface}) {
     return p.study ? tone.map((x,i)=>x*p.hairTint[i]) : tone;
   };
   const fine=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:name==='lori'?.27:.36,depthWrite:false});
+  fine.onBeforeCompile=strandSamples;
   const grey=name==='kevin';
   const paths=[];
   // Short swept silver hairs above the temples, with a diffuse receding
   // edge. The skull remains visible through the sparse points at the top.
   if(grey) for (const side of [-1,1]) {
-    for(let i=0;i<560;i++) {
-      const u=rand(),start=1.18+rand()*.415+.16*(1-u);
-      const length=.07+.23*rand();
+    for(let i=0;i<820;i++) {
+      const u=rand(),start=1.146+rand()*.512+.141*(1-u);
+      const length=.077+.19*rand();
       const y0=76+104*u+rand()**2*12,fall=19+26*rand();
       const height=1.4+rand()**3*5.5;
       const path=[];
@@ -555,19 +685,22 @@ export function dressPanelHair({p,name,group,mat,skeleton,sample,surface}) {
         path.push({x:((side===1?r:l)+lift)*Math.sin(a),y,
           z:atSide+((Math.cos(a)>0?front-atSide:atSide-back)+lift)*Math.cos(a)});
       }
-      paths.push({path,width:.18+.53*rand(),shade:fibres()});
+      paths.push({path,width:.14+.34*rand(),shade:fibres()});
     }
   }
-  for(let i=0;i<(grey?2290:1150);i++){
+  for(let i=0;i<(grey?3050:1050);i++){
     const angle=(grey?1.33:0)+rand()*(grey?1.81:Math.PI);
     const sign=rand()>.5?1:-1;
-    const start=grey ? .72*rand()**1.07 : .04+rand()*.87;
-    const length=Math.min(1-start,(grey?.23:.15)+rand()*.46);
+    const start=grey ? .87*rand()**1.12 : .04+rand()*.87;
+    const length=Math.min(1-start,grey?.088+.301*rand():.15+rand()*.46);
     const lift=grey?.6+2.9*rand()**3:1.6+6.1*rand()**3;
     const path=[];
-    for(let j=0;j<=10;j++) {
-      const t=j/10, v=start+t*length;
-      const a=angle*sign + (grey?sign*.099:name==='barbara'?.29:name==='mark'?-.29:sign*.18)*t;
+    const direction=grey ? sign*(.06+.115*rand()+.054*Math.sin(6*angle+start*4))
+      : name==='barbara'?.29:name==='mark'?-.29:sign*.18;
+    const steps=grey?7:10;
+    for(let j=0;j<=steps;j++) {
+      const t=j/steps, v=start+t*length;
+      const a=angle*sign+direction*t+(grey?.009*Math.sin(angle*4+t*6):0);
       const node=at(a,v);
       const bulge=Math.sin(t*Math.PI)*lift;
       node.x+=Math.sin(a)*bulge;
@@ -575,7 +708,7 @@ export function dressPanelHair({p,name,group,mat,skeleton,sample,surface}) {
       node.z+=Math.cos(a)*bulge;
       path.push(node);
     }
-    paths.push({path,width:grey?.19+rand()*.45:.14+.4*rand(),shade:fibres()});
+    paths.push({path,width:grey?.15+rand()*.39:.14+.4*rand(),shade:fibres()});
   }
   if (!grey && name!=="lori") {
     for(let i=0;i<620;i++) {
@@ -661,7 +794,8 @@ export function dressPanelHair({p,name,group,mat,skeleton,sample,surface}) {
       paths.push({path,width:.16+.33*rand(),shade:fibres()});
     }
   }
-  group.add(wisps(p,paths,fine));
+  if(croppedCut && p.style!=='buzz') shortLayers(p,name,mat,at,surface,finish,rand,paths,fibres);
+  finish(wisps(p,paths,fine,true));
   function finish(mesh) {
     mesh.bind(skeleton,new THREE.Matrix4());
     mesh.frustumCulled=false;

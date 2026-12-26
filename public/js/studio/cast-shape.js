@@ -67,20 +67,25 @@ export function canthus(p,x) {
 function nasalRelief(p,x,y) {
   const [tip,wing,reach]=p.nose;
   const [root,convexity,radius,flare,drift]=p.profile;
+  const [turn,septum,roll]=p.nasalBase || [.11,9.25,2.35];
   const dy=y-tip, t=(y-p.eyeLine)/(tip-p.eyeLine);
   const axis=x-drift*ramp(t,-.18,.94), a=Math.abs(axis);
   // The bony bridge ends above the tip. The two lobules sit on top of
   // the cartilage, with a short curved return below and a separate septum.
-  const bridge=root*ramp(t,-.62,-.06)+(reach*.636-root)*ramp(t,-.05,1.04)
+  const bridge=root*ramp(t,-.62,-.06)+(reach*.575-root)*ramp(t,-.05,.92)
     +convexity*gaussian(t-.44,.32);
   const span=lerp(17.7,wing*.55,ramp(t,0,.96))+2.9*gaussian(t-.05,.28);
-  const dorsum=bridge*gaussian(axis,span)*(1-ramp(dy,-6,26));
-  const tipPad=(reach*.166+2.3)*gaussian(a-3.4,radius)*gaussian(dy-2,radius*1.12);
-  const columella=9.4*gaussian(axis,8.2)*gaussian(dy-15,10.7);
-  const ala=flare*gaussian(a-.71*wing,.292*wing)*gaussian(dy-8,12.3);
-  const sill=.53*wing+.22*(dy-12);
-  const nostril=6.7*gaussian(a-sill,wing*.166)*gaussian(dy-13+.17*(a-sill),4.1);
-  const crease=2.6*gaussian(a-wing+.013*(dy-7)**2,wing*.132)*gaussian(dy-9,13);
+  const u=dy-turn;
+  const turnUnder=.5-.5*Math.tanh((u-10.35)/(4.37+.168*radius));
+  const dorsum=bridge*gaussian(axis,span)*turnUnder;
+  const tipPad=(reach*.164+3.1)*gaussian(a-3.4,radius)*gaussian(u-2.4,radius*.754);
+  const columella=septum*gaussian(axis,9.8)*gaussian(u-16,8.76);
+  const sill=.564*wing+.23*(dy-12);
+  const floor=dy-12+.16*(a-sill)-.025*(a-sill)**2;
+  const ala=flare*gaussian(a-.723*wing,.314*wing)*gaussian(dy-7.2,11.8)
+    +roll*gaussian(a-sill,.249*wing)*gaussian(floor+4,4.5);
+  const nostril=7.2*gaussian(a-sill,wing*.181)*gaussian(floor,3.73);
+  const crease=2.36*gaussian(a-wing+.013*(dy-7)**2,wing*.132)*gaussian(dy-9,13);
   return dorsum+tipPad+columella+ala-nostril-crease;
 }
 
@@ -116,9 +121,9 @@ function relief(p,x,y,z,lid,mouth) {
   const bow=gaussian(a-11,7), centre=gaussian(x,8);
   // Paired peaks and a central tubercle on the upper lip. The fuller
   // lower lip rolls back into the labiomental fold before the chin.
-  const peaks=upper*(1+.16*bow+.12*centre)*gaussian(lip+top*(.41+.17*bow),top*.62);
-  const bolsters=lower*(1+.156*gaussian(a-13,11))*gaussian(lip-bottom*.42,bottom*.546);
-  z += 7.45*muzzle+weight*(peaks+bolsters-3.55*gaussian(lip,2.42));
+  const peaks=upper*(1+.16*bow+.12*centre)*gaussian(lip+top*(.45+.17*bow),top*.7);
+  const bolsters=lower*(1+.156*gaussian(a-13,11))*gaussian(lip-bottom*.46,bottom*.622);
+  z += 7.45*muzzle+weight*(peaks+bolsters-2.95*gaussian(lip,2.87));
   z -= 4.2*gaussian(Math.abs(f)-1,.24)*gaussian(lip,10);
   z -= 3.1*gaussian(x,32)*gaussian(lip-bottom-6,10);
   z += (2.7*bow-1.1*centre)*gaussian(lip+top+8,13);
@@ -246,7 +251,7 @@ export function sampleGrid(p, mapped, hairMaterial, name, cols, rows, sample, an
     uv[2*k]=clamp(p.center+s,p.span[0],p.span[1])/width;
     uv[2*k+1]=1-clamp(t,14,height-15)/height;
     if(p.study && mapped) {
-      const hair = name==='Shoulder waves' || name==='Nape' || name==='Chignon';
+      const hair = hairMaterial && name!=='Crown';
       const crown = name==='Crown' ? Math.max(1-ramp(y,77,95),ramp(Math.abs(x),99,128)) : 0;
       const beard = name==='Sculpted head' && p.beard ? ramp(y,342-54*ramp(Math.abs(x),75,110),373-67*ramp(Math.abs(x),75,110)) * ramp(Math.abs(x)+Math.max(0,y-346)*1.75,63,94) : 0;
       const hairline = name==='Sculpted head' ? 1-ramp(y,73,88) : 0;
@@ -369,13 +374,14 @@ function cervicalPoint(p,fit,a,q,rim) {
   const contact = .112*gaussian(v-(open?.52:.66),.066)+.285*band;
   // Blend a second patch from the jaw into the neck. The under-chin
   // occlusion fades down the sternocleidomastoid to the clavicle.
-  const throat = lerp(.30,1.14,ramp(v,.27,open?.50:.71))+.45*plane-.03*flared-contact;
-  const nape = .69-.17*gaussian(y-p.eyeLine-142,42)+.07*ramp(v,.32,.53)-.13*ramp(v,.51,.65)+.06*muscle;
+  const throat = lerp(.30+.19*ramp(Math.abs(a),.72,1.73),1.14,ramp(v,.27,open?.50:.71))
+    +.45*plane-.03*flared-contact;
+  const nape = .69-.083*gaussian(y-p.eyeLine-142,42)+.07*ramp(v,.32,.53)-.13*ramp(v,.51,.65)+.06*muscle;
   const patch = cheekPatch(p,x,y,z,(open?.58:.36)+.21*ramp(Math.abs(a),.18,1.2));
   const [px,py] = sidePatch(p,a,x,y,z);
   const mix = lerp(patch[2],1,behind);
 
-  const drift=ramp(dist,0,39);
+  const drift=ramp(dist,0,39+26*behind);
   const blend=(u,v)=>lerp(u,v,drift);
   const light=blend(rim.light,lerp(throat,nape,rear));
   const collarY=p.eyeLine+(.011+(rise+height*(.47-level))/sy)*1000/p.mm;
@@ -397,8 +403,28 @@ function longitude(p,a,chin) {
   const start=lerp(p.eyeLine+17,p.lips[3][4]+17,ramp(c,.15,.78));
   const across=.66*p.neck+40;
   const z=-9+c*(c>0?131:p.neck*.58+62);
+  let occiput;
+  if(c<0) {
+    // On a narrow neck the last face sections are already inside the
+    // neck radius. Fit one tangent-continuous arc from the skull to the
+    // nape, avoiding a hollow followed by a second bump under the hair.
+    const from=p.eyeLine-35;
+    const back=y=>{
+      const [,,,side,rear]=section(p.sections,y);
+      return side+(side-rear)*c;
+    };
+    const initial=back(from),span=end-from;
+    const incoming=span*(back(from+1)-back(from-1))*.5;
+    const outgoing=span*(.24-.16*c);
+    occiput=(base,depth)=>{
+      if(base<=from) return depth;
+      const t=(base-from)/span;
+      const curve=lerp(initial,z,t*t*(3-2*t))+t*(1-t)*((1-t)*incoming-t*outgoing);
+      return lerp(depth,curve,ramp(-c,.05,.65));
+    };
+  }
   return {a,u,c,start,end,compress:Math.min(.64,(chin-end)/(end-start)),
-    x:u*across,z};
+    x:u*across,z,occiput};
 }
 
 export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) {
@@ -461,7 +487,8 @@ export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) 
     const contour=columns[i].z+(cos>0
       ? cos*mental*(1-Math.exp(-drop/16.5))+.19*cos*(1-cos)*drop
       : cos*.68*drop);
-    const z=lerp(faceZ,contour,ramp(arc,.35+.06*cos,.96));
+    const depth=lerp(faceZ,contour,ramp(arc,.35+.06*cos,.96));
+    const z=cos<0 ? columns[i].occiput(base,depth) : depth;
     // Shared cheek vertices must keep identical deltas beyond the
     // measured lip corners, even where the rim slopes down into a fold.
     const topLip = j<=upper || (j===upper+1 && Math.abs(mouth.f)>=1);
