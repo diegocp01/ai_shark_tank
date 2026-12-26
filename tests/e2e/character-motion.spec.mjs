@@ -495,7 +495,12 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
           gripError=Math.max(gripError,wrist.distanceTo(goal));
         }
       }
-      return {name,rest,open,contact,fingertips,raised,spread,closed,turns,exchange,stretch,gripError,chinDrift,detail,cornerGap,beard,
+      const {morphTargetDictionary:poses,morphTargetInfluences:weights}=hands[1];
+      const grip={clasp:weights[poses.handshake],write:weights[poses.write],invalid:Object.hasOwn(weights,'undefined')};
+      actor.setHandshake(false);
+      actor.update(.033,10,true);
+      grip.released=weights[poses.handshake];
+      return {name,rest,open,contact,fingertips,raised,spread,closed,turns,exchange,stretch,gripError,grip,chinDrift,detail,cornerGap,beard,
         joints:hands.map(m=>m.skeleton.bones.length)};
     }));
   }, SHARK_PROFILES.map(s => s.look));
@@ -503,6 +508,10 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
     for(const gap of r.fingertips) expect(Math.abs(gap),'steeple at the midline').toBeLessThan(.001);
     expect(r.stretch,r.name+' upper arm and forearm lengths').toBeLessThan(1e-6);
     expect(r.gripError,r.name+' handshake during the pump').toBeLessThan(.001);
+    expect(r.grip.invalid,r.name+' all finger targets are named').toBe(false);
+    expect(r.grip.clasp,r.name+' wraps fingers around the other palm').toBe(1);
+    expect(r.grip.released,r.name+' releases the grip').toBe(0);
+    if(r.name==='mark')expect(r.grip.write).toBe(0);
     expect(r.chinDrift,r.name+' hand follows jaw through a head turn').toBeLessThan(.001);
     expect(r.detail.distant).toBeLessThan(r.detail.full*.32);
     expect(r.detail.inWide).toBe(r.open);

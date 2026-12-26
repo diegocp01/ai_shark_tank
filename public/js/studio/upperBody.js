@@ -622,7 +622,11 @@ export async function fitHands(palms, skin, look, stillNeeded) {
     const writer=(look.model==='mark'||look.portrait==='mark') && palm.side===-1;
     const geometry=handPattern(writer ? writingHand(source) : source.geometry);
     const hand = new THREE.SkinnedMesh(geometry, complexion);
-    if(!writer) hand.morphTargetDictionary={...source.morphTargetDictionary};
+    // GLTFLoader gives the pose names to the mesh, not its vertex buffers.
+    // Cloning the writer's pattern otherwise leaves numeric keys for every
+    // gesture except "write" and a permanently extended hand at the deal.
+    hand.morphTargetDictionary={...source.morphTargetDictionary};
+    if(writer) hand.morphTargetDictionary.write=geometry.morphAttributes.position.length-1;
     hand.name = "Anatomical " + source.name;
     hand.castShadow = hand.receiveShadow = true;
     hand.frustumCulled = false;
