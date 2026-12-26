@@ -101,24 +101,31 @@ export function shadeHand(shader, points, own) {
   ` + shader.vertexShader.replace('#include <project_vertex>',`
     #include <project_vertex>
     vec3 handPos=(modelMatrix*vec4(transformed,1.)).xyz;
+    vec3 outward=inverseTransformDirection(transformedNormal,viewMatrix);
     float shade=padLight(handPos,opposite[0],opposite[1],.023);
+    float contact=0.;
     if(distance(handPos,opposite[1]) < .165) {
       shade=min(shade,padLight(handPos,opposite[2],opposite[3],.016));
-      shade=min(shade,padLight(handPos,opposite[4],opposite[5],.0115));
-      for(int j=6;j<14;j+=2) {
-        shade=min(shade,padLight(handPos,opposite[j],opposite[j+1],.0095));
+      // The palm centre can be behind the skin while a thumb rests on
+      // top. Test the local tangent at the closest pad on each finger.
+      for(int j=4;j<14;j+=2) {
+        float radius=j==4?.014:.0107;
+        float light=padLight(handPos,opposite[j],opposite[j+1],radius);
+        shade=min(shade,light);
+        vec3 toward=opposite[j+1]-handPos;
+        float side=dot(outward,toward)/max(.00001,length(toward));
+        contact=max(contact,(1.-light)*smoothstep(-.09,.53,side));
       }
     }
     // An overlying finger occludes the palm underneath, with less
     // darkening on the back of the finger that faces the studio lights.
-    vec3 outward=inverseTransformDirection(transformedNormal,viewMatrix);
     float side=dot(outward,normalize(opposite[1]-handPos+vec3(.00001)));
     float fold=0.;
     for(int j=4;j<14;j+=2) {
       fold=max(fold,betweenFingers(handPos,outward,digits[j],digits[j+1],j==4?.011:.0086));
     }
     handShade=mix(.51,.21,smoothstep(-.69,.49,side))*(1.-shade)+shade;
-    handShade*=1.-.46*fold;
+    handShade*=(1.-.53*fold)*(1.-.54*contact);
   `);
 }
 

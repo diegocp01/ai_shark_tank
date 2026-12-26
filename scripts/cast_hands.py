@@ -135,9 +135,10 @@ def fit_handshake(initial, rest, bends, quads, x, y, z, thumb, rays, base, end):
     pose[:,2] += 2.4*bell(y-31,29)*ease(-z,1,10)*bell(x+8,20)
     station = (y-base)/(end-base)
     hinge = bell(station-.46,.246)*finger
-    pose[:,:2] += hinge[:,None]*(rays.T @ [[-5,-1],[-4,2],[-4,5],[0,3]])
+    pose[:,:2] += hinge[:,None]*(rays.T @ [[-6.54,-3.7],[-5.4,1.3],[-4.5,4.6],[.67,3.5]])
+    pose[:,0] += .96*rays[0]*bell(station-.115,.226)
     tip = ease(station,.53,.97)*finger
-    pose += tip[:,None]*(rays.T @ [[-2,-1,-.6],[5,2.8,2.2],[1,2,2.1],[-2,0,-.8]])
+    pose += tip[:,None]*(rays.T @ [[-3.25,-1.7,-.3],[5,2.8,2.2],[.76,2,2.1],[-.94,0,-.8]])
 
     # Ease the skin between the base of the thumb and the wrist using
     # neighbours along the original quad loops. Leave the nail and the
@@ -146,10 +147,10 @@ def fit_handshake(initial, rest, bends, quads, x, y, z, thumb, rays, base, end):
     count = np.maximum(1,np.bincount(a,minlength=len(pose)))[:,None]
     mask = ease(x,-16,14)*(1-ease(y,49,69))*ease(z,-12,4)*ease(y,-13,10)
 
-    def fair(rounds):
+    def fair(rounds, region=mask):
         for _ in range(rounds):
             total = np.stack([np.bincount(a, weights=p[b], minlength=len(pose)) for p in pose.T], axis=1)
-            pose[:] += .44*mask[:,None]*(total/count-pose)
+            pose[:] += .44*region[:,None]*(total/count-pose)
 
     fair(42)
     along, up, out = pose.T
@@ -165,6 +166,46 @@ def fit_handshake(initial, rest, bends, quads, x, y, z, thumb, rays, base, end):
     pose[:,0] -= 3*root*bell(y-35,18)*ease(-out,0,22)
     pose[:,2] -= 4.1*root*bell(y-36,14)
     fair(6)
+
+    # In opposition the thumb rolls down with the thenar pad. Keep the
+    # first joint full but bring the proximal pad to the other index.
+    oppose = ease(x,15,33)*ease(z,4,21)*bell(y-43,15)*ease(y,5,25)
+    pose[:,1] -= oppose*(6.9 - 2.5*ease(up,31,43))
+    pose[:,2] += 2.4*oppose
+    pad_side = root*ease(-out,9,32)*bell(y-38,19)
+    pose[:,1] -= 4.9*pad_side*ease(-up,-34,-8)
+    pose[:,2] -= 4.2*pad_side
+    fair(5)
+
+    # A bent distal phalanx is thick on the nail side and flattened
+    # against the other hand on the inside. Round the tip without
+    # pulling the contact patch away from the other palm.
+    cushion = ease(station,.44,.88)*finger
+    dorsal = 1-ease(z,3.,12.)
+    fair(18,cushion*(.15+.85*dorsal))
+    p, q, r, s = pose[quads].transpose(1,0,2)
+    direction = np.zeros_like(pose)
+    np.add.at(direction, a, np.repeat(np.cross(r-p,s-q),4,axis=0))
+    outer = unit(direction)
+    # Soft tissue bulges away from the compressed side. Preserve the
+    # knuckle line where the crease runs across the finger.
+    thickness = 2.54*cushion*dorsal*ease(-outer[:,2],-.2,.65)
+    pose += outer*thickness[:,None]
+    pose[:,1] -= 3.*ease(station,.80,.97)*dorsal*ease(outer[:,1],.2,.72)*finger
+    fair(5,cushion*dorsal)
+
+    # Curl into the soft tissue around each fingertip. Foreshorten the
+    # last segment about the nail bed, keeping the width of the pad.
+    def centre_at(ray,t):
+        return np.average(pose,axis=0,weights=ray*finger*bell(station-t,.048))
+
+    for ray, compression in zip(rays,(.32,.79,.78,.68)):
+        base_joint, end_joint = centre_at(ray,.704), centre_at(ray,.955)
+        tangent = end_joint-base_joint
+        tangent /= np.linalg.norm(tangent)
+        delta = pose-(.51*base_joint+.49*end_joint)
+        axial = (delta@tangent)[:,None]*tangent
+        pose += (compression*ray*cushion)[:,None]*(.216*delta-.54*axial)
 
     # The two mirrored palms share a contact surface that turns from
     # the heel of the hand into the saddle between thumb and index.
@@ -185,8 +226,8 @@ def fit_handshake(initial, rest, bends, quads, x, y, z, thumb, rays, base, end):
     # Seat the pads against the partner. Each row describes the resting
     # offset and response to relative span and the two width/length ratios.
     # Distances are along the local skin normal, in millimetres.
-    loads = np.array([[-.74,1.89,.42,-.39],[.32,-.83,.91,.07],
-                      [-.05,2.05,.19,.17],[-1.99,2.62,.15,.62]])
+    loads = np.array([[.13,1.74,.46,-.42],[-1.11,.12,.74,.09],
+                      [-.13,1.71,.44,.08],[-2.94,2.29,-.2,-.42]])
     normals = np.array([[.46,-.46,-.74],[.22,-.74,-.64],
                         [.14,-.71,-.69],[.47,-.74,-.46]])
     pressure = np.einsum('is,ij,ik,k->skj', loads, normals, rays, ease(station,.53,.89)*finger)
@@ -194,7 +235,12 @@ def fit_handshake(initial, rest, bends, quads, x, y, z, thumb, rays, base, end):
     distal = ease(y,62,77)
     support = pad_load[:,0,None]*distal + pad_load[:,1,None]*(1-distal)
     slope = np.column_stack((-.31-.23*(1-distal), .27+.48*(1-distal), -.92+.47*(1-distal)))
-    pad_mask = ease(x,21,34)*ease(z,6,16)*ease(y,32,53)
+    thumb_end = 1-ease(y,85,96)
+    pad_mask = ease(x,21,34)*ease(z,6,16)*ease(y,32,53)*thumb_end
+    # Cushion the palmar side of the thumb while the nail stays rigid.
+    soft = 1-ease(x,41,47)
+    support[0] += soft*(.72*distal-1.84*(1-distal))
+    support[1] += soft*(.36*distal-3.9*(1-distal))
     pressure += support[:,:,None]*pad_mask[:,None]*slope
     # Scale the web towards the mean size of both partners without
     # shrinking the outer hand. The three coefficients come from the
@@ -209,7 +255,7 @@ def fit_handshake(initial, rest, bends, quads, x, y, z, thumb, rays, base, end):
     shapes = .001*pressure @ axes
     shapes[0] = initial + ease(y,-13,2)[:,None]*(shapes[0]-initial)
     # Preserve the independent changes of bend at the finger joints.
-    shapes[1:] += bends*(1-ease(x,22,29)*ease(z,6,11)*ease(y,28,42))[:,None]
+    shapes[1:] += bends*(1-ease(x,22,29)*ease(z,6,11)*ease(y,28,42)*thumb_end)[:,None]
     # A half-open hand crosses the space between the two people. Its
     # fingers pass beside the other hand. The thumb comes down last.
     offered = rest*1000 @ axes.T + origin
@@ -226,6 +272,7 @@ def fit_handshake(initial, rest, bends, quads, x, y, z, thumb, rays, base, end):
     fan = ease(y,base-7,end-3)*finger
     web = ease(x,7,23)*ease(z,0,11)*bell(y-54,10)
     offered += fan[:,None]*[3,-16,-3] + web[:,None]*[-3,8,-3]
+    offered[:,0] += 3.7*rays[0]*bell(station-.25,.32)
     return shapes, .001*(offered-origin) @ axes
 
 
@@ -245,7 +292,9 @@ def hand_patterns(source, side):
     weights /= np.maximum(1e-40,weights.sum(axis=0))
     knuckle, base, tip, end = rays.T @ weights
     centre = (centres*weights).sum(axis=0)
-    thumb = ease(x,23,35)*ease(z,10,20)
+    # The folded index passes the thumb in projection. End the thumb
+    # weights at its own tip so neither digit pulls the other into a point.
+    thumb = ease(x,23,35)*ease(z,10,20)*(1-ease(y,85,96))
     fingers = 1-thumb
     long = ease(y,base-5,end-6)*fingers
     pad = ease(y,base+1,base+19)*fingers
