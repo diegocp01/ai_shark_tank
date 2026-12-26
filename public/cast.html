@@ -29,10 +29,15 @@
         <button data-frame="standing" aria-pressed="false">Full body</button>
         <button data-frame="seated" aria-pressed="false">Seated</button>
         <button data-frame="hands" aria-pressed="false">Hands</button>
+        <button data-frame="deal" aria-pressed="false">Deal</button>
       </div>
     </div>
     <section aria-label="Animated 3D cast">
       <div id="portrait"></div>
+      <label id="partner" hidden>
+        <span>Founder</span>
+        <select id="founder" aria-label="Founder"></select>
+      </label>
       <nav aria-label="Sharks">
         <span><button data-actor="barbara">Barbara<span> Corcoran</span></button></span>
         <span><button data-actor="kevin">Kevin<span> O’Leary</span></button></span>
@@ -56,6 +61,11 @@
         <button data-gesture="rest" aria-pressed="true">Rest</button>
         <button data-gesture="question" aria-pressed="false">Ask</button>
         <button data-gesture="offer" aria-pressed="false">Offer</button>
+      </div>
+      <div id="deal" class="control" role="group" aria-label="Handshake" hidden>
+        <button data-detail="pair" aria-pressed="true">Pair</button>
+        <button data-detail="grip" aria-pressed="false">Grip</button>
+        <button id="replay" aria-label="Replay handshake"></button>
       </div>
       <div class="right">
         <button type="button" id="quarter" title="Three-quarter view" aria-pressed="false">45°</button>

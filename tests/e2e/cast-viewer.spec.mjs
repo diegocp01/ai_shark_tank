@@ -101,3 +101,61 @@ test("the cast viewer uses the episode meshes for faces, seated and standing vie
   expect(posts).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("a deal opens with Mark first, changes partners, replays and releases the actors for other poses", async ({page}) => {
+  const requests = [], errors = [];
+  page.on("request", r => { if (r.method() !== "GET") requests.push(r.method()+" "+new URL(r.url()).pathname); });
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", m => { if (m.type() === "error") errors.push(m.text().slice(0,360)); });
+  const button = name => page.getByRole("button", {name,exact:true});
+  const image = () => page.locator("#portrait canvas").screenshot();
+  const ready = () => expect(page.locator("#status")).toBeEmpty({timeout:20000});
+  // Loading Mark's writing hand before a founder used to leave the
+  // second right hand with no skin weights and abort the first render.
+  await page.goto("/cast.html?frame=deal#mark");
+  await ready();
+  await expect(page.getByRole("heading")).toHaveText("Mark Cuban");
+  await expect(button("Pair")).toHaveAttribute("aria-pressed","true");
+  const pair = await image();
+  await button("Grip").click();
+  const close = await image();
+  expect(close.equals(pair),"the close-up changes the framing").toBe(false);
+  await button("Reverse").click();
+  expect((await image()).equals(close),"opposite thumb is visible").toBe(false);
+  await button("Reset view").click();
+  await button("Replay handshake").click();
+  await button("Pause handshake").click();
+  await button("Resume handshake").click();
+  await expect(button("Replay handshake")).toBeVisible({timeout:18000});
+  await button("Reset view").click();
+  await page.getByRole("combobox",{name:"Founder"}).selectOption({label:"Priya"});
+  await ready();
+  await page.locator("[data-actor=lori]").click();
+  await ready();
+  await button("45°").click();
+  expect(new URL(page.url()).searchParams.get("detail")).toBe("grip");
+  expect(new URL(page.url()).searchParams.get("pitch")).not.toBe("barklight");
+  await page.reload();
+  await ready();
+  await expect(page.getByRole("heading")).toHaveText("Lori Greiner");
+  await expect(page.locator("#founder option:checked")).toHaveText("Priya");
+  await expect(button("Grip")).toHaveAttribute("aria-pressed","true");
+  await expect(button("45°")).toHaveAttribute("aria-pressed","true");
+  await page.setViewportSize({width:320,height:568});
+  for (const name of ["Deal","Pair","Grip","Replay handshake","Reverse","Reset view"]) {
+    await expect(button(name)).toBeInViewport({ratio:.98});
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await button("Face").click();
+  await expect(page.locator("main")).toHaveAttribute("data-frame","portrait");
+  await expect(page.locator("#partner")).toBeHidden();
+  expect(new URL(page.url()).searchParams.has("detail")).toBe(false);
+  await button("All five").click();
+  await expect(page.locator("main")).toHaveAttribute("data-layout","lineup");
+  await button("Deal").click();
+  await expect(page.getByRole("heading")).toHaveText("Mark Cuban");
+  await button("All five").click();
+  await expect(page.locator("main")).toHaveAttribute("data-frame","portrait");
+  expect(requests).toEqual([]);
+  expect(errors).toEqual([]);
+});

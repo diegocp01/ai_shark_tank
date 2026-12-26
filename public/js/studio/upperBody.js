@@ -641,7 +641,10 @@ function handSkin(skin,look,other,own) {
 // joint scales, material and independent expression weights. Sharing
 // the pattern lets the GPU keep just one copy of each hand's shape data.
 function handPattern(geometry) {
-  if (geometry.userData.sharedPattern) return geometry;
+  // A cloned BufferGeometry can share userData with its source. Check
+  // the actual buffers so loading the writer first can't mark the
+  // founder's unbound right hand as already skinned.
+  if (geometry.hasAttribute("skinIndex") && geometry.hasAttribute("skinWeight")) return geometry;
   const {position}=geometry.attributes;
   const indices=new Uint16Array(position.count*4);
   const weights=new Float32Array(position.count*4);
@@ -654,7 +657,6 @@ function handPattern(geometry) {
   }
   geometry.setAttribute("skinIndex",new THREE.BufferAttribute(indices,4));
   geometry.setAttribute("skinWeight",new THREE.BufferAttribute(weights,4));
-  geometry.userData.sharedPattern=true;
   return geometry;
 }
 
@@ -663,7 +665,6 @@ function handPattern(geometry) {
 // Keep this local to the writer so no shared hand or handshake is edited.
 function writingHand(source) {
   const g=source.geometry.clone();
-  g.userData.sharedPattern=false;
   const {pinch,grip}=source.morphTargetDictionary;
   const p=g.attributes.position;
   for (const key of ['position','normal']) {
@@ -695,7 +696,8 @@ export async function fitHands(palms, skin, look, stillNeeded) {
     const source = pieces.find(piece => piece.name === (palm.side > 0 ? "HandL" : "HandR"));
     if (!source) continue;
     const writer=(look.model==='mark'||look.portrait==='mark') && palm.side===-1;
-    const geometry=handPattern(writer ? writingHand(source) : source.geometry);
+    const pattern=handPattern(source.geometry);
+    const geometry=writer ? writingHand(source) : pattern;
     const hand = new THREE.SkinnedMesh(geometry, complexion);
     // GLTFLoader gives the pose names to the mesh, not its vertex buffers.
     // Cloning the writer's pattern otherwise leaves numeric keys for every
