@@ -1,5 +1,30 @@
 import { expect, test } from "./fixtures.mjs";
 
+test("high quality keeps the current cast when following portrait links in the same tab", async ({page}) => {
+  const models = new Set();
+  page.on("request",req => {
+    const path = new URL(req.url()).pathname;
+    if(path.startsWith("/models/")) models.add(path);
+  });
+  const view="/cast.html?quality=high&angle=-45&expression=smile";
+  await page.goto(view+"#kevin");
+  const title=page.getByRole("heading");
+  await expect(title).toHaveText("Kevin O’Leary",{timeout:20000});
+  await expect(page.getByRole("button",{name:"Hands"})).toBeVisible();
+  await page.goto(view+"#mark");
+  await expect(title).toHaveText("Mark Cuban");
+  await expect(page.locator("#quarter")).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("button",{name:"Smile"})).toHaveAttribute("aria-pressed","true");
+  await page.goBack();
+  await expect(title).toHaveText("Kevin O’Leary");
+  expect(models.has("/models/cast/lineup.png")).toBe(true);
+  expect([...models].filter(path=>path.endsWith("-rigged.glb"))).toEqual([]);
+  await page.goto("/cast.html?archive=blender#kevin");
+  await expect(page.locator("header")).toContainText("Blender archive");
+  await expect(page.locator("#status")).toBeEmpty({timeout:20000});
+  expect(models.has("/models/kevin/kevin-rigged.glb")).toBe(true);
+});
+
 test("the cast viewer uses the episode meshes for faces, seated and standing views", async ({page}) => {
   const posts = [], errors = [], files = new Set();
   page.on("request", req => {

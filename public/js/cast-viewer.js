@@ -21,9 +21,14 @@ const modes = [...document.querySelectorAll("[data-mode]")];
 const gestures = [...document.querySelectorAll("[data-gesture]")];
 const frames = [...document.querySelectorAll("button[data-frame]")];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const options = new URLSearchParams(location.search);
-const archive = options.get("quality") === "high";
-if (archive) document.querySelector("button[data-frame=hands]").hidden = true;
+// Quality is a renderer preference everywhere in the studio. Only an
+// explicit archive link should replace the current cast with legacy rigs.
+const archive = new URLSearchParams(location.search).get("archive") === "blender";
+if (archive) {
+  document.querySelector("button[data-frame=hands]").hidden = true;
+  document.querySelector("header > span").textContent = "Blender archive";
+  document.title = "Blender archive · AI Shark Tank";
+}
 
 async function start() {
   const response = await fetch("/api/config");
@@ -69,10 +74,7 @@ async function start() {
   const cache = new Map();
   const clock = new THREE.Clock();
   let visible = [], selected = null;
-  let mode = modes.find(b=>b.dataset.mode===options.get("expression"))?.dataset.mode || "neutral";
-  let degrees = THREE.MathUtils.clamp(Math.round(Number(options.get("angle")) || 0),-180,180);
-  let frame = frames.find(b => !b.hidden && b.dataset.frame === options.get("frame"))?.dataset.frame || "portrait";
-  let gesture = gestures.find(b => b.dataset.gesture === options.get("gesture"))?.dataset.gesture || "rest";
+  let mode, degrees, frame, gesture;
   let serial = 0, lastFrame = -1, dirty = true, windows = [];
   const target = new THREE.Vector3();
 
@@ -238,8 +240,19 @@ async function start() {
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && selected) select();
   });
-  const initial = actors.find(b => "#" + b.dataset.actor === location.hash);
-  await select(initial || (archive && !location.hash ? actors[0] : null));
+  function openLink() {
+    const options = new URLSearchParams(location.search);
+    mode = modes.find(b=>b.dataset.mode===options.get("expression"))?.dataset.mode || "neutral";
+    degrees = THREE.MathUtils.clamp(Math.round(Number(options.get("angle")) || 0),-180,180);
+    frame = frames.find(b => !b.hidden && b.dataset.frame === options.get("frame"))?.dataset.frame || "portrait";
+    gesture = gestures.find(b => b.dataset.gesture === options.get("gesture"))?.dataset.gesture || "rest";
+    const actor = actors.find(b => "#" + b.dataset.actor === location.hash);
+    return select(actor || (archive && !location.hash ? actors[0] : null));
+  }
+  // Opening an adjacent portrait in an existing tab only changes the
+  // fragment. The browser does not reload the module in that case.
+  window.addEventListener("hashchange",openLink);
+  await openLink();
 
   function aim({person, id, original, detail}, aspect, height) {
     const label = (selected ? actors[0] : null)?.clientHeight || (height < 340 ? 40 : 60);
@@ -247,7 +260,7 @@ async function start() {
     const tilt = Math.abs(Math.sin(orbit.getAzimuthalAngle()));
     let span;
     if (frame === "portrait") {
-      span = Math.max(.305/(1-room), (.178 + .067*tilt)/aspect);
+      span = Math.max(.305/(1-room), (.178 + .076*tilt)/aspect);
       if (original) {
         const offset = ({ kevin:.033, mark:.022, barbara:-.011 })[id] || 0;
         target.set(0, 1.54 + offset, .035);
@@ -255,7 +268,8 @@ async function start() {
       } else {
         person.headPosition(target);
         target.y -= span*(room*.43+.023);
-        target.z += THREE.MathUtils.lerp(.043,.0045,tilt);
+        // Centre the whole skull as the ear and occiput come into view.
+        target.z += THREE.MathUtils.lerp(.043,-.002,tilt**.61);
       }
     } else if (frame === "hands") {
       span = Math.max(.264/(1-room), detail.span/aspect);
