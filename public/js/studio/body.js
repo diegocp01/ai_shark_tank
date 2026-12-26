@@ -28,11 +28,11 @@ export function castFounder({founder,category}) {
 // Shoulder to elbow and elbow to wrist are physical lengths in metres.
 // They stay independent of chest, hip and garment width during rotation.
 const stance = {
-  barbara: { shift: .026, step:-.062, turnout:.128, turn: .114, arm:.282, forearm:.229, stoop:.063, slope:.011, hand:[.925,.928,.90] },
-  kevin:   { shift:-.011, step: .023, turnout:.175, turn:-.058, arm:.304, forearm:.264, stoop:.106, slope:.018, hand:[1.075,1.043,1.10] },
-  daymond: { shift: .015, step: .045, turnout:.233, turn: .079, arm:.289, forearm:.254, stoop:.074, slope:.009, hand:[1.115,1.033,1.107] },
-  lori:    { shift:-.036, step: .082, turnout:.107, turn:-.142, arm:.289, forearm:.234, stoop:.034, slope:.012, hand:[.94,.950,.924] },
-  mark:    { shift: .038, step:-.077, turnout:.138, turn: .096, arm:.329, forearm:.272, stoop:.091, slope:.021, hand:[1.062,1.097,1.05] },
+  barbara: { shift: .026, step:-.092, turnout:.128, turn: .114, arm:.282, forearm:.229, stoop:.063, slope:.011, hand:[.925,.928,.90] },
+  kevin:   { shift:-.011, step: .082, turnout:.175, turn:-.058, arm:.304, forearm:.264, stoop:.106, slope:.018, hand:[1.075,1.043,1.10] },
+  daymond: { shift: .015, step: .121, turnout:.233, turn: .079, arm:.289, forearm:.254, stoop:.074, slope:.009, hand:[1.115,1.033,1.107] },
+  lori:    { shift:-.036, step: .108, turnout:.107, turn:-.142, arm:.289, forearm:.234, stoop:.034, slope:.012, hand:[.94,.950,.924] },
+  mark:    { shift: .038, step:-.144, turnout:.138, turn: .096, arm:.329, forearm:.272, stoop:.091, slope:.021, hand:[1.062,1.097,1.05] },
 };
 
 const fit = {
@@ -72,7 +72,7 @@ export function buildFor(look,seed=1) {
     hip:slim?.085:.092, thigh:(slim?.944:1)+frame+.71*mass, heel, ankle:heel?.095:.057, shoe:slim?.97:1,
     spread:0, stance:slim?.014:.051, tilt:0, skull:slim?[1.036,1,1]:[1.075,.99,1.101],
     rise:.008+.003*carriage, projection:(slim?.022:.026)-.0025*carriage,
-    shift:slim?-.027:.019, step:slim?.063:-.050, turnout:(slim?.134:.165)+.036*carriage, turn:slim?-.08:.054,
+    shift:slim?-.027:.019, step:slim?.102+.017*carriage:-.116+.025*carriage, turnout:(slim?.134:.165)+.036*carriage, turn:slim?-.08:.054,
     arm:(slim?.299:.312)*(1+reach), forearm:(slim?.238:.259)*(1+.63*reach+.37*length),
     stoop:(slim?.045:.067)+.013*carriage, slope:(slim?.012:.016)+.004*carriage,
     hand:[palm[0]*(1+.44*mass),palm[1]*(1+reach),palm[2]*(1+.5*mass)],
@@ -179,6 +179,16 @@ function fabric(material) {
   return cloth;
 }
 
+// Both the trouser yoke and a knit hem are fitted to this same oval.
+export function trouserWaist(body) {
+  const cinch=body.girth+.8*body.taper;
+  return {
+    waist:Math.min((body.hip+.070*body.thigh)*.954,(.181*cinch-.011)*body.width),
+    lowerBack:Math.min(.126,.13*cinch*body.depth-.012),
+    beltFront:Math.min(.078,.099*body.depth*cinch-.012),
+  };
+}
+
 // Cut each trouser half from the waistband down through the inseam. A
 // third of the top loop is sewn to the other half on the sagittal plane.
 // The rest forms the waistband. Below this the grain turns with the thigh.
@@ -189,10 +199,7 @@ function trouserYoke(hip,side,body,geometry,profile,steps) {
   const reach=end*.001*body.leg;
   // The top edge sits at the waist, well above the widest part of the
   // seat. Match the jacket's suppression here without narrowing the thigh.
-  const cinch=body.girth+.8*body.taper;
-  const waist=Math.min((body.hip+.070*body.thigh)*.954,(.181*cinch-.011)*body.width);
-  const lowerBack=Math.min(.126,.13*cinch*body.depth-.012);
-  const beltFront=Math.min(.078,.099*body.depth*cinch-.012);
+  const {waist,lowerBack,beltFront}=trouserWaist(body);
   const seams=[];
   for(let i=0;i<=steps;i++) {
     const a=i*2*Math.PI/steps;
@@ -553,6 +560,11 @@ export function fitSkirt(pelvis,limbs,materials,body) {
       const width=lerp(.096,.063,t);
       const sweep=lerp(.131,.079,t);
       const weight=sitting*smoothstep(axis.z,.52,.89);
+      // Standing, the skirt hangs from a continuous hip line. Following
+      // both thigh centres immediately would pinch it between the legs.
+      const hip=1-Math.max(0,1-q/.35)**1.62;
+      const drape=smoothstep(q,.19,.72);
+      const slack=.24+.76*sitting;
       for(let i=0;i<=n;i++) {
         const a=Math.PI*2*i/n;
         const u=Math.sin(a),v=Math.cos(a);
@@ -567,8 +579,8 @@ export function fitSkirt(pelvis,limbs,materials,body) {
         const tension=weight*flanks*(1-smoothstep(v,.36,.79));
         const crease=tension*(.0073*bell(biasLine,.052)-.0047*bell(biasLine-.064,.042)
           +.0054*bell(biasLine+.16,.047)-.0038*bell(biasLine+.102,.045));
-        const fold=Math.sin(t*33+u*2.8)*bell(q-.34,.18)*.0036+Math.sin(a*7+q)*.0012+
-          flanks*(.0042*gather+.0049*flute)+hem+crease;
+        const fold=slack*(Math.sin(t*33+u*2.8)*bell(q-.34,.18)*.0036+flanks*.0042*gather)
+          +Math.sin(a*7+q)*.0012+flanks*.0049*flute+hem+crease;
         const bias=Math.tanh((across.dot(halfSpan)*u+front.dot(halfSpan)*v)*pull);
         p.copy(middle).addScaledVector(halfSpan,bias).addScaledVector(across,u*(width+fold)).addScaledVector(front,v*(sweep+fold));
         // A crossed knee pulls the high side of the hem upward. Let the
@@ -577,9 +589,9 @@ export function fitSkirt(pelvis,limbs,materials,body) {
           +weight*(.014*flanks-.026*bell(v+.57,.414)))*t**3;
         p.addScaledVector(axis,loose);
         const waist=.114+.27*q;
-        const x=lerp(waist*u,p.x,transition);
-        const y=lerp(.107-q*.65,p.y,transition);
-        const z=lerp((.088+q*.096)*v-.018,p.z,transition);
+        const x=lerp(lerp((.114+.055*hip)*u,p.x,drape),lerp(waist*u,p.x,transition),sitting);
+        const y=lerp(lerp(.107-q*(length+.147),p.y,drape),lerp(.107-q*.65,p.y,transition),sitting);
+        const z=lerp(lerp((.088+.031*hip)*v-.018,p.z,drape),lerp((.088+q*.096)*v-.018,p.z,transition),sitting);
         // The underside rests on the cushion, then curves over its front
         // edge. Ease some of the displaced cloth out toward each side.
         const frontEdge=smoothstep(z+advance,.233,.351);
@@ -597,9 +609,14 @@ export function fitSkirt(pelvis,limbs,materials,body) {
 
 // Find the drop at which the straighter knee carries the weight. Both soles
 // stay level, including when one foot is forward and the hips are off centre.
-export function standingHeight(body) {
-  const outer = .83 * body.leg * body.stance + Math.abs(body.shift);
-  return .04 + body.ankle + Math.sqrt((.83*body.leg)**2 - outer**2 - body.step**2) - .002;
+export function standingHeight(body,shift=null) {
+  const length=.83*body.leg;
+  const spread=length*body.stance;
+  const x=body.shift+(shift?.x??0), z=shift?.z??0;
+  // Whichever ankle is farther from its hip limits how high both hips
+  // can sit. Allow a small amount of bend even on the straighter side.
+  const longest=Math.max((spread-x)**2+(body.step-z)**2,(spread+x)**2+(body.step+z)**2);
+  return .04+body.ankle+Math.sqrt(length**2-longest)-.002;
 }
 
 export function standingLegs(body,side,shift=null) {

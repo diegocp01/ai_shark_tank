@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CLASP, solveLeg, standingHeight } from "./body.js";
+import { solveLeg, standingHeight } from "./body.js";
 
 // Foot trajectories are in metres relative to the actor. During stance the
 // shoe travels backwards at the same speed as the root travels forwards.
@@ -186,8 +186,8 @@ export function greetingFor(body, person) {
   const turn=Math.max(.045,.18-body.turn);
   // Transfer weight to the forward shoe. Settle the hips slightly so
   // the trailing leg can stay planted without stretching the knee.
-  const balance=new THREE.Vector3(.014*Math.sign(body.step)-.28*body.shift,
-    -.007-.003*tall, .017+.007*tall);
+  const balance=new THREE.Vector3(.018*Math.sign(body.step)-.52*body.shift,0,.017+.007*tall);
+  balance.y=standingHeight(body,balance)-standingHeight(body)-.0011;
   const shoulder=new THREE.Vector3(-.20*body.width,.42*body.height,-.006*body.depth)
     .applyEuler(new THREE.Euler(body.stoop+lean,body.turn+turn,.86*body.shift))
     .add(new THREE.Vector3(body.shift,standingHeight(body)+.03,0)).add(balance);
@@ -203,13 +203,14 @@ export function planHandshake(investor, founder) {
   const second=founder.shoulder.y-founder.arm;
   // Just below the resting elbows. Tilt the entire grip toward the lower
   // elbow rather than forcing one wrist to absorb the height difference.
-  const height=CLASP.height+.4*(first+second-2.26);
+  const height=.5*(first+second)-.086;
   const tilt=THREE.MathUtils.clamp(first-second,-.18,.18);
   function reach({shoulder,offset,arm,forearm}, angle) {
     const wrist=offset.clone().applyAxisAngle(new THREE.Vector3(1,0,0),angle);
-    // Leave flexion for the downstroke even with the longer arm. The
-    // cosine rule gives shoulder-to-wrist distance at a 51° elbow bend.
-    const span=arm*arm+forearm*forearm+2*arm*forearm*Math.cos(THREE.MathUtils.degToRad(51));
+    // Shorter arms need a little more extension at the same height.
+    // Find the distance at that bend, then project it into stage space.
+    const bend=43+2.8*THREE.MathUtils.smoothstep(arm+forearm,.52,.60);
+    const span=arm*arm+forearm*forearm+2*arm*forearm*Math.cos(THREE.MathUtils.degToRad(bend));
     const dx=shoulder.x-wrist.x, dy=shoulder.y-height-wrist.y;
     return shoulder.z-wrist.z+Math.sqrt(Math.max(0,span-dx*dx-dy*dy));
   }

@@ -56,6 +56,33 @@ test('independent builds keep both shoes planted, except the upper crossed leg',
   for (const group of [soles,shapes,hands]) assert.equal(group.size,5);
 });
 
+test('the advancing knee carries the reach while the rear leg straightens over a planted shoe', () => {
+  const founders=PRESET_PITCHES.map(pitch=>{
+    const {look,seed}=castFounder(pitch);
+    return {name:pitch.founder.name,body:buildFor(look,seed)};
+  });
+  for(const {name,body} of [...cast,...founders]) {
+    const {balance}=greetingFor(body,name);
+    const lead=Math.sign(body.step);
+    for (const t of [.725,.965,1.205,1.65]) {
+      const shift=balance.clone();
+      shift.y+=.12*greetingLift(t);
+      const knees=[lead,-lead].map(side=>{
+        const pose=standingLegs(body,side,shift);
+        const rest=foot(body,standingLegs(body,side),standingHeight(body));
+        const loaded=foot(body,pose,standingHeight(body)+shift.y);
+        loaded.point.x+=shift.x;
+        loaded.point.z+=shift.z;
+        assert.ok(loaded.point.distanceTo(rest.point)<1e-5,name+' stance drift');
+        assert.ok(loaded.up.y>.99999,name+' heel lift');
+        return pose.knee[0];
+      });
+      assert.ok(knees[0]>knees[1]+.06 && knees[0]<.39,name+' knee loading');
+      assert.ok(knees[1]>.06 && knees[1]<.25,name+' unlocked trailing knee');
+    }
+  }
+});
+
 test('when rising, feet settle before the hips lift and stay planted through the handshake', () => {
   for (const {name,body} of cast) {
     const seat = {...POSES[restingPose[name]]};

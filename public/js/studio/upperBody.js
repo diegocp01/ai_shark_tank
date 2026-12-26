@@ -62,7 +62,7 @@ function elbowPleats(geometry,body,knit) {
       const pinch = edge*(.0060*crease(dy-.45*z-.002,.0056)
         +.0035*crease(dy+.46*z+.043-biasLength,.0064));
       // Keep the flatter weight-bearing surface of the outer elbow.
-      const textile = (fold*(.41+.75*interior)+pinch)*compression;
+      const textile = (fold*(.22+.84*interior)+.83*pinch)*compression;
       const radial = (textile+elbowPoint+ease)*envelope;
       cavity[2*i]=Math.min(.55,Math.max(-.083,-textile*envelope*54));
       const size = Math.max(.016,Math.hypot(u,z));
@@ -285,8 +285,8 @@ function sewEdges(wool, look, light, body) {
         float stack=tuck(roll,.0084)+.78*tuck(roll+.048+.32*u-.51*v,.0077)
           +.64*tuck(roll-.041-.11*u+.32*v,.0063);
         float tension=1.-smoothstep(.04,.085,abs(v-.031));
-        crease=crisp*sleeve*ease*(1.64*flex*pull+1.13*drag+.84*cuffFold
-          +(.18+1.15*flex)*stack*(.38+.62*tension));
+        crease=crisp*sleeve*ease*(1.48*flex*pull*(.57+.43*depth)+.91*drag+.69*cuffFold
+          +(.086+.93*flex)*stack*(.19+.81*tension));
       }
       // Compress the flank bearing the torso's weight. Fan the bias
       // creases out from the fastening and release them on standing.

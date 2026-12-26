@@ -950,7 +950,7 @@ test('the fingers carry weight on the thigh and on the supporting hand', async (
   }
 });
 
-test('both folded cuffs clear the wrist and the wool on every cast member and founder', async ({page})=>{
+test('folded cuffs and hems clear the layers below on every cast member and founder', async ({page})=>{
   await prepare(page);
   const fits=await page.evaluate(async ({roles,pitches})=>{
     const T=await import('three');
@@ -966,15 +966,20 @@ test('both folded cuffs clear the wrist and the wool on every cast member and fo
     }));
     // Intersect a cross section with the actual deformed meshes. The shirt
     // has a folded inner lip, so keep the outside face at each angle.
-    function section(mesh,space,height) {
+    function section(mesh,space,height,hem=false) {
+      mesh.skeleton?.update();
       const transform=space.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
       const {index,attributes}=mesh.geometry;
       const points=Array.from({length:attributes.position.count},(_,i)=>
         mesh.getVertexPosition(i,new T.Vector3()).applyMatrix4(transform));
       const hit=new T.Vector3(), ray=new T.Ray(new T.Vector3(0,height,0));
-      const radii=Array(32).fill(0);
+      const radii=Array(hem?64:32).fill(0);
+      const {seam}=attributes;
       for(let i=0;i<index.count;i+=3) {
-        const a=points[index.getX(i)],b=points[index.getX(i+1)],c=points[index.getX(i+2)];
+        const vertex=index.getX(i);
+        // A dangling sleeve must not hide an actual hole in the coat.
+        if(hem && seam && (seam.getX(vertex)>.01 || seam.getW(vertex)>.216)) continue;
+        const a=points[vertex],b=points[index.getX(i+1)],c=points[index.getX(i+2)];
         if(Math.min(a.y,b.y,c.y)>height || Math.max(a.y,b.y,c.y)<height) continue;
         for(let j=0;j<radii.length;j++) {
           // Avoid ray alignment with the duplicated UV seam at zero.
@@ -982,7 +987,7 @@ test('both folded cuffs clear the wrist and the wool on every cast member and fo
           ray.direction.set(Math.sin(angle),0,Math.cos(angle));
           if(ray.intersectTriangle(a,b,c,false,hit)) {
             const radius=Math.hypot(hit.x,hit.z);
-            if(radius<.055) radii[j]=Math.max(radii[j],radius);
+            if(hem || radius<.055) radii[j]=Math.max(radii[j],radius);
           }
         }
       }
@@ -992,6 +997,27 @@ test('both folded cuffs clear the wrist and the wool on every cast member and fo
       const a=section(inner,space,y),b=section(outer,space,y);
       if(a.includes(0)||b.includes(0)) throw Error('Open section at '+inner.name+' or '+outer.name);
       return Math.min(...b.map((radius,i)=>radius-a[i]));
+    }
+    const hems=[];
+    function checkHem({root,look},pose,id) {
+      root.updateMatrixWorld(true);
+      const space=root.getObjectByName('actor-pelvis');
+      const skirt=look.top==='dress', knit=skirt || look.top==='turtleneck';
+      const outer=root.getObjectByName('Tailored Wool');
+      const inner=root.getObjectsByProperty('name',skirt?'Pencil skirt':'Pressed trousers');
+      const gaps=[];
+      for(const y of knit ? [skirt?.102:.07] : [.018,-.058,-.111]) {
+        const shell=section(outer,space,y,true);
+        const layers=inner.map(mesh=>section(mesh,space,y,true));
+        for(const [i,radius] of shell.entries()) {
+          // Jackets open in front and their tails finish at different
+          // heights. Test the overlap only. Knits have one closed band.
+          if(!knit && (radius===0 || Math.cos((i+.5)*2*Math.PI/shell.length)>-.26)) continue;
+          const lining=Math.max(...layers.map(row=>row[i]));
+          if(lining>0) gaps.push(radius-lining);
+        }
+      }
+      hems.push({name:(look.model||look.portrait||id)+' '+pose,knit,count:gaps.length,gap:Math.min(...gaps)});
     }
     const results=[];
     for(const [i,actor] of cast.entries()) {
@@ -1009,12 +1035,28 @@ test('both folded cuffs clear the wrist and the wool on every cast member and fo
           sleeve:clearance(cuff,wool,cuff.parent,-.2165),
           wrist:clearance(hand,cuff,cuff.parent,-.224)});
       }
+      checkHem(actor,'reaching',i);
+      if(i>=roles.length) {
+        actor.setHandshake(false);
+        const walk=actor.walkBetween(new T.Vector3(),new T.Vector3(0,0,4));
+        for(const phase of [.283,.38]) {
+          walk(phase);
+          actor.update(.033,2+phase,true);
+          checkHem(actor,'walking '+phase,i);
+        }
+        actor.setWalking(false,true);
+      }
     }
-    return results;
+    return {cuffs:results,hems};
   },{roles:SHARK_PROFILES.map(({look,color},i)=>({look,color,seed:i+1})),
     pitches:PRESET_PITCHES.map(({category,founder})=>({category,founder}))});
-  expect(fits).toHaveLength(2*(SHARK_PROFILES.length+PRESET_PITCHES.length));
-  for(const {name,sleeve,wrist} of fits) {
+  expect(fits.cuffs).toHaveLength(2*(SHARK_PROFILES.length+PRESET_PITCHES.length));
+  expect(fits.hems).toHaveLength(SHARK_PROFILES.length+3*PRESET_PITCHES.length);
+  for(const {name,gap,count,knit} of fits.hems) {
+    expect(count,name+' covered circumference').toBeGreaterThanOrEqual(knit?64:40);
+    expect(gap,name+' hem clearance').toBeGreaterThan(0);
+  }
+  for(const {name,sleeve,wrist} of fits.cuffs) {
     expect(sleeve,name+' linen inside the sleeve').toBeGreaterThan(0);
     expect(wrist,name+' wrist inside the cuff').toBeGreaterThan(0);
   }

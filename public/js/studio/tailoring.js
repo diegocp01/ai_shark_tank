@@ -1,7 +1,7 @@
 // The wool shell and the pieces on top share a cutting block in spine space.
 // Keep lapel, shirt front, buttons and piping registered through every fit.
 import * as THREE from 'three';
-import { SEAT } from './body.js';
+import { SEAT, trouserWaist } from './body.js';
 import { neckband } from './neckline.js';
 
 const {smoothstep:ramp,lerp}=THREE.MathUtils;
@@ -77,7 +77,7 @@ function weave(body,x,y,z,arm,open) {
   const cuffRipples=Math.cos(114*y-30*grain+side)*.00135*bell(y-.019,.061);
   const sleeveSet=bell(y-.065+.48*z+.15*grain,.015)-.8*bell(y-.047+.41*z+.16*grain,.010);
   const forearm=arm*sleeveSet*(.0014+.0016*inside);
-  const wrinkle=(puckers*(.00087+.0027*inside)*bell(y-.213,.114)+cuffRipples)*arm;
+  const wrinkle=(puckers*(.00039+.00165*inside)*bell(y-.213,.094)+cuffRipples)*arm;
   // Carry the outside seam down the humerus. The fabric falls straight
   // below the sleeve head, with a little inward pull towards the axilla.
   width-=cap*.003+arm*(upper*.009+.004*bell(y-.333,.047)*ramp(a,.194,.252));
@@ -101,7 +101,7 @@ function weave(body,x,y,z,arm,open) {
   const scye=bell(y-.31,.061)*bell(a-.214,.054);
   const pullBack=y-.341-.57*(a-.187)+.312*z-.011*side;
   const backFold=(bell(pullBack,.014)-.82*bell(pullBack+.018,.011))*scye;
-  const rumple=(.0054*ridgeFold+.0041*valley)*hinge+.0045*arm*backFold;
+  const rumple=(.0028*ridgeFold+.002*valley)*hinge+.0032*arm*backFold;
   width+=rumple;
   depth+=(.003*backFold*torso+ramp(-z,.012,.062)*rumple)*-.79;
   depth+=front*torso*(chest+abdomen-.007*hollow-(fitted?.008:.003)*under);
@@ -275,23 +275,49 @@ function shoulderPull(x,y,z,arm,knit) {
     +.0041*fold(bias-.058+.31*u,.016));
   // Sleeve cap. Leave the crown smooth, concentrate the tension on
   // the outer arm below it, then trail off around the triceps.
-  const across=y-.297+.26*u-.55*v+.005*side;
-  const cap=arm*ramp(u,-.038,.032)*bell(y-.298,.075)*ramp(v,-.071,-.051);
-  const fan=cap*(.0091*fold(across,.0084)+.0079*fold(across+.043-.38*v,.0076)
-    +.0049*fold(across-.039+.21*u+.22*v,.008));
+  const across=y-.297+.26*u-.55*v+.005*side+.006*Math.sin(32*v-14*u);
+  const cap=arm*ramp(u,-.038,.032)*bell(y-.289,.071)*ramp(v,-.064,-.017);
+  const fan=cap*(.0052*fold(across,.0094)+.0037*fold(across+.043-.43*v,.008)
+    +.003*fold(across-.039+.21*u+.22*v,.008));
   const elbow=y-.182+.54*u-.41*v;
-  const crook=arm*bell(y-.172,.076)*ramp(v,-.047,.042);
-  const sleeve=fan+crook*(.0072*fold(elbow,.008)+.006*fold(elbow+.048-.71*u,.007)
-    +.0059*fold(elbow-.053-.16*u+.5*v,.009));
+  const crook=arm*bell(y-.172,.076)*ramp(v,-.047,.042)*(.39+.61*ramp(-u,-.038,.03));
+  const sleeve=fan+crook*(.0051*fold(elbow,.008)+.0042*fold(elbow+.048-.71*u,.007)
+    +.0032*fold(elbow-.053-.16*u+.5*v,.009));
   const radial=sleeve/Math.max(.043,Math.hypot(u,v));
   const scale=knit?.69:1;
   return [side*scale*(radial*u+.61*back),-.27*scale*sleeve,scale*(radial*v-.89*back),
     THREE.MathUtils.clamp(-scale*(sleeve+back)*63,-.12,.48)];
 }
 
+// The bottom rings of a knit meet the waistband. Keep them in pelvis
+// space as the shoulders turn. Ease the original chest pattern into
+// the shorter ribbed hem without stacking two layers over the hips.
+function knitHem(body,dress) {
+  const {waist,beltFront,lowerBack}=trouserWaist(body);
+  const bottom=((dress?.098:.064)-.03)/body.height;
+  return (x,y,z,w,h,d)=>{
+    const theta=Math.atan2(x/.18,(z+.043)/.12);
+    const u=Math.sin(theta), v=Math.cos(theta);
+    const t=THREE.MathUtils.clamp((y+.12338)/.34338,0,1);
+    // Match the slope of the chest at the upper end. Keep the densely
+    // sampled rings below it in order as the pattern shortens.
+    const line=bottom+(.22-bottom)*t+.5*(.12338+bottom)*(t**3-t)+h-y;
+    const fold=bell(y+.103,.014)-.52*bell(y+.069,.009);
+    const knit=dress?.0011:.0028;
+    const raised=knit*fold;
+    const width=(dress?.121:waist+.011)+raised;
+    const edge=dress ? (.092+raised)*v-.018 :
+      ((v>0?beltFront+.010:lowerBack+.010)+raised)*v-.027*(1-Math.abs(v));
+    const release=ramp(y,-.077,.149);
+    return [lerp(u*width/body.width,w,release),line,
+      lerp(edge/body.depth,d,release),1-ramp(y,-.031,.16)];
+  };
+}
+
 export function cutWool(geo,body,look) {
   const jacket=look.top!=='dress' && look.top!=='turtleneck';
   const walkingCoat=jacket && Boolean(look.faceShape);
+  const knitBand=jacket ? null : knitHem(body,look.top==='dress');
   const unbuttoned=look.model==='mark';
   const double=look.portrait==='daymond';
   const {split,edges,lining}=jacket ? splitCoat(geo,double?-Infinity:unbuttoned?.43:.04) : {split:Infinity};
@@ -326,11 +352,11 @@ export function cutWool(geo,body,look) {
     const lapel=jacket?bell(a-lapelX,.013)*ramp(y,.116,.247)*ramp(z,-.012,.045):0;
     const seam=bell(double?original+.06:original,.007)*edge*bell(y-.035,.125);
     const corner=ramp(-y,.013,.128)*(1-ramp(Math.abs(original),.002,.084))*ramp(z,.009,.053);
-    const hem=(look.top==='dress'?ramp(-y,0,.13)*.082:double?0:corner*.036)*(1-arm);
+    const hem=(double||!jacket?0:corner*.036)*(1-arm);
     const shoulder=.25*bell(arm-.45,.067)*bell(y-.377,.091);
     const dart=.26*bell(a-.099-.07*y,.006)*bell(y-.2,.142)*ramp(z,0,.038);
     const hinge=arm*bell(y-.157,.069);
-    const sleeveFold=.088*Math.cos(137*y+48*x+34*z)*hinge;
+    const sleeveFold=.027*Math.cos(137*y+48*x+34*z)*hinge;
     const fastener=bell(a-(double?.055:unbuttoned?.074:.008),.014)*
       (bell(y-.121,.013)+bell(y-.034,.013))*ramp(z,0,.038);
     // Two free edges with a 15 mm overlap. A crease and a small
@@ -413,8 +439,23 @@ export function cutWool(geo,body,look) {
     // top button rather than leaving a strip of suit above the knot.
     const throat=jacket?ramp(y,.443,.494)*ramp(z,-.049,.021)*(1-ramp(a,.063,.112)):0;
     const flap=(side>0?.0045:-.002)*facing+.002*slit*bell(a-.03,.012);
-    p.setXYZ(i,px-side*.0075*facing,py+hem+rise-.014*throat+.004*underlap,
-      pz+slack+(unbuttoned?.011:double?0:.003)*edge-.017*throat-tuck+flap);
+    if(knitBand && !arm && y<.22) {
+      const [bx,by,bz,pelvis]=knitBand(x,y,z,w,h,d+slack);
+      skinIndex.setXYZW(i,0,5,0,0);
+      skinWeight.setXYZW(i,1-pelvis,pelvis,0,0);
+      p.setXYZ(i,bx,by,bz);
+      continue;
+    }
+    // The trailing thigh lifts a long coat at the rear quarter. Maintain
+    // an uninterrupted centre vent and return to the fitted seat on a chair.
+    const haunch=jacket && !arm ? ramp(-z,.011,.091)*ramp(.015-y,.017,.145)
+      *bell(a-.109,.095) : 0;
+    const room=.006+.016*ramp(body.height,.975,1.079)*(1-ramp(body.depth,1.053,1.16));
+    const give=haunch*room;
+    gather[i*3]-=side*give*.36;
+    gather[i*3+2]+=give;
+    p.setXYZ(i,px-side*.0075*facing+side*give*.36,py+hem+rise-.014*throat+.004*underlap,
+      pz+slack+(unbuttoned?.011:double?0:.003)*edge-.017*throat-tuck+flap-give);
   }
   for (const morph of [gather,...steps,...waist,...drag]) geo.morphAttributes.position.push(new THREE.BufferAttribute(morph,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
