@@ -70,7 +70,7 @@ function pinchesAtPrice(person) {
 // Settle into a grip through the half-closed hand. A line has one lead
 // gesture and a later, softer response from the supporting palm. Leave
 // the supporting hand alone if it has barely lifted off the chair.
-export function articulateFingers(mesh, person, leading, bend, seat, talk, stroke, precise, question, contact, support=0) {
+export function articulateFingers(mesh, person, leading, bend, seat, talk, stroke, precise, question, contact, support=0, hang=0) {
   const {smoothstep}=THREE.MathUtils;
   const poses=mesh.morphTargetDictionary;
   const weights=mesh.morphTargetInfluences;
@@ -79,7 +79,8 @@ export function articulateFingers(mesh, person, leading, bend, seat, talk, strok
   const pinch=pinchesAtPrice(person);
   const invitation=person==='daymond'?.85:.53+.32*question;
   const raised=leading ? lerp(invitation,1,measured) : .41*(phrasing[person]?.support??.8);
-  const open=1-contact;
+  const drape=poses.hang==null ? 0 : hang*(1-contact);
+  const open=1-contact-drape;
   const together=person==='kevin' ? open*seat*(1-smoothstep(talk,0,.52)) : 0;
   const accent=(open-together)*emphasis*raised;
   const rest=open-together-accent;
@@ -92,6 +93,7 @@ export function articulateFingers(mesh, person, leading, bend, seat, talk, strok
   weights[poses.steeple]=together;
   weights[poses.pinch]=pinch ? accent*measured : 0;
   weights[poses.present]=accent*(1-measured);
+  if(poses.hang!=null) weights[poses.hang]=drape;
 }
 
 // The signed correctives are differences between two grips, independent
@@ -170,6 +172,9 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
   const ease=person==='daymond'?1.03:person==='mark'?(side<0?1.185:1.07):1;
   const elbowSeat=new THREE.Vector3(),wristSeat=elbowSeat.clone();
   const fingers={curl:0,support:0};
+  // The free arm hangs by the thigh. Keep a little flexion at the
+  // elbow regardless of the length and twist of the jacket above it.
+  const hangingReach=Math.sqrt(a*a+b*b+2*a*b*Math.cos(person==='mark'?.385:.31));
   const toSeat=point=>point.applyQuaternion(spine.quaternion)
     .add(spine.position).add(spine.parent.position);
 
@@ -238,7 +243,14 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
     // Release a clasped or raised support hand to clear the handshake.
     // Let the other arm hang under the shoulder as the hips move
     // forward. A small bend keeps the wrist ahead of the jacket vent.
-    wrist.lerp(goal.set(.247,-.074,.161).multiply(spine.scale),shake);
+    if (shake>0) {
+      goal.copy(shoulder.position).applyQuaternion(spine.quaternion);
+      const dx=.208*spine.scale.x+.019-goal.x;
+      const dz=(person==='mark'?.110:.147)-goal.z;
+      goal.set(dx,-Math.sqrt(Math.max(0,hangingReach*hangingReach-dx*dx-dz*dz)),dz)
+        .applyQuaternion(inverse).add(shoulder.position);
+      wrist.lerp(goal,shake);
+    }
     // The leading hand lifts on the stressed syllable, then settles.
     const point=side*(phrase.width+.060*Math.sin(accent+side));
     // A forward lean tips the chest frame toward the floor. Lift a speaking
@@ -310,6 +322,7 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
         .applyQuaternion(inverse).sub(shoulder.position).normalize();
       pole.lerp(goal,restWeight*(1-reachFor));
     }
+    if (shake>0) pole.lerp(goal.set(.27,-.29,-1).applyQuaternion(inverse),shake);
     if (reachFor && !move.chest) pole.lerp(goal.set(side*1.4,.2,-.77),reachFor);
     pole.addScaledVector(axis,-pole.dot(axis)).normalize();
     upArm.copy(axis).multiplyScalar(along).addScaledVector(pole,offset);
@@ -349,11 +362,11 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
     const pointAtPrice=lead && !pinchesAtPrice(person) ? precise : 0;
     const turn=phrase.turn+.21*Math.sin(accent*1.38)+.22*question-.76*pointAtPrice;
     y.fromArray(direction).applyQuaternion(inverse).lerp(goal.fromArray(digits),1-seat)
-      .lerp(goal.set(-.12,-.965,.22),shake)
+      .lerp(goal.set(-.077,-.961,.277).applyQuaternion(inverse),shake)
       .lerp(goal.set(-side*(.39+.24*pointAtPrice),.74-.46*turn-.36*pointAtPrice,.84),strength)
       .normalize();
     z.fromArray(normal).applyQuaternion(inverse).lerp(goal.fromArray(inside),1-seat)
-      .lerp(goal.set(-.96,-.12,-.26),shake)
+      .lerp(goal.set(-.945,.03,person==='mark'?-.095:-.48).applyQuaternion(inverse),shake)
       .lerp(goal.set(-side*(1-.56*turn),turn,-.12),strength);
     if(near>0) {
       y.lerp(goal.fromArray(chin[1]).applyQuaternion(skull),near).normalize();

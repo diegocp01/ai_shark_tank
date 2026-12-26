@@ -628,7 +628,7 @@ export function solveLeg(body,lateral,step,down,yaw,sole) {
 
 export const STAND_FORWARD = .42;
 // Standing marks, the clasp and the camera share the same centre line.
-export const CLASP = { reach: .433, height: 1.039 };
+export const CLASP = { reach: .485, height: 1.067 };
 
 // Find the floor with each foot, bring the shoulders over the knees, then
 // lift and unfold. The pelvis and the stage use the same transfer clock.

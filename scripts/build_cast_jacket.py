@@ -57,9 +57,25 @@ def jacket_shell():
 
     seat, crown = np.where(rows == 1.262)[0][0], np.where(rows == 1.438)[0][0]
     half = 9  # half-width of each armhole in circumferential samples
-    for iy, h in enumerate(rows):
-        w, d, cy = (np.interp(h, torso[:, 0], torso[:, col]) for col in (1, 2, 3))
+    # Round the four corners of each armscye before sewing the sleeve.
+    # Ease the displacement out over the surrounding chest and back rows,
+    # so the line below the shoulder blade does not buckle during a reach.
+    def ease(r):
+        q = max(0., min(1., (1.86 - abs(r)) / .86))
+        return q * q * (3 - 2 * q)
+
+    for iy, row in enumerate(rows):
         for ix, t in enumerate(ring):
+            k = cols // 4 if ix < cols // 2 else 3 * cols // 4
+            u, v = (ix - k) / half, (row - 1.35) / .088
+            fall = ease(u) * ease(v)
+            h = row
+            if fall:
+                rounding = .44 if v < 0 else .27
+                h = 1.35 + .088 * v * np.sqrt(1 - rounding * min(1, u*u) * fall)
+                arc = np.sqrt(1 - .42 * min(1, v*v) * fall)
+                t += (ix - k) * (arc - 1) * (2 * np.pi / cols)
+            w, d, cy = (np.interp(h, torso[:, 0], torso[:, col]) for col in (1, 2, 3))
             x, z = w * np.sin(t), -cy + d * np.cos(t)
             x *= .97
             z = (z - .020) * .96 - .023 * np.clip((h - 1.423) / .066, 0, 1)
@@ -106,15 +122,16 @@ def jacket_shell():
                 # Hole boundary must oppose the adjacent chest edge.
                 quad(a, last[n], loop[n], loop[i])
             last = loop
-        for i, idx in enumerate(hole):
-            weights[idx] = arm_weights(side, .12 + .19 * (sx[i] + 1) / 2, 0)
+        seam = .072 + .238 * (sx + 1) / 2
+        for idx, blend in zip(hole, seam):
+            weights[idx] = arm_weights(side, blend, 0)
         for t in np.linspace(.07, 1, 14):
             p = start * (1 - t) + bicep * t
             # Crown ease over the deltoid: a convex lateral contour and a
             # shallow inward fold only at the underarm.
             p[:, 0] += side * np.sin(t * np.pi) * (.009 + .021 * np.maximum(sx, 0))
             p[:, 1] += np.sin(t * np.pi) * (.013 + .023 * np.maximum(sx, 0))
-            sew([vertex(v, arm_weights(side, (.12 + .19 * (ss + 1) / 2) * (1 - t) + t, 0)) for v, ss in zip(p, sx)])
+            sew([vertex(v, arm_weights(side, blend * (1 - t) + t, 0)) for v, blend in zip(p, seam)])
         sleeve_rows = np.array([
             # y, centre x, centre z, side radius, front radius
             [-.094, .20, -.006, .032, .034], [-.091, .20, -.006, .036, .038], [-.085, .20, -.006, .037, .039],

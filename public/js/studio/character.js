@@ -1191,7 +1191,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       const settle=seatBlend*(1-acting.reach)*(1-think)*(1-state.reach)*(1-(transfer?.lean??0));
       const relaxed=person==='daymond'||person==='lori';
       const forward=person==='lori'?.031:person==='daymond'?-.041:0;
-      const greet=.084+.049*THREE.MathUtils.smoothstep(body.leg,1,1.128);
+      const greet=person==="mark"?.066:.084+.032*THREE.MathUtils.smoothstep(body.leg,1,1.128);
       const incline = settle*(forward+(relaxed?.026:.082)*exchange) + acting.slump*(seatBlend+planted*.36)+body.stoop*(planted+.58*seatBlend)+greet*state.reach+transferLean;
       const emphasis = gesture*.055+think*.034;
       // Keep the supporting shoulder over the armrest through a turn.
@@ -1208,7 +1208,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       // to maintain eye contact while leaving the feet on their marks.
       // Even a sitter whose right shoulder rested behind the left
       // needs it in front at contact, especially at the lowest point.
-      const shoulderTurn=Math.max(person==="mark"?.205:.045,.145-body.turn);
+      const shoulderTurn=Math.max(.045,.155-body.turn);
       const present=body.turn*planted+shoulderTurn*state.reach;
       apply("spine", current.spine, [incline + breath + state.strideStrength * .06 + listenNod * .6 + emphasis,
         acting.turn*seatBlend + state.chestYaw + walkArm * .14 + gesture * .048 + body.tilt*seatBlend + present,
@@ -1340,7 +1340,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
           const ease = THREE.MathUtils.lerp(rest*.65,fingers?.curl??rest*.65,carried);
           const bend = THREE.MathUtils.clamp(ease,0,1);
           articulateFingers(palm.anatomical,person,leading,bend,seatBlend,talking,
-            leading?gesture:gestureL,state.precise,state.question,contact,fingers?.support);
+            leading?gesture:gestureL,state.precise,state.question,contact,fingers?.support,palm.side>0?state.reach:0);
           if (palm.side<0) {
             if (!state.handshake && !contact) palm.partner=null;
             fitGrip(palm.anatomical,palm.hand.scale,palm.partner?.scale,contact);

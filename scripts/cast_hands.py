@@ -73,6 +73,113 @@ def subdivide(points, quads):
     return np.vstack((adjusted,added,centres)), refined.reshape(-1,4)
 
 
+def fit_handshake(initial, bends, quads, x, y, z, thumb, rays, base, end):
+    """Sculpt the right hand under load, with a continuous web and wrist.
+
+    The four rows are the grip and the three small additive corrections
+    used by fitGrip. Work in millimetres along, above and out of the grip.
+    The origin and orthonormal axes are gripFrame at unit hand scale,
+    including the 17 degree turn shared by both participants.
+    """
+    origin = np.array([-43.0384, 26, 32.4355])
+    axes = np.array([[-.53958537, -.83525406, -.10582192],
+                     [-.81410913, .48557269, .31850509],
+                     [-.21464844, .25801128, -.94199587]])
+    pose = initial*1000 @ axes.T + origin
+
+    def unit(v):
+        return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6)
+
+    # Carry each section of the thumb around the other person's index
+    # metacarpal. Rotate the thumbnail from sideways to outward as the
+    # pad flattens. Follow the web into the palm, avoiding the forefinger.
+    u, v = x - (40 + .42*(y-60)), z - (26 + .33*(y-60))
+    s = np.clip((y-.02*u+.095*v-21)/63, -.26, 1.14)
+    t = (s+.275*s*(1-s))[:, None]
+    r = 1-t
+    curve = np.array([[-22,20,5], [-34,32,-27], [-4,65,-52], [29,21,-55]])
+    roll = np.array([[-.44,.89,.01], [-.35,.88,-.49], [.11,.75,-.72], [.18,.42,-.93]])
+
+    def bezier(p):
+        return r**3*p[0] + 3*r*r*t*p[1] + 3*r*t*t*p[2] + t**3*p[3]
+
+    a, b, c = np.diff(curve,axis=0)
+    tangent = unit(r*r*a + 2*r*t*b + t*t*c)
+    lateral = unit(np.cross(bezier(roll), tangent))
+    plate = np.cross(tangent, lateral)
+    finger = 1-thumb
+    web = ease(x,6,30)*ease(z,-2,15)*ease(y,1,29)*(1-ease(y,47,64)*finger)
+    path = bezier(curve) + 1.048*((1.38+.26*r)*plate*u[:,None] + 1.43*lateral*v[:,None])
+    pose += web[:,None]*(path-pose)
+
+    # The knuckles turn around the far side while the pads come back
+    # under the near edge. Moving both sides of the contact surface
+    # together keeps a full arch across the back of the hand.
+    along, up, out = pose.T.copy()
+    turn = ease(along,5,49)*ease(out,-34,9) - ease(-along,5,49)*ease(-out,-34,9)
+    rim = ease(abs(out),55,36)*ease(abs(along),81,52)
+    lobe = bell(abs(along)-46,20)*ease(abs(out),45,17)*ease(-up,-19,18)
+    pose[:,0] -= 10*turn
+    pose[:,1] -= 13.5*ease(-up,-16,12)*rim + 2*lobe
+    pose[:,2] += 7.3*turn
+    muscle = ease(x,1,22)*ease(z,2,18)*ease(y,-1,26)*(1-ease(y,34,64))
+    ball = bell(x-12,20)*bell(y-19,24)*ease(z,-4,14)*ease(y,-14,6)
+    pose += muscle[:,None]*[-16,-15,-8] + ball[:,None]*[-26,-14,-25]
+
+    # Give each knuckle its own height and take up the spare space
+    # between the last two fingers. The little finger is the shortest.
+    pad = ease(y,71,122)*finger
+    pose[:,0] -= pad*3*ease(along,11,52)
+    pose[:,1] -= pad*(9*ease(-out,2,29)+3.8*ease(-out,12,39))
+    pose[:,2] += pad*4.5*ease(-out,8,32) + 4.1*bell(y-base,11)*ease(-z,0,7)*finger
+    pose[:,2] += 2.4*bell(y-31,29)*ease(-z,1,10)*bell(x+8,20)
+    station = (y-base)/(end-base)
+    hinge = bell(station-.46,.246)*finger
+    pose[:,:2] += hinge[:,None]*(rays.T @ [[-5,-1],[-4,2],[-4,5],[0,3]])
+    tip = ease(station,.53,.97)*finger
+    pose += tip[:,None]*(rays.T @ [[-2,-1,-.6],[5,2.8,2.2],[1,2,2.1],[-2,0,-.8]])
+
+    # Ease the skin between the base of the thumb and the wrist using
+    # neighbours along the original quad loops. Leave the nail and the
+    # knuckle relief untouched.
+    a, b = quads.ravel(), np.roll(quads,-1,axis=1).ravel()
+    count = np.maximum(1,np.bincount(a,minlength=len(pose)))[:,None]
+    mask = ease(x,-16,14)*(1-ease(y,49,69))*ease(z,-12,4)*ease(y,-13,10)
+
+    def fair(rounds):
+        for _ in range(rounds):
+            total = np.stack([np.bincount(a, weights=p[b], minlength=len(pose)) for p in pose.T], axis=1)
+            pose[:] += .44*mask[:,None]*(total/count-pose)
+
+    fair(42)
+    along, up, out = pose.T
+    thenar = bell(along+35,25)*bell(up-17,24)*ease(-out,-4,31)*ease(y,-8,16)*(1-ease(y,50,66))
+    heel = bell(out+5,32)*ease(-along,18,45)*ease(y,-13,9)*(1-ease(y,27,54))
+    pose += thenar[:,None]*[-6,-4,1.45] + heel[:,None]*[-5,3,-4]
+    fair(12)
+
+    # Seat the pads against the partner. Each row describes the resting
+    # offset and response to relative span and the two width/length ratios.
+    # Distances are along the local skin normal, in millimetres.
+    loads = np.array([[-.74,1.89,.42,-.39],[.32,-.83,.91,.07],
+                      [-.05,2.05,.19,.17],[-1.99,2.62,.15,.62]])
+    normals = np.array([[.46,-.46,-.74],[.22,-.74,-.64],
+                        [.14,-.71,-.69],[.47,-.74,-.46]])
+    pressure = np.einsum('is,ij,ik,k->skj', loads, normals, rays, ease(station,.53,.89)*finger)
+    pad_load = np.array([[2.85,-4.37],[9.12,15.62],[-1.86,1.34],[1.54,1.21]])
+    distal = ease(y,62,77)
+    support = pad_load[:,0,None]*distal + pad_load[:,1,None]*(1-distal)
+    slope = np.column_stack((-.31-.23*(1-distal), .27+.48*(1-distal), -.92+.47*(1-distal)))
+    pad_mask = ease(x,21,34)*ease(z,6,16)*ease(y,32,53)
+    pressure += support[:,:,None]*pad_mask[:,None]*slope
+    pressure[0] += pose-origin
+    shapes = .001*pressure @ axes
+    shapes[0] = initial + ease(y,-13,2)[:,None]*(shapes[0]-initial)
+    # Preserve the independent changes of bend at the finger joints.
+    shapes[1:] += bends*(1-ease(x,22,29)*ease(z,6,11)*ease(y,28,42))[:,None]
+    return shapes
+
+
 def hand_patterns(source, side):
     letter = "l" if side==1 else "r"
     raw = source[letter+"_vertices"][:,[0,2,1]] * [73,84,-76*side]
@@ -218,6 +325,18 @@ def hand_patterns(source, side):
         "relax":relaxed, "grip":grip, "indicate":indicate, "handshake":handshake(),
         "steeple":steeple, "pinch":pinch, "present":present,
     }
+    if side > 0:
+        # The unoccupied hand at a handshake hangs under its own weight.
+        # The fingertips cascade down from a shallow arch. The thumb lies
+        # beside the index instead of closing across the palm as in a fist.
+        px, py, pz = curl_fingers(np.array([
+            [12, 11, 11, 9], [25, 31, 27, 24], [14, 16, 12, 10],
+        ]))
+        distal = thumb*ease(y, 32, 79)
+        px += (np.array([-4.8, 1.5, .7, -2.3]) @ weights)*pad - 10.5*distal
+        py += 17*distal + (np.array([16, 5, 5, 3]) @ weights)*long
+        pz -= (6.4 + 1.7*bell(y-59, 7))*distal
+        shapes["hang"] = export(px, py, pz)
     if side < 0:
         # The palm rests across a curved thigh. The index finger drapes
         # down its inside face while the little finger rests on the crown.
@@ -228,9 +347,10 @@ def hand_patterns(source, side):
         span = np.array([[-.26,-.52,-.06,-.05], [-1.78,-3.68,-.35,-.18], [-.92,-1.51,-.16,-.12]])
         palm = np.array([[.51,.45,.26,-.15], [3.5,3.18,1.49,-.59], [1.81,1.31,.69,-.4]])
         edge = np.array([[-.1,-.18,-.34,-.47], [-.68,-1.29,-1.99,-1.82], [-.35,-.53,-.92,-1.22]])
-        wide = [33.9,22.2,-30.7, -13.2,59.6,10.6]
-        narrow = [59.1,24.4,-31.8, 4.1,41.4,-4.5]
-        shapes["gripSpan"] = (handshake(clasp+span,wide), handshake(clasp-span,narrow))
-        shapes["gripPalm"] = (handshake(clasp+palm), handshake(clasp-palm))
-        shapes["gripEdge"] = (handshake(clasp+edge), handshake(clasp-edge))
+        bends = np.stack([.5*(handshake(clasp+d)-handshake(clasp-d)) for d in (span,palm,edge)])
+        fitted, *adjustments = fit_handshake(
+            shapes["handshake"], bends, quad, x, y, z, thumb, weights, base, end)
+        shapes["handshake"] = fitted
+        for key, change in zip(("gripSpan","gripPalm","gripEdge"), adjustments):
+            shapes[key] = (fitted+change, fitted-change)
     return rest, faces, tint, nail, ridges, shapes

@@ -128,9 +128,9 @@ function weave(body,x,y,z,arm,open) {
   const scapula=bell(y-.337,.113)*bell(a-.105,.058);
   const backDart=bell(a-.116+.034*bell(y-.149,.175),.012)*bell(y-.158,.195);
   const foldBack=y-.227-.72*(a-.112)+.008*side;
-  const diagonal=bell(a-.13,.057)*(bell(foldBack,.019)-.61*bell(foldBack-.024,.023));
+  const diagonal=bell(a-.13,.057)*(bell(foldBack,.024)-.61*bell(foldBack-.026,.027));
   depth+=torso*ramp(-z,.035,.116)*(
-    -.009*scapula+.005*backDart+.0081*diagonal+.0037*bell(a,.012));
+    -.008*scapula+.0032*backDart+.0034*diagonal+.0037*bell(a,.012));
   // Compression at the elbow, front darts and soft diagonal drape down
   // from the armhole. These also break up the highlight on smooth sleeves.
   const dart=bell(a-(.099+.07*y),.0055)*bell(y-.18,.145);

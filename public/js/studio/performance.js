@@ -171,7 +171,11 @@ export function gripFrame(scale) {
     rad(29.05-10.78*bias-1.96*(length-1)),
     rad(.166+9.21*bias+1.17*(length-1)),
     rad(21.367-1.88*bias-2.89*(length-1)), 'YXZ'));
-  return {offset,rotation};
+  // Both actors turn the entire joined pair through the same angle.
+  // This keeps the thumb webs touching and lines up the wrists with
+  // the two forearms crossing towards the centre of the stage.
+  const swivel=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),rad(17));
+  return {offset:offset.applyQuaternion(swivel),rotation:rotation.premultiply(swivel)};
 }
 
 // Position both segments from measured joint distances. Each rig can have
@@ -220,7 +224,7 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
     const bend = Math.sqrt(Math.max(0, upperLength**2 - projection**2));
     // Fold from the elbow just outside the ribs. A wide lateral pole
     // brings the sleeve forward and foreshortens the forearm on camera.
-    pole.set(-.39, -1, -.503).applyQuaternion(rootRotation);
+    pole.set(-.09, -1, -.53).applyQuaternion(rootRotation);
     pole.addScaledVector(axis, -pole.dot(axis)).normalize();
     elbowGoal.copy(shoulder).addScaledVector(axis, projection).addScaledVector(pole, bend);
     aim(upper, forearm, elbowGoal, weight);

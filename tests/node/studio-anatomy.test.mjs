@@ -279,14 +279,14 @@ test('the leather pads match the pose heights and carry contact weights over a c
   }
 });
 
-test('the thumb pad meets the other hand for every founder and investor', async () => {
+test('both thumbs and all eight finger pads wrap the grip for every founder and investor', async () => {
   const bytes=await readFile(new URL('../../public/models/cast/tailored.glb',import.meta.url));
   const {scene}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
   const mesh=scene.getObjectByName('HandR');
   const {position:p,_nail:nail}=mesh.geometry.attributes;
   // Find the thumb tip, nail plate and back of the palm in the original
   // pattern, then move the same points through each animated grip.
-  const tip=[],plate=[],back=[];
+  const tip=[],plate=[],back=[], fingers=[[],[],[],[]];
   for (let i=0;i<p.count;i++) {
     const y=p.getY(i);
     if (p.getX(i)<-.03 && y<-.082 && y>-.098 && p.getZ(i)>.02) {
@@ -294,6 +294,13 @@ test('the thumb pad meets the other hand for every founder and investor', async 
       if (nail.getZ(i)<1 && Math.abs(nail.getX(i))<.85 && Math.abs(nail.getY(i))<.85) plate.push(i);
     }
     if (y>-.092 && y<.004 && p.getZ(i)<.01) back.push(i);
+    // Distal sections on the unposed mesh. The little finger ends
+    // before the other three, and its tip sits next to the ring finger.
+    const x=p.getX(i);
+    if (x>.024 && y<-.113 && y>-.125) fingers[0].push(i);
+    if (x>.010 && x<.023 && y<-.139) fingers[1].push(i);
+    if (x>-.006 && x<.010 && y<-.148) fingers[2].push(i);
+    if (x<-.006 && y<-.139) fingers[3].push(i);
   }
   assert.ok(plate.length>40 && tip.length>120 && back.length>900);
   function posed(hand,partner,reverse) {
@@ -310,7 +317,7 @@ test('the thumb pad meets the other hand for every founder and investor', async 
     mesh.morphTargetInfluences[mesh.morphTargetDictionary.handshake]=1;
     fitGrip(mesh,wrist.scale,new THREE.Vector3(...partner),1);
     const nailCenter=plate.reduce((sum,i)=>sum.add(point(i)),new THREE.Vector3()).divideScalar(plate.length);
-    return {tip:tip.map(point),back:back.map(point),nailCenter};
+    return {tip:tip.map(point),back:back.map(point),nailCenter, fingers:fingers.map(pad=>pad.map(point))};
   }
   function distance(a,b) {
     let best=Infinity;
@@ -325,6 +332,13 @@ test('the thumb pad meets the other hand for every founder and investor', async 
     for (const [a,b] of [[investor,founder],[founder,investor]]) {
       const label=name+' and '+pitch.founder.name;
       assert.ok(distance(a.tip,b.back)<.002,label+' thumb stays on the palm');
+      for (const [index,pad] of a.fingers.entries()) {
+        const id=label+' fingertip '+index;
+        assert.ok(pad.length>160,id+' includes both sides of the finger');
+        assert.ok(distance(pad,b.back)<.002,id+' touches the other palm');
+        const height=pad.reduce((sum,v)=>sum+v.y,0)/pad.length;
+        assert.ok(height<CLASP.height-.020,id+' curls under the clasp');
+      }
       const gap=distance([a.nailCenter],b.back);
       assert.ok(gap>.005 && gap<.012,label+' nail remains above the skin');
     }
@@ -351,6 +365,7 @@ test('the generated hands have closed fingers and a single open loop inside each
     assert.ok(attributes._joint.array.every(Number.isFinite));
     const targets = ['relax','grip','indicate','handshake','steeple','pinch','present'];
     if(side==='R') targets.push('support','gripSpan','gripPalm','gripEdge');
+    else targets.push('hang');
     assert.deepEqual(Object.keys(mesh.morphTargetDictionary), targets);
     assert.equal(morphAttributes.normal.length,targets.length);
     for (const pose of [...morphAttributes.position,...morphAttributes.normal]) {
@@ -395,7 +410,10 @@ test('the generated hands have closed fingers and a single open loop inside each
         else travel = Math.max(travel,delta);
       }
       // Small corrections move just the pads around an existing grip.
-      if (['gripPalm','gripEdge'].includes(targets[i])) {
+      if (targets[i]==='gripSpan') {
+        // The thumb pad changes its reach without pulling the web off the wrist.
+        assert.ok(travel>.014 && travel<.018,'opposition across palm widths');
+      } else if (['gripPalm','gripEdge'].includes(targets[i])) {
         assert.ok(travel>.002 && travel<.004,targets[i]+' adjusts the pads');
       } else {
         assert.ok(travel>(targets[i]==='steeple' ? .017 : .02), targets[i]+' fingertip motion');

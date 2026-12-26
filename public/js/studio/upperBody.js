@@ -300,11 +300,11 @@ function sewEdges(wool, look, light, body) {
         +.48*tuck(pit+.041-.28*abs(cut.y-.12),.0045));
       // A bias line runs from the armhole toward the centre seam
       // when the shoulder advances. The vent remains pressed below.
-      float balance=cut.w-.222-.69*(abs(cut.y)-.11)+.009*hand;
-      float blade=smoothstep(.035,.124,abs(cut.y));
+      float balance=cut.w-.227-.72*(abs(cut.y)-.112)+.008*hand;
+      float blade=smoothstep(.043,.146,abs(cut.y));
       float ventEnd=1.-smoothstep(-.112,.082,cut.w);
-      crease+=upperBack*crisp*(blade*(.68+.47*flex)*(
-        tuck(balance,.012)+.71*tuck(balance+.041+.31*cut.y,.009))
+      crease+=upperBack*crisp*(blade*(.24+.39*flex)*(
+        tuck(balance,.016)+.84*tuck(balance+.039+.13*cut.y,.011))
         +.63*ventEnd*tuck(cut.y-.018,.0074));
       float relief=crease-.64*press+.36*shoulder-.35*back-.41*cuff+.32*lip+.034*tuft;
       diffuseColor.rgb*=clamp(1.+.38*crease,.39,1.33);
@@ -519,23 +519,33 @@ function handSkin(skin,look,other,own) {
   complexion.vertexColors=true;
   complexion.roughness=.71;
   complexion.color.multiplyScalar(1.10);
+  const closing={value:0};
+  complexion.userData.closing=closing;
   const polish=look.model==="barbara" ? "#af4656" : look.model==="lori" ? "#dea797" : "#c78c80";
   const natural=look.model!=="barbara"&&look.model!=="lori";
   const mature=["kevin","barbara","mark"].includes(look.model);
   // Surface detail is fixed to the rest mesh, including during a grasp.
   // Fade tiny structures away below a pixel so the hands don't shimmer.
   complexion.onBeforeCompile=shader=>{
+    shader.uniforms.closing=closing;
     shader.uniforms.lacquer={value:new THREE.Color(polish)};
     shader.uniforms.coating={value:natural?.24:.81};
     shader.uniforms.textureDepth={value:mature?1:.51};
     shadeHand(shader,other,own);
     shader.vertexShader=`
+      uniform float closing;
       attribute vec3 _nail;
       attribute vec4 _joint;
       varying vec4 jointUv;
       varying vec3 handPoint, nailUv;
     `+shader.vertexShader.replace("#include <begin_vertex>",
-        "#include <begin_vertex>\nhandPoint=position*1000.; nailUv=_nail; jointUv=_joint;");
+        `#include <begin_vertex>
+        handPoint=position*1000.; nailUv=_nail; jointUv=_joint;
+        // Only the soft pad stretches as it flattens onto the other
+        // hand. Keep the nail bed compact on the distal phalanx.
+        float thumb=smoothstep(17.,27.,handPoint.z);
+        nailUv.xy*=1.+closing*mix(vec2(.036,.23),vec2(.21,.64),thumb);
+        nailUv.y-=.13*closing*thumb;`);
     shader.fragmentShader=`
       varying vec3 handPoint,nailUv;
       varying vec4 jointUv;
@@ -690,7 +700,9 @@ export async function fitHands(palms, skin, look, stillNeeded) {
     // the approach, the grasp and the release of a handshake.
     hand.onBeforeRender=()=>{
       const partner=palm.partner;
-      const meeting=partner && hand.morphTargetInfluences[hand.morphTargetDictionary.handshake]>.24;
+      const grasp=hand.morphTargetInfluences[hand.morphTargetDictionary.handshake];
+      complexion.userData.closing.value=grasp;
+      const meeting=partner && grasp>.24;
       readPalm(meeting?partner:other.hand,contacts);
       readPalm(palm.hand,own);
     };
