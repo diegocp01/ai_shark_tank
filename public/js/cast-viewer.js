@@ -14,6 +14,7 @@ const main = document.querySelector("main");
 const mount = document.querySelector("#portrait");
 const status = document.querySelector("#status");
 const angle = document.querySelector("#angle");
+const quarter = document.querySelector("#quarter");
 const lineup = document.querySelector("#lineup");
 const actors = [...document.querySelectorAll("[data-actor]")];
 const modes = [...document.querySelectorAll("[data-mode]")];
@@ -30,6 +31,9 @@ async function start() {
   const { sharks } = await response.json();
   const scene = new THREE.Scene();
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  // This renderer clears manually before drawing the five viewports. Set
+  // transparency before that first clear, including for a single still.
+  renderer.setClearColor(0x000000,0);
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = .96;
@@ -64,7 +68,9 @@ async function start() {
   let chair = null;
   const cache = new Map();
   const clock = new THREE.Clock();
-  let visible = [], selected = null, mode = "neutral";
+  let visible = [], selected = null;
+  let mode = modes.find(b=>b.dataset.mode===options.get("expression"))?.dataset.mode || "neutral";
+  let degrees = THREE.MathUtils.clamp(Math.round(Number(options.get("angle")) || 0),-180,180);
   let frame = frames.find(b => !b.hidden && b.dataset.frame === options.get("frame"))?.dataset.frame || "portrait";
   let gesture = gestures.find(b => b.dataset.gesture === options.get("gesture"))?.dataset.gesture || "rest";
   let serial = 0, lastFrame = -1, dirty = true, windows = [];
@@ -86,17 +92,23 @@ async function start() {
   observer.observe(mount);
   actors.forEach(b => observer.observe(b.parentElement));
 
-  function setView(profile = false) {
-    const elevation = frame === "hands" ? (profile ? .20 : .41) : 0;
-    rig.position.set(profile ? 1 : 0, elevation, profile ? 0 : 1).normalize();
+  function setView(turn = 0) {
+    const azimuth=THREE.MathUtils.degToRad(turn);
+    const elevation = frame === "hands" ? .41-.21*Math.abs(Math.sin(azimuth)) : 0;
+    rig.position.set(Math.sin(azimuth),elevation,Math.cos(azimuth)).normalize();
     orbit.update();
+    linkView();
     dirty = true;
   }
   orbit.addEventListener("change", () => {
-    angle.textContent = Math.abs(orbit.getAzimuthalAngle()) > .7 ? "Front" : "Profile";
+    degrees=Math.round(THREE.MathUtils.radToDeg(orbit.getAzimuthalAngle()));
+    angle.textContent = Math.abs(degrees) > 65 ? "Front" : "Profile";
+    quarter.setAttribute("aria-pressed",Math.abs(degrees)===45);
     dirty = true;
   });
-  angle.onclick = () => setView(angle.textContent === "Profile");
+  orbit.addEventListener("end",linkView);
+  quarter.onclick = () => setView((degrees<0?-1:1)*45);
+  angle.onclick = () => setView(Math.abs(degrees)>65 ? 0 : (degrees<0?-90:90));
   const reset = document.querySelector("#reset");
   reset.innerHTML = icon("restart");
   reset.onclick = () => setView();
@@ -113,12 +125,16 @@ async function start() {
 
   function linkView() {
     const url = new URL(location.href);
+    if(degrees) url.searchParams.set("angle",degrees);
+    else url.searchParams.delete("angle");
+    if(frame!=="hands" && mode!=="neutral") url.searchParams.set("expression",mode);
+    else url.searchParams.delete("expression");
     if (frame === "portrait") url.searchParams.delete("frame");
     else url.searchParams.set("frame",frame);
     if (frame === "hands" && gesture !== "rest") url.searchParams.set("gesture",gesture);
     else url.searchParams.delete("gesture");
     url.hash = selected?.dataset.actor || "lineup";
-    history.replaceState(null,"",url);
+    if(url.href!==location.href) history.replaceState(null,"",url);
   }
 
   // Freeze an actual moment of delivery so orbiting the camera never
@@ -171,8 +187,7 @@ async function start() {
     }
     frames.forEach(button => button.setAttribute("aria-pressed", button.dataset.frame === next));
     if (hands) showGesture(gesture);
-    else linkView();
-    setView();
+    setView(degrees);
   }
 
   async function load(button) {
@@ -216,7 +231,7 @@ async function start() {
     }
   }
   actors.forEach(button => button.onclick = () => select(selected === button ? null : button));
-  modes.forEach(button => button.onclick = () => express(button.dataset.mode));
+  modes.forEach(button => button.onclick = () => { express(button.dataset.mode); linkView(); });
   gestures.forEach(button => button.onclick = () => showGesture(button.dataset.gesture));
   frames.forEach(button => button.onclick = () => pose(button.dataset.frame));
   lineup.onclick = () => select();
@@ -232,15 +247,15 @@ async function start() {
     const tilt = Math.abs(Math.sin(orbit.getAzimuthalAngle()));
     let span;
     if (frame === "portrait") {
-      span = Math.max(.285/(1-room), (.171 + .060*tilt)/aspect);
+      span = Math.max(.305/(1-room), (.178 + .067*tilt)/aspect);
       if (original) {
         const offset = ({ kevin:.033, mark:.022, barbara:-.011 })[id] || 0;
         target.set(0, 1.54 + offset, .035);
         span *= 1.45;
       } else {
         person.headPosition(target);
-        target.y -= span*(room*.43+.028);
-        target.z += .043*(1-tilt);
+        target.y -= span*(room*.43+.023);
+        target.z += THREE.MathUtils.lerp(.043,.0045,tilt);
       }
     } else if (frame === "hands") {
       span = Math.max(.264/(1-room), detail.span/aspect);
