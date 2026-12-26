@@ -30,8 +30,8 @@ export function castFounder({founder,category}) {
 const stance = {
   barbara: { shift: .026, step:-.062, turnout:.128, turn: .114, arm:.282, forearm:.229, stoop:.063, slope:.011, hand:[.925,.928,.90] },
   kevin:   { shift:-.011, step: .023, turnout:.175, turn:-.058, arm:.304, forearm:.264, stoop:.106, slope:.018, hand:[1.075,1.043,1.10] },
-  daymond: { shift: .015, step: .045, turnout:.233, turn: .079, arm:.289, forearm:.254, stoop:.074, slope:.019, hand:[1.115,1.033,1.107] },
-  lori:    { shift:-.036, step: .082, turnout:.107, turn:-.142, arm:.289, forearm:.234, stoop:.034, slope:.015, hand:[.94,.950,.924] },
+  daymond: { shift: .015, step: .045, turnout:.233, turn: .079, arm:.289, forearm:.254, stoop:.074, slope:.009, hand:[1.115,1.033,1.107] },
+  lori:    { shift:-.036, step: .082, turnout:.107, turn:-.142, arm:.289, forearm:.234, stoop:.034, slope:.012, hand:[.94,.950,.924] },
   mark:    { shift: .038, step:-.077, turnout:.138, turn: .096, arm:.329, forearm:.272, stoop:.091, slope:.021, hand:[1.062,1.097,1.05] },
 };
 
@@ -42,12 +42,12 @@ const fit = {
   // the joint under the occiput from the collar are in metres.
   kevin:   { width:.978, height:1.022, depth:1.14, girth:1.085, taper: .087, chest:.012, sternum:.317, abdomen:.019, sleeve:1.03, bicep:1.008, pad:.91,
     leg:1.035, hip:.096, thigh:1.07, ankle:.057, shoe:1, spread:.072, stance:.041, tilt:-.018, skull:[1.070,1.025,1.04], rise:.004, projection:.030 },
-  daymond: { width:1.022, height:.952, depth:1.185, girth:1.082, taper:-.057, chest:.025, sternum:.309, abdomen:.016, sleeve:1.055, bicep:1.016, pad:1,
-    leg:.971, hip:.098, thigh:1.115, ankle:.057, shoe:.975, spread:.166, stance:.058, tilt:.013, skull:[1.068,1.023,1.054], rise:.002, projection:.027 },
+  daymond: { width:1.022, height:.952, depth:1.185, girth:1.082, taper:-.057, chest:.025, sternum:.309, abdomen:.016, sleeve:1.055, bicep:1.033, pad:1.1,
+    leg:.971, hip:.098, thigh:1.115, ankle:.057, shoe:.975, spread:.166, stance:.058, tilt:.013, skull:[1.097,1.039,1.075], rise:.002, projection:.027 },
   mark:    { width:1.066, height:1.116, depth:1.121, girth:1.022, taper:-.059, chest:.033, sternum:.326, abdomen:.024, sleeve:1.015, bicep:.972, pad:.74,
     leg:1.122, hip:.095, thigh:1.014, ankle:.057, shoe:1.09, spread:.009, stance:.077, tilt:.03, skull:[1.073,1.008,1.095], rise:.004, projection:.032 },
   lori:    { width:.842, height:.97, depth:.994, girth:1.0, taper:-.177, chest:.051, sternum:.281, abdomen:.005, sleeve:.866, bicep:.756, pad:.12,
-    leg:.995, hip:.085, thigh:.947, ankle:.095, shoe:1, spread:-.036, stance:.008, tilt:-.023, skull:[1.069,1.004,1.03], rise:.007, projection:.021 },
+    leg:.995, hip:.085, thigh:.947, ankle:.095, shoe:1, spread:-.036, stance:.008, tilt:-.023, skull:[1.083,1.015,1.053], rise:.007, projection:.021 },
   barbara: { width:.794, height:.933, depth:.932, girth:1.01, taper:-.126, chest:.035, sternum:.275, abdomen:.009, sleeve:.94, bicep:.784, pad:.84,
     leg:.949, hip:.083, thigh:.892, ankle:.095, shoe:.948, spread:-.09, stance:.015, tilt:.011, skull:[1.039,.991,1.01], rise:-.002, projection:.024 },
 };

@@ -295,12 +295,12 @@ export function cutWool(geo,body,look) {
     const lapel=jacket?bell(a-lapelX,.013)*ramp(y,.116,.247)*ramp(z,-.012,.045):0;
     const seam=bell(double?original+.06:original,.007)*edge*bell(y-.035,.125);
     const corner=ramp(-y,.013,.128)*(1-ramp(Math.abs(original),.002,.084))*ramp(z,.009,.053);
-    const hem=(look.top==='dress'?ramp(-y,0,.13)*.082:corner*(double?.006:.036))*(1-arm);
+    const hem=(look.top==='dress'?ramp(-y,0,.13)*.082:double?0:corner*.036)*(1-arm);
     const shoulder=.25*bell(arm-.45,.067)*bell(y-.377,.091);
     const dart=.26*bell(a-.099-.07*y,.006)*bell(y-.2,.142)*ramp(z,0,.038);
     const hinge=arm*bell(y-.157,.069);
     const sleeveFold=.088*Math.cos(137*y+48*x+34*z)*hinge;
-    const fastener=bell(a-(double?.048:unbuttoned?.074:.008),.014)*
+    const fastener=bell(a-(double?.055:unbuttoned?.074:.008),.014)*
       (bell(y-.121,.013)+bell(y-.034,.013))*ramp(z,0,.038);
     // Two free edges with a 15 mm overlap. A crease and a small
     // shadow down the inner flap keep the slit legible in profile.
@@ -322,8 +322,15 @@ export function cutWool(geo,body,look) {
     const slack=knit*((.0037*Math.sin(109*diagonal+.42)+.0023*Math.cos(181*y-48*a))*bell(y-.122,.074)
       +.0032*Math.cos(125*(y-.47*a))*bell(y-.245,.057)*ramp(a,.083,.169));
     const ease=edge*vent*(unbuttoned?.018:double?0:.009);
-    const lap=unbuttoned || double ? 0 : .026*edge*vent;
-    gather.set([dx+side*ease,dy,dz-ease*.14+lap],i*3);
+    // The crossed quarters bridge the trouser fly and break against the
+    // two thighs at different heights. Keep the overlap above the belt.
+    const wrap=double ? edge*vent : 0;
+    const lap=unbuttoned?0:double?.019*wrap:.026*edge*vent;
+    const sweep=double?ramp(z,-.03,.06)*(1-arm)*ramp(.084-y,0,.116):0;
+    const press=y+.025-.26*a+.15*x+.012*Math.sin(39*x);
+    const curl=sweep*(.012*bell(press,.022)-.005*bell(press+.027,.017)
+      +.009*bell(press-.061,.021));
+    gather.set([dx+side*ease,dy+.009*wrap,dz-ease*.14+lap+curl],i*3);
     // The pelvis supports a seated coat at both side seams. As one
     // shoulder drops, the cloth above the loaded hip buckles outward.
     // End the folds before the central fastening and lapel edges.
@@ -501,12 +508,12 @@ export function buttonPattern(radius,finish) {
   return {geometry,material};
 }
 
-function tie(spine,body,silk,stand) {
+function tie(spine,body,silk,stand,peak) {
   const mat=tailoredMaterial(silk,1,.60);
   const blade=piece(spine,'Silk tie',mat,20,54,false,(u,v)=>{
     const s=2*u-1;
     const x=s*lerp(.033,.010,v)*ramp(v,-.13,.43)-.0017*Math.sin(4*v);
-    const y=lerp(.174,.464,v)+.006*Math.abs(s)*(1-v);
+    const y=lerp(peak?.218:.174,.464,v)+.006*Math.abs(s)*(1-v);
     const tuck=bell(s+.14-.23*(1-v),.295)*ramp(y,.381,.455);
     const ridge=bell(Math.abs(s)-.51,.27)*ramp(y,.30,.446);
     const roll=.0027*(1-s*s)-.0044*tuck+.0031*ridge+.0011*Math.cos(5*s+.65)*v;
@@ -621,14 +628,14 @@ function lapels(spine,body,look,lapel,cloth,shirt,follow) {
   const peak=look.portrait==='daymond';
   for(const side of [-1,1]) {
     const at=(u,v)=>{
-      const edgeX=lerp(mark?.057:-.005,blazer?.077:mark?.067:.071,v);
+      const edgeX=lerp(mark?.057:-.005,blazer?.077:mark?.067:peak?.062:.071,v);
       // On a double-breasted coat one lapel crosses the other and
       // continues to the upper fastening below the bottom of the tie.
-      const wrap=peak && side>0 ? .047*(1-ramp(v,0,.28)) : 0;
-      const width=(blazer?.055:peak?.086:.072)*(mark?v**.91:.12+.88*v**.89);
+      const wrap=peak && side>0 ? .06*(1-ramp(v,0,.28)) : 0;
+      const width=(blazer?.055:peak?.101:.072)*(mark?v**.91:.12+.88*v**.89);
       const x=side*(edgeX+width*u)-wrap;
-      const y=lerp(.14,.410,v)-.006*u*(1-v)+(peak?.026:.014)*u*v+.004*side*(1-v)
-        -wrap*.49;
+      const y=lerp(peak?.184:.14,.410,v)-.006*u*(1-v)+(peak?.034:.014)*u*v+.004*side*(1-v)
+        -wrap*.856;
       const roll=.006+(mark?.005+.009*ramp(v,0,.22):.010)*(1-u)**2+.002*Math.sin(v*5)+.005*(1-u)*Math.sin(Math.PI*v);
       const shininess=.78+.31*Math.sin(Math.PI*u)-.22*ramp(u,.93,1)
         -.135*bell(u-.936,.012)-.11*bell(u-.028,.012);
@@ -638,7 +645,7 @@ function lapels(spine,body,look,lapel,cloth,shirt,follow) {
     piece(spine,'Rolled lapel',lapel,18,46,side<0,at);
     edge(spine,Array.from({length:24},(_,i)=>at(1,i/23)),cloth,.00093);
     const upper=(u,v)=>{
-      const x=side*lerp(lerp(blazer?.077:mark?.067:.071,blazer?.109:.12,u),lerp(blazer?.071:.064,.083,u),v);
+      const x=side*lerp(lerp(blazer?.077:mark?.067:peak?.062:.071,blazer?.109:.12,u),lerp(blazer?.071:.064,.083,u),v);
       const y=lerp(lerp(.410,.441,u),lerp(.471,.463,u),v);
       const rise=.007+.006*(1-u)+.002*Math.sin(v*Math.PI)-.012*ramp(v,.56,1);
       const turn=1-ramp(v,.03,.25);
@@ -688,7 +695,7 @@ function lapels(spine,body,look,lapel,cloth,shirt,follow) {
     piece(spine,'Undercollar',cloth,13,8,side<0,(u,v)=>{
       // Both boundaries come from the actual cut. An independent patch
       // can leave a triangular opening when the shirt is unbuttoned.
-      const start=blazer?.077:mark?.067:.071;
+      const start=blazer?.077:mark?.067:peak?.062:.071;
       const fraction=((blazer?.109:.12)-start)/(blazer?.055:peak?.086:.072);
       const from=at(u*fraction,1),to=upper(u,0);
       const inset=Math.sin(v*Math.PI)*(.004+.008*u);
@@ -817,6 +824,7 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
   const trim=tailoredMaterial(wool,.68,.75);
   const shirt=tailoredMaterial(materials.cuff,.855,.83);
   const bandMat=tailoredMaterial(knit?wool:materials.collar,knit?.78:open?.91:.82,.81);
+  const peak=look.portrait==='daymond';
   const stand=collarStand(spine,body,bandMat,look.top);
   if(knit) {
     mic.position.set(...frontOf(body,.048,.418,.005).slice(0,3));
@@ -824,7 +832,7 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
   }
   for (const side of [-1,1]) {
     const shirtAt=(u,v)=>{
-      const y=lerp(mark?.044:.16,blazer?.469:.459,v);
+      const y=lerp(mark?.044:peak?.204:.16,blazer?.469:.459,v);
       const width=(mark?.066+.003*ramp(y,.16,.42):lerp(.005,.08,v))-(mark?.015:blazer?.012:.026)*ramp(y,.433,.487)
         +(open?.005*ramp(y,.376,.424):0);
       const cut=open?.026*ramp(y,.397,.469)+.0013*side*bell(y-.435,.023)-.0008*(1-ramp(y,.368,.405)):-.0001;
@@ -842,7 +850,7 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
       const behindNotch=mark?.005*ramp(y,.347,.379)*(1-ramp(y,.417,.444))*ramp(u,.42,.73):0;
       const pull=mark?.0025*bell(y-.243,.172)*Math.sin((y+.30*x)*88.5+1.1):0;
       const flat=open?ramp(u,.109,.32):1;
-      const behindTie=open || blazer ? 0 : .013*(1-ramp(y,.16,.203));
+      const behindTie=open || blazer ? 0 : .013*(1-ramp(y,peak?.204:.16,peak?.247:.203));
       const base=quarterAt(body,x,y,.0055+(fold+gather+pull)*flat-tuck+behindNotch-behindTie);
       let light=Math.max(.21,1-shadow+.042*Math.cos(17*u+v*13));
       if (open) {
@@ -898,7 +906,7 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
   if(!blazer) {
     collarPoints(spine,body,cotton,open,stand,look.portrait==='daymond');
     breastPocket(spine,body,silk,lapel,look.model==='kevin');
-    if(!open) tie(spine,body,silk,stand);
+    if(!open) tie(spine,body,silk,stand,peak);
   }
   mic.position.set(...frontOf(body,.084,.357,.021).slice(0,3));
   mic.rotation.set(-.08,.27,-.23);
@@ -914,7 +922,7 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
     const pearl=buttonPattern(.0046,materials.pearl);
     for (const y of (mark?[.367,.297,.226,.154,.086]:[.367,.297,.226])) button(0,y,pearl);
   }
-  const buttons = look.portrait==='daymond' ? [-.048,.048] : mark ? [-.074] : [.008];
+  const buttons = peak ? [-.055,.055] : mark ? [-.074] : [.008];
   const horn=buttonPattern(.0078,blazer ? materials.gold : materials.shoe);
   for(const x of buttons) for(const y of [.122,.035]) button(x,y,horn);
   if(look.model==='barbara') {

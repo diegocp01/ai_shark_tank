@@ -294,7 +294,7 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
     // it. Read each vertex after both the elbow morph and joint skinning.
     const distance = (x,y,z,r) => Math.min(Math.max(x,y,z),0) +
       Math.hypot(Math.max(0,x),Math.max(0,y),Math.max(0,z)) - r;
-    function clearance(meshes) {
+    function clearance(meshes,side=1) {
       let pad=Infinity, wood=Infinity, elbow=Infinity;
       for (const mesh of meshes) {
         const cut=mesh.geometry.attributes.seam;
@@ -305,7 +305,7 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
           const depth=distance(x-.029, Math.abs(point.y-SEAT.arm+.018)-.002, z-.224,.016);
           pad=Math.min(pad,depth);
           // A wrist on the armrest can disguise a floating elbow.
-          if (cut && point.x>0 && cut.getW(i)>.096 && cut.getW(i)<.21) elbow=Math.min(elbow,depth);
+          if (cut && point.x*side>0 && cut.getW(i)>.096 && cut.getW(i)<.21) elbow=Math.min(elbow,depth);
           wood=Math.min(wood,distance(x-.028, Math.abs(point.y-SEAT.arm+.056)-.003, z-.248,.022));
         }
       }
@@ -347,7 +347,7 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
       root.updateMatrixWorld(true);
       const rest=lipGap();
       checkLengths();
-      const contact=clearance([coat,...hands]);
+      const contact=clearance([coat,...hands],name==='lori'?-1:1);
       const fingertips=name==='kevin' ? hands.map((hand,i)=>{
         let gap=Infinity;
         for(let v=0;v<hand.geometry.attributes.position.count;v++) {
@@ -473,9 +473,9 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
           }
           if(frame%6)continue;
           root.updateMatrixWorld(true);
-          const sample=clearance([coat,...hands]);
+          const sample=clearance([coat,...hands],lori?-1:1);
           turns.push(sample);
-          if(!lori)exchange.elbowGap=Math.max(exchange.elbowGap,sample.elbow);
+          exchange.elbowGap=Math.max(exchange.elbowGap,sample.elbow);
         }
         exchange.drift=Math.abs(spine.rotation.y);
         actor.direct(null);
@@ -612,7 +612,8 @@ test('five tailored actors have independent lip motion, closed wrists and suppor
       expect(r.exchange.turn,r.name+' turns from the rib cage').toBeGreaterThan(.24);
       expect(r.exchange.drift,r.name+' faces the founder again').toBeLessThan(.085);
       expect(r.exchange.slide,r.name+' keeps resting hands planted').toBeLessThan(.002);
-      if(r.name==='daymond')expect(r.exchange.elbowGap,'elbow stays on armrest').toBeLessThan(.008);
+      expect(Math.abs(r.contact.elbow),r.name+' resting sleeve touches the pad').toBeLessThan(.004);
+      expect(r.exchange.elbowGap,r.name+' elbow stays on armrest').toBeLessThan(.008);
     }
     if (r.name==='mark') expect(Math.abs(r.contact.elbow),'Mark rests his elbow').toBeLessThan(.004);
     expect(r.joints).toEqual([2,2]);

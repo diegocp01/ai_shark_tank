@@ -1186,21 +1186,24 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         state.headYaw*(.23+.43*braced+.26*exchange)*address : 0;
       state.chestYaw += (follow-state.chestYaw)*(snap?1:1-Math.exp(-dt*2.9));
       const transferLean=transfer ? (.51-current.spine[0])*transfer.lean : 0;
-      // Let the shoulders roll over the lap instead of leaning backwards
-      // when listening. Release the weight before reaching or standing.
+      // Differentiate the weight over a crossed knee from a reclined pose.
+      // Release that weight before reaching or standing.
       const settle=seatBlend*(1-acting.reach)*(1-think)*(1-state.reach)*(1-(transfer?.lean??0));
-      const forward=person==='lori'?.076:person==='daymond'?.052:0;
+      const relaxed=person==='daymond'||person==='lori';
+      const forward=person==='lori'?.031:person==='daymond'?-.041:0;
       const greet=.084+.049*THREE.MathUtils.smoothstep(body.leg,1,1.128);
-      const incline = settle*(forward+.082*exchange) + acting.slump*(seatBlend+planted*.36)+body.stoop*(planted+.58*seatBlend)+greet*state.reach+transferLean;
+      const incline = settle*(forward+(relaxed?.026:.082)*exchange) + acting.slump*(seatBlend+planted*.36)+body.stoop*(planted+.58*seatBlend)+greet*state.reach+transferLean;
       const emphasis = gesture*.055+think*.034;
       // Keep the supporting shoulder over the armrest through a turn.
       // Otherwise rolling both actors inward lifts the far elbow off its pad.
-      const balance=person==='daymond' ? -.154*settle : .148*exchange;
+      const balance=person==='daymond' ? -.154*settle : (person==="lori"?.041:.148)*exchange;
       const counterweight = acting.shift*(seatBlend+.67*planted)-(.035+balance)*state.chestYaw
         + .012*seatBlend*Math.sin(t*.48+seed) - .026*(path?.sway ?? 0);
-      // The tall sitter carries part of his weight on his left elbow.
-      // Shift the rib cage toward that armrest before solving either arm.
-      const supportLean = person==="mark" ? .053*seatBlend*(1-.76*talking)*(1-think)*(1-state.reach) : 0;
+      // Shift the rib cage towards the loaded elbow before solving the
+      // arms. A folded right forearm needs the opposite roll.
+      const supportLean = person==="mark" ? .053*seatBlend*(1-.76*talking)*(1-think)*(1-state.reach)
+        : person==="daymond" ? .074*settle*(1-.43*talking)
+        : person==="lori" ? -.065*settle*(1-.67*talking) : 0;
       // Turn the right shoulder into the grip. Counter-rotate at the neck
       // to maintain eye contact while leaving the feet on their marks.
       // Even a sitter whose right shoulder rested behind the left
@@ -1299,8 +1302,10 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       // Carry the remaining few degrees at the skull when the base of
       // the neck has reached its limit during a side glance.
       const remaining=exchange*(cervicalTurn-neck.rotation.y);
-      headPivot.rotation.set(-.56*leanWithChest-state.headPitch*.65+.136*acting.down-nod-think*.045-.025*liftBrow+.062*absorb(.81,.21)+acting.nod,
-        turn*.40+remaining,acting.tip+think*.035+Math.sin(t*.7)*.008+lead*listenTilt*.049);
+      headPivot.rotation.set(-.56*leanWithChest-state.headPitch*.65+.136*acting.down-nod-think*.045-.025*liftBrow+.062*absorb(.81,.21)+acting.nod
+          +(person==="lori"?-.067:person==="daymond"?.046:0)*settle*exchange,
+        turn*.40+remaining,acting.tip+think*.035+Math.sin(t*.7)*.008+lead*listenTilt*.049
+          +(person==='lori'?-.083:person==='daymond'?.035:0)*exchange*settle);
 
       // During the clasp, measure the remaining sight line in skull
       // space. The advancing shoulder tilts the neck, especially when

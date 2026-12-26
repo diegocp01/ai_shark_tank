@@ -312,8 +312,11 @@ export function createStudio({ mount, onFootfall }) {
           const other=seatOf(coveragePlan?.partner);
           const midpoint=position.clone().lerp(other.position,.5);
           const axis=forward.clone().lerp(other.forward,.5).normalize();
-          return {pos:midpoint.clone().addScaledVector(axis,3.19).setY(1.24).toArray(),
-            target:midpoint.setY(1.062).toArray(),fov:23.8,dolly:.115};
+          // Look along the row at a slight angle. Leave room for the
+          // nearer armrest as both speakers settle back in their seats.
+          const pos=midpoint.clone().addScaledVector(axis,3.95)
+            .addScaledVector(lateral,.74).setY(1.22);
+          return {pos:pos.toArray(),target:midpoint.addScaledVector(lateral,.074).setY(1.062).toArray(),fov:23.8,dolly:.115};
         }
         const sign=focusId==='wes'?-1:1;
         return {pos:from(sign*1.37,1.34,1.89).toArray(),target:from(sign*.265,.913,.13).toArray(),fov:27,dolly:.10};

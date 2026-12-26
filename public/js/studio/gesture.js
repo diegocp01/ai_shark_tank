@@ -188,9 +188,10 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
       // relax the other shoulder toward its support.
       const across=person==='lori' ? side>0 : side<0;
       const drape=restWeight*(1-reachFor);
-      shoulder.position.z+=(across?.029:.011)*drape;
-      shoulder.position.x-=side*(across?.013:.004)*drape;
-      shoulder.position.y-=(across?.011:.006)*drape;
+      const lori=person==='lori';
+      shoulder.position.z+=(lori?(across?.042:.028):(across?.029:.011))*drape;
+      shoulder.position.x-=side*(across?.013:lori?-.005:.004)*drape;
+      shoulder.position.y-=(across?.011:lori?.029:.006)*drape;
     }
     const [position,direction,normal,curl,contour=0]=restPose(person,side,lean);
     const support=person==='lori' ? (1-seat)*phrase.support : phrase.support;
@@ -301,8 +302,11 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
     pole.set(side*lerp(.28,outward,seat),-1,lerp(-1.1,-.53,seat));
     // The chair locates the resting elbow in seat space. Project its
     // target onto the circle of possible elbows before solving clearance.
-    if(person==='daymond' && side>0 && restWeight>0) {
-      goal.set(.296,SEAT.arm+.041,-.052).sub(spine.position).sub(spine.parent.position)
+    const folded=person==='lori' && side<0;
+    if((folded || person==='daymond' && side>0) && restWeight>0) {
+      if(folded) goal.set(-.295,SEAT.arm+.037,.037);
+      else goal.set(.296,SEAT.arm+.041,-.052);
+      goal.sub(spine.position).sub(spine.parent.position)
         .applyQuaternion(inverse).sub(shoulder.position).normalize();
       pole.lerp(goal,restWeight*(1-reachFor));
     }
@@ -314,11 +318,11 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
       // without moving the planted hand or changing either limb length.
       toSeat(wristSeat.copy(shoulder.position).addScaledVector(axis,reach));
       wristSeat.z+=transfer?.forward ?? 0;
-      const swivelSign=restOnPad?side:-side;
+      const swivelSign=restOnPad||folded?side:-side;
       // The inside sleeve passes the edge of the pad on the way down to
       // the thigh. The outer sleeve flattens against it under load.
       const relaxed=1-THREE.MathUtils.smoothstep(strength,.01,.14);
-      const clearance=ease-.151*supported+(person==="daymond"?
+      const clearance=ease-.151*supported-(folded?.085*restWeight:0)+(person==="daymond"?
         (side<0?.148:.096-.141*relaxed):0);
       for(let i=0;i<7;i++) {
         toSeat(elbowSeat.copy(shoulder.position).add(upArm));
