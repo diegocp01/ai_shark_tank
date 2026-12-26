@@ -463,7 +463,8 @@ export function goatee(p, skin) {
       root.copy(a).multiplyScalar(wa).addScaledVector(b,wb).addScaledVector(c,wc);
       const x=root.x/unit,y=p.eyeLine+(.011-root.y)/unit;
       // Fade around the jaw edge before the underside turns toward the neck.
-      const edge = ramp(root.z/unit,85,121)*(1-ramp(Math.abs(x),51,70)*ramp(y,410,447));
+      const edge = ramp(root.z/unit,85,121)*(1-ramp(Math.abs(x),51,70)*ramp(y,410,447))
+        *(1-ramp(y+.0047*x*x,p.chin-12,p.chin+3));
       if (rand()>=tuft(x,y)*edge) continue;
       const sample = (field,to) => to.fromBufferAttribute(field,i0).multiplyScalar(wa)
         .addScaledVector(tmp.fromBufferAttribute(field,i1),wb)

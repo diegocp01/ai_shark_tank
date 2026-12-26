@@ -13,7 +13,7 @@ function serve(worker) {
     worker.terminate();
     return;
   }
-  const {name, measurements, resolve, reject} = job;
+  const {name, measurements, fit, resolve, reject} = job;
   worker.onmessage = ({data}) => {
     resolve(data);
     serve(worker);
@@ -25,17 +25,17 @@ function serve(worker) {
     reject(event);
     for (const task of waiting.splice(0)) task.reject(event);
   };
-  worker.postMessage({name, study: measurements.study ? measurements : null});
+  worker.postMessage({name, fit, study: measurements.study ? measurements : null});
 }
 
-export function prepareShape(name, measurements) {
-  if (typeof Worker === 'undefined') return cranium(measurements);
+export function prepareShape(name, measurements, fit) {
+  if (typeof Worker === 'undefined') return cranium(measurements,fit);
   return new Promise((resolve, reject) => {
     const worker = busy < 2 ? new Worker(new URL('./shape-worker.js',import.meta.url),{type:'module'}) : null;
-    waiting.push({name, measurements, resolve, reject});
+    waiting.push({name, measurements, fit, resolve, reject});
     if (worker) {
       ++busy;
       serve(worker);
     }
-  }).catch(() => cranium(measurements));
+  }).catch(() => cranium(measurements,fit));
 }
