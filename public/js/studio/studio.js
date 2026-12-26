@@ -836,7 +836,7 @@ export function createStudio({ mount, onFootfall }) {
   }
 
   return {
-    async prime() {
+    async prime(onSlowFrame) {
       // Compile the opening shot and upload the meshes behind the title.
       // The director, sound and subtitles must start together after that.
       if (mood !== "lobby" || document.hidden) return;
@@ -862,10 +862,24 @@ export function createStudio({ mount, onFootfall }) {
         if (fence) {
           gl.flush();
           const start=performance.now();
-          while (gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED && performance.now()-start<2500) {
-            await new Promise(resolve=>requestAnimationFrame(resolve));
+          // CPU renderers may compile the first draw after returning
+          // from render(). Starting the clock then can skip the opening
+          // narration. Poll without queuing extra frames on a busy GPU.
+          const budget=software ? 30_000 : 2500;
+          let notified=false;
+          try {
+            while (gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED) {
+              const elapsed=performance.now()-start;
+              if (elapsed>=budget || gl.isContextLost()) break;
+              if (!notified && elapsed>1500) {
+                notified=true;
+                onSlowFrame?.();
+              }
+              await new Promise(resolve=>setTimeout(resolve,software ? 40 : 8));
+            }
+          } finally {
+            gl.deleteSync(fence);
           }
-          gl.deleteSync(fence);
         }
       } finally {
         mood="lobby";

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "./fixtures.mjs";
+import { expect, test, waitForStudio } from "./fixtures.mjs";
 
 // Every episode is deterministic, so these assertions are exact: the same pitch
 // and seed always produce the same lines, offers, and verdict.
@@ -12,10 +12,11 @@ test.beforeEach(async ({ page }) => {
 
 async function enterTheTank(page) {
   await page.getByRole("button", { name: "Watch episode", exact: true }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-view", "show");
+  await waitForStudio(page);
 }
 
 async function waitForVerdict(page) {
+  await waitForStudio(page);
   const dialog = page.locator("dialog.end-card");
   await expect(page.locator("body")).toHaveAttribute("data-playback", "finished", { timeout: 40_000 });
   if (!await dialog.isVisible()) {
@@ -93,7 +94,7 @@ test.describe("title screen", () => {
     const generated = page.waitForRequest(r => r.url().endsWith("/api/episodes"));
     await page.getByLabel("Pitch your own idea").press("Enter");
     expect((await generated).postDataJSON()).toEqual({ mode: "test", idea, seed });
-    await expect(page.locator("body")).toHaveAttribute("data-view", "show");
+    await waitForStudio(page);
     await page.reload();
     await expect(page.locator("#tonight-detail")).toHaveText(idea);
     await expect(page.getByLabel("Replay seed")).toHaveValue(String(seed));
@@ -326,7 +327,7 @@ test("TV mode has no idle HUD, no automatic result popup, and no external reques
     return route.continue();
   });
   await page.goto("/?pitch=odd-sox&seed=1&speed=40&autoplay=1");
-  await expect(page.locator("body")).toHaveAttribute("data-view", "show");
+  await waitForStudio(page);
   await expect(page.locator("#caption")).toBeHidden();
   await expect(page.locator("#lower-third")).toBeHidden();
   await expect(page.locator(".bug, .onair, .stamp, .confetti")).toHaveCount(0);

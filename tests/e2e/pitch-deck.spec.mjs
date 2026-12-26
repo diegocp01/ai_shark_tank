@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures.mjs";
+import { expect, test, waitForStudio } from "./fixtures.mjs";
 import { readFile } from "node:fs/promises";
 
 test("HTML deck is generated, rendered in the set, synced, downloadable and reset", async ({ page }, testInfo) => {
@@ -13,7 +13,7 @@ test("HTML deck is generated, rendered in the set, synced, downloadable and rese
   const response = page.waitForResponse(r => r.url().endsWith("/api/episodes") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Watch episode", exact: true }).click();
   const { deck } = await (await response).json();
-  await expect(page.locator("body")).toHaveAttribute("data-view", "show");
+  await waitForStudio(page);
   await page.keyboard.press("Space");
   await expect(page.locator("#stage")).toHaveAttribute("data-deck-slides", String(deck.slides.length));
   await expect(page.locator("#stage")).toHaveAttribute("data-deck-slide", "0");

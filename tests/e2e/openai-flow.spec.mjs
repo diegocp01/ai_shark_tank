@@ -1,4 +1,4 @@
-import {test,expect} from './fixtures.mjs';
+import { expect, test, waitForStudio } from './fixtures.mjs';
 
 // Deterministic local audio fixture: these browser tests never spend API credits.
 function wav(){
@@ -26,7 +26,7 @@ test('OpenAI idea flow, disclosure and server audio play without exposing creden
  await page.keyboard.press('Escape');
  await expect(page.locator('#casting')).toBeHidden();
  await page.getByRole('button',{name:'API',exact:true}).click();
- await expect(page.locator('body')).toHaveAttribute('data-view','show');
+ await waitForStudio(page);
  await expect.poll(()=>page.evaluate(()=>window.__audioStarts)).toBeGreaterThan(0);
  await page.getByRole('button',{name:'Pause',exact:true}).press('Enter');
  await expect(page.locator('body')).toHaveAttribute('data-playback','paused');
@@ -59,7 +59,7 @@ test('Test uses browser voices and stays scripted even when API is available',as
  await page.goto('/?quality=low');
  await expect(page.getByRole('button',{name:'API',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Watch episode',exact:true}).click();
- await expect(page.locator('body')).toHaveAttribute('data-view','show');
+ await waitForStudio(page);
  await expect.poll(()=>page.evaluate(()=>window.__testSpoken.length)).toBeGreaterThan(0);
  await page.getByRole('button',{name:'Skip to verdict'}).press('Enter');
  await expect(page.locator('dialog.end-card')).toBeVisible();
@@ -90,6 +90,7 @@ test('OpenAI speech failure mutes the show without browser voice fallback', asyn
  await page.route('**/api/speech', route => route.fulfill({status:503,json:{detail:'OpenAI voices unavailable (mock).'}}));
  await page.goto('/?quality=low');
  await page.getByRole('button',{name:'API',exact:true}).click();
+ await waitForStudio(page);
  await expect(page.locator('#toast')).toContainText('OpenAI voices unavailable (mock).');
  await expect(page.locator('[data-action="voice"]')).toHaveAttribute('aria-pressed','false');
  expect(await page.evaluate(()=>window.__browserSpeechCalls)).toBe(0);

@@ -15,8 +15,9 @@ export default defineConfig({
     timeout: 15_000,
   },
   fullyParallel: true,
-  // Software WebGL is CPU-bound; a few workers keep runs fast without starving each other.
-  workers: 3,
+  // Cold software compiles occupy all CPU cores. Avoid making several
+  // independent browsers compete for the same resources during startup.
+  workers: process.env.PLAYWRIGHT_GPU === "1" ? 3 : 1,
   retries: 0,
   reporter: [["list"]],
   use: {
@@ -43,8 +44,9 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
         viewport: { width: 1440, height: 900 },
-        // Software WebGL so the 3D studio renders in headless runs.
-        launchOptions: { args: process.env.PLAYWRIGHT_GPU === "1" ? [] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+        // Keep WebGL on SwiftShader without forcing page compositing and
+        // all two-dimensional canvas work onto the same software renderer.
+        launchOptions: { args: process.env.PLAYWRIGHT_GPU === "1" ? [] : ["--use-angle=swiftshader-webgl", "--enable-unsafe-swiftshader"] },
       },
     },
   ],
