@@ -12,7 +12,7 @@ import { SEAT, buildFor, fitLeg, fitSkirt, restingPose, risingLegs, seatedLegs, 
 import { fitUpperBody, fitHands } from "./upperBody.js";
 import { wristWear } from "./wristwear.js";
 import { suiting, tailorJacket, torsoRadius } from "./wardrobe.js";
-import { createHandshakeSolver, entranceAction, greetingFor, planWalk, stridePose } from "./performance.js";
+import { claspWeight, createHandshakeSolver, entranceAction, greetingFor, planWalk, stridePose } from "./performance.js";
 import { installPortrait } from "./portrait.js";
 import { createRetarget } from "./skin.js";
 import { outfitTexture, shadeHex, surfaceTexture } from "./textures.js";
@@ -915,6 +915,9 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     chestYaw: 0,
     handshake: 0,
     gripTilt: 0,
+    paired: false,
+    extension: 0,
+    farewell: false,
     contact: null,
     reach: 0,
   };
@@ -1044,11 +1047,19 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     },
     setHandshake(on, contact = null, partner = null, tilt = 0) {
       state.handshake = on ? 1 : 0;
+      state.paired = on && Boolean(partner?.greeting);
+      state.farewell = false;
       if (on) {
         palms.find(p=>p.side<0).partner=partner?.root.getObjectByName('actor-handR');
         state.contact=contact?.clone() || null;
         state.gripTilt=tilt;
       }
+    },
+    finishGreeting() {
+      // Keep the free arm by the hip through the reaction shot. Reverting
+      // to the pitch stance here lifts it as the other hand is letting go.
+      state.handshake = 0;
+      state.farewell = true;
     },
     setLookTarget(vector) {
       if (!vector) {
@@ -1121,7 +1132,16 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         }
       }
 
-      state.reach += (state.handshake - state.reach) * blend;
+      if(state.paired) {
+        // Let the hands accelerate out of rest, then close the grip as
+        // they slow down. A hard cut still resolves to the requested pose.
+        const rate=state.handshake ? 1/.57 : -1/.61;
+        state.extension=snap ? state.handshake : THREE.MathUtils.clamp(state.extension+dt*rate,0,1);
+        state.reach=THREE.MathUtils.smoothstep(state.extension,0,1);
+      } else {
+        state.extension=0;
+        state.reach += (state.handshake - state.reach) * blend;
+      }
       const t = time + state.phase;
       state.emphasis += ((state.speaking ? 1 : 0) - state.emphasis) * blend;
       state.thought += ((state.thinking ? 1 : 0) - state.thought) * blend;
@@ -1244,7 +1264,10 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       joints.handL.rotation.set(.15 * seatBlend, wrist - gestureL * 1.24, 0);
       // Barbara's left hand rests across the right one. Uncover the
       // knuckles before extending the right arm to the founder.
-      const reach = person==="barbara" ? THREE.MathUtils.smoothstep(state.reach,.22,.99) : state.reach;
+      const reach = person==="barbara" && !state.farewell
+        ? state.paired ? Math.max(0,state.reach-.109*(1-THREE.MathUtils.smoothstep(state.reach,.14,.64)))
+          : THREE.MathUtils.smoothstep(state.reach,.22,.99)
+        : state.reach;
       const right = [
         current.shoulderR[0] - gesture * 0.53 - walkArm - action.greeting * 1.33,
         current.shoulderR[1],
@@ -1333,16 +1356,18 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       for (const palm of palms) {
         const hold = palm.side < 0 ? reach : 0;
         const carried = (seatBlend+planted)*(1-hold);
+        const loose=state.farewell ? 1 : palm.side>0 ? state.reach : 0;
         const leading=palm.side===lead;
         const fingers = palm.poseHand(carried,seatBlend,current.spine[0],talking,leading?gesture:gestureL,think,t,
-          palm.side>0?state.reach:0,state.question,state.precise,transfer,acting);
+          loose,state.question,state.precise,transfer,acting);
         const rest = .34 + .45 * (1 - talking);
         if (palm.anatomical) {
-          const contact = THREE.MathUtils.smoothstep(hold, .35, .975);
+          const contact = state.paired ? claspWeight(hold) : THREE.MathUtils.smoothstep(hold,.35,.975);
+          const offer = state.paired ? THREE.MathUtils.smoothstep(hold,.10,.46) : 0;
           const ease = THREE.MathUtils.lerp(rest*.65,fingers?.curl??rest*.65,carried);
           const bend = THREE.MathUtils.clamp(ease,0,1);
           articulateFingers(palm.anatomical,person,leading,bend,seatBlend,talking,
-            leading?gesture:gestureL,state.precise,state.question,contact,fingers?.support,palm.side>0?state.reach:0);
+            leading?gesture:gestureL,state.precise,state.question,contact,fingers?.support,loose,offer);
           if (palm.side<0) {
             if (!state.handshake && !contact) palm.partner=null;
             fitGrip(palm.anatomical,palm.hand.scale,palm.partner?.scale,contact);
@@ -1409,7 +1434,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         cheek:Math.min(1,spread*.47+articulation*.52+.29*gesture)*state.energy,
         blink, inquiry, greeting: reach*(1-.75*talking), smile: state.smile, frown: Math.min(1,state.frown+acting.press),
         brow: Math.min(.0038,gesture*.0015+think*.0011+liftBrow*.0009+acting.raise*.0029) });
-      if (state.contact && reach > 0.001) handshakeSolve(state.contact, reach, time, state.gripTilt);
+      if (state.contact && reach > 0.001) handshakeSolve(state.contact, reach, time, state.gripTilt, state.paired);
       for (const {joint,rate,previous} of actuators) {
         if (posed && !snap) {
           const distance=previous.angleTo(joint.quaternion);

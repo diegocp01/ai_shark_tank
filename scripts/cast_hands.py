@@ -73,7 +73,7 @@ def subdivide(points, quads):
     return np.vstack((adjusted,added,centres)), refined.reshape(-1,4)
 
 
-def fit_handshake(initial, bends, quads, x, y, z, thumb, rays, base, end):
+def fit_handshake(initial, rest, bends, quads, x, y, z, thumb, rays, base, end):
     """Sculpt the right hand under load, with a continuous web and wrist.
 
     The four rows are the grip and the three small additive corrections
@@ -157,6 +157,30 @@ def fit_handshake(initial, bends, quads, x, y, z, thumb, rays, base, end):
     heel = bell(out+5,32)*ease(-along,18,45)*ease(y,-13,9)*(1-ease(y,27,54))
     pose += thenar[:,None]*[-6,-4,1.45] + heel[:,None]*[-5,3,-4]
     fair(12)
+    # The thumb saddle is convex up to the first joint. Keep its volume
+    # rather than pulling all of it into the web between the two palms.
+    root = ease(x,3,23)*ease(z,-7,12)*ease(y,-6,23)*(1-ease(y,40,65))
+    ridge = root*ease(up,0,22)
+    pose[:,1] += 14*ridge + 1.4*root*bell(y-45,17)
+    pose[:,0] -= 3*root*bell(y-35,18)*ease(-out,0,22)
+    pose[:,2] -= 4.1*root*bell(y-36,14)
+    fair(6)
+
+    # The two mirrored palms share a contact surface that turns from
+    # the heel of the hand into the saddle between thumb and index.
+    # Move each web onto its own side, then smooth the transition.
+    def angle(h):
+        return .60*ease(h,-10,14) + 1.56*ease(h,16,35)
+
+    for _ in range(6):
+        theta = angle(up)
+        sn, cs = np.sin(theta), np.cos(theta)
+        slope = -(along*cs + out*sn)*(angle(up+.5)-angle(up-.5))
+        sep = out*cs-along*sn
+        web = (1-ease(np.hypot(along,out),24,40))*ease(up,-13,-5)
+        lift = web*np.maximum(0,.9-sep)/(1+slope*slope)
+        pose += np.column_stack((-sn*lift,slope*lift,cs*lift))
+        fair(1)
 
     # Seat the pads against the partner. Each row describes the resting
     # offset and response to relative span and the two width/length ratios.
@@ -172,12 +196,37 @@ def fit_handshake(initial, bends, quads, x, y, z, thumb, rays, base, end):
     slope = np.column_stack((-.31-.23*(1-distal), .27+.48*(1-distal), -.92+.47*(1-distal)))
     pad_mask = ease(x,21,34)*ease(z,6,16)*ease(y,32,53)
     pressure += support[:,:,None]*pad_mask[:,None]*slope
+    # Scale the web towards the mean size of both partners without
+    # shrinking the outer hand. The three coefficients come from the
+    # span, palm and edge weights in fitGrip. Breadth changes the wrist
+    # angle too, so include the derivative of gripFrame at unit scale.
+    core = .86*(1-ease(np.hypot(along,out),16,37))*ease(up,-26,-5)
+    core *= (1-ease(up,29,44))*(1-ease(y,72,91))
+    half = .5*(pose + [0,37.28,0])
+    breadth = (pose-origin) @ np.array([[.30,.59,.04],[.22,.76,-.10],[.39,-.15,.93]]) + [25.28,0,9.76]
+    pressure[1:] += core[:,None]*np.stack([.185*half,.06*half-.08*breadth,-.0296*half])
     pressure[0] += pose-origin
     shapes = .001*pressure @ axes
     shapes[0] = initial + ease(y,-13,2)[:,None]*(shapes[0]-initial)
     # Preserve the independent changes of bend at the finger joints.
     shapes[1:] += bends*(1-ease(x,22,29)*ease(z,6,11)*ease(y,28,42))[:,None]
-    return shapes
+    # A half-open hand crosses the space between the two people. Its
+    # fingers pass beside the other hand. The thumb comes down last.
+    offered = rest*1000 @ axes.T + origin
+    index = rays[-1]*ease(y,60,136)
+    offered[:,0] += 6*index
+    offered[:,1] += 18*ease(y,55,150)-10*index
+    offered[:,2] += 25*ease(y,22,145)+12*index
+    saddle = ease(x,3,24)*ease(z,2,15)*ease(y,-6,24)*(1-finger*ease(y,40,69))
+    extend = ease(y,30,78)
+    opened = pressure[0]+origin + np.column_stack((-6*extend,12+5*extend,9*extend))
+    offered += saddle[:,None]*(opened-offered)
+    # The outer fingers lead down and around the other palm. Keep the
+    # saddle raised until the two thumb webs slide together.
+    fan = ease(y,base-7,end-3)*finger
+    web = ease(x,7,23)*ease(z,0,11)*bell(y-54,10)
+    offered += fan[:,None]*[3,-16,-3] + web[:,None]*[-3,8,-3]
+    return shapes, .001*(offered-origin) @ axes
 
 
 def hand_patterns(source, side):
@@ -325,18 +374,17 @@ def hand_patterns(source, side):
         "relax":relaxed, "grip":grip, "indicate":indicate, "handshake":handshake(),
         "steeple":steeple, "pinch":pinch, "present":present,
     }
-    if side > 0:
-        # The unoccupied hand at a handshake hangs under its own weight.
-        # The fingertips cascade down from a shallow arch. The thumb lies
-        # beside the index instead of closing across the palm as in a fist.
-        px, py, pz = curl_fingers(np.array([
-            [12, 11, 11, 9], [25, 31, 27, 24], [14, 16, 12, 10],
-        ]))
-        distal = thumb*ease(y, 32, 79)
-        px += (np.array([-4.8, 1.5, .7, -2.3]) @ weights)*pad - 10.5*distal
-        py += 17*distal + (np.array([16, 5, 5, 3]) @ weights)*long
-        pz -= (6.4 + 1.7*bell(y-59, 7))*distal
-        shapes["hang"] = export(px, py, pz)
+    # Both hands settle under their own weight after releasing a grip.
+    # The fingertips cascade down from a shallow arch. The thumb lies
+    # beside the index instead of closing across the palm as in a fist.
+    px, py, pz = curl_fingers(np.array([
+        [14, 14, 13, 11], [36, 37, 32, 29], [19, 18, 16, 11],
+    ]))
+    distal = thumb*ease(y, 32, 79)
+    px += (np.array([-4.5, .9, .6, -1.6]) @ weights)*pad - 10.5*distal
+    py += 14*distal + (np.array([12, 5, 5, 3]) @ weights)*long
+    pz -= (6.4 + 1.7*bell(y-59, 7))*distal
+    shapes["hang"] = export(px, py, pz)
     if side < 0:
         # The palm rests across a curved thigh. The index finger drapes
         # down its inside face while the little finger rests on the crown.
@@ -348,9 +396,10 @@ def hand_patterns(source, side):
         palm = np.array([[.51,.45,.26,-.15], [3.5,3.18,1.49,-.59], [1.81,1.31,.69,-.4]])
         edge = np.array([[-.1,-.18,-.34,-.47], [-.68,-1.29,-1.99,-1.82], [-.35,-.53,-.92,-1.22]])
         bends = np.stack([.5*(handshake(clasp+d)-handshake(clasp-d)) for d in (span,palm,edge)])
-        fitted, *adjustments = fit_handshake(
-            shapes["handshake"], bends, quad, x, y, z, thumb, weights, base, end)
+        (fitted, *adjustments), offered = fit_handshake(
+            shapes["handshake"], rest, bends, quad, x, y, z, thumb, weights, base, end)
         shapes["handshake"] = fitted
+        shapes["offer"] = offered
         for key, change in zip(("gripSpan","gripPalm","gripEdge"), adjustments):
             shapes[key] = (fitted+change, fitted-change)
     return rest, faces, tint, nail, ridges, shapes

@@ -762,6 +762,40 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
       return {actor,free:()=>hand.morphTargetInfluences[hand.morphTargetDictionary.hang],
         joints:['L','R'].map(s=>['elbow','hand'].map(j=>node('actor-'+j+s)))};
     }
+    // A held pose cannot detect a wrist snapping back into a pitching
+    // gesture, a fist closing before contact or fingers staying locked on exit.
+    function greetingMotion(actor,other,mark,tilt,joints) {
+      const right=actor.root.getObjectByName('Anatomical HandR');
+      const weight=pose=>right.morphTargetInfluences[right.morphTargetDictionary[pose]];
+      const previous=joints.map(([,hand])=>hand.getWorldPosition(new T.Vector3()));
+      const position=new T.Vector3();
+      const motion={step:0,drop:0,offer:0,reopen:0};
+      actor.setHandshake(true,mark,other,tilt);
+      function sample(time,release) {
+        actor.update(1/30,time);
+        const name=release?'reopen':'offer';
+        motion[name]=Math.max(motion[name],weight('offer'));
+        for (const [i,[,hand]] of joints.entries()) {
+          hand.getWorldPosition(position);
+          motion.step=Math.max(motion.step,previous[i].distanceTo(position));
+          previous[i].copy(position);
+        }
+      }
+      for(let frame=1;frame<=21;frame++) sample(frame/30,false);
+      motion.grip=weight('handshake');
+      const freeHeight=previous[0].y;
+      actor.finishGreeting();
+      for(let frame=1;frame<=22;frame++) {
+        sample(.7+frame/30,true);
+        motion.drop=Math.max(motion.drop,Math.abs(previous[0].y-freeHeight));
+      }
+      motion.relaxed=weight('hang');
+      motion.below=Math.min(...joints.map(([elbow],i)=>elbow.getWorldPosition(position).y-previous[i].y));
+      motion.flex=Math.max(...joints.map(([elbow,hand],i)=>new T.Vector3(0,-1,0)
+        .applyQuaternion(hand.getWorldQuaternion(new T.Quaternion()))
+        .angleTo(previous[i].sub(elbow.getWorldPosition(position)))));
+      return motion;
+    }
     const investors=await Promise.all(roles.map(make));
     const x=new T.Vector3(1,0,0);
     const metrics=[];
@@ -778,9 +812,12 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
           const other=actor===host?founder:host;
           const tilt=actor===host?plan.tilt:-plan.tilt;
           const offset=actor.greeting.offset.clone().applyAxisAngle(x,tilt).applyQuaternion(actor.root.quaternion);
+          actor.setHandshake(false);
+          actor.update(.033,0,true);
+          const motion=greetingMotion(actor,other,mark,tilt,joints);
           actor.setHandshake(true,mark,other,tilt);
           const pair=pitch.founder.name+' + '+(host.look.model||host.look.portrait);
-          const result={pair,miss:0,flex:[0,0],rest:1};
+          const result={pair,motion,miss:0,flex:[0,0],rest:1};
           for(const phase of [-.5,0,.5]) {
             const time=(4+phase)*Math.PI/7.6;
             actor.update(1/30,time,true);
@@ -806,7 +843,15 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
   },{roles:SHARK_PROFILES.map(({look,color},i)=>({look,color,seed:i+1})),
     pitches:PRESET_PITCHES.map(({category,founder})=>({category,founder}))});
   expect(results).toHaveLength(2*SHARK_PROFILES.length*PRESET_PITCHES.length);
-  for(const {pair,miss,flex,rest,released} of results) {
+  for(const {pair,motion,miss,flex,rest,released} of results) {
+    expect(motion.offer,pair+' open on approach').toBeGreaterThan(.94);
+    expect(motion.grip,pair+' full grip').toBe(1);
+    expect(motion.reopen,pair+' opens to release').toBeGreaterThan(.94);
+    expect(motion.step,pair+' maximum wrist travel at 30 fps').toBeLessThan(.093);
+    expect(motion.drop,pair+' free hand stays down').toBeLessThan(.035);
+    expect(motion.relaxed,pair+' reaching fingers uncurl').toBe(1);
+    expect(motion.below,pair+' both wrists settle below elbows').toBeGreaterThan(.18);
+    expect(motion.flex,pair+' relaxed wrists').toBeLessThan(.32);
     expect(miss,pair+' contact drift').toBeLessThan(.001);
     expect(flex[0],pair+' free wrist').toBeLessThan(.30);
     expect(flex[1],pair+' reaching wrist').toBeLessThan(.42);

@@ -212,6 +212,10 @@ export function planHandshake(investor, founder) {
   return {height,tilt,reach:near,distance:near+reach(founder,-tilt)};
 }
 
+export function claspWeight(reach) {
+  return THREE.MathUtils.smoothstep(reach,.60,.975);
+}
+
 // Position both segments from measured joint distances. Each rig can have
 // different arm lengths, while the palms still meet the same stage mark.
 export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
@@ -243,7 +247,7 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
     node.quaternion.slerp(desired.premultiply(parent), weight);
   }
 
-  return (contact, weight, time, tilt = 0) => {
+  return (contact, weight, time, tilt = 0, paired = false) => {
     root.getWorldQuaternion(rootRotation);
     upper.getWorldPosition(shoulder);
     forearm.getWorldPosition(elbow);
@@ -251,7 +255,18 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
     const upperLength = shoulder.distanceTo(elbow), lowerLength = elbow.distanceTo(hand);
     // The reference point is between the two palms, ahead of each wrist.
     incline.setFromAxisAngle(axis.set(1,0,0),tilt);
-    wristGoal.copy(offset).applyQuaternion(incline).applyQuaternion(rootRotation).add(contact);
+    wristGoal.copy(offset);
+    if (paired) {
+      // Both thumbs clear the opposite knuckle. Once within reach, guide
+      // the two wrists in the same frame while the open fingers close.
+      const open=1-claspWeight(weight);
+      const travel=1-THREE.MathUtils.smoothstep(weight,0,.695);
+      wristGoal.x-=.007*open+.044*travel;
+      wristGoal.z-=.018*open+.138*travel;
+      wristGoal.y-=.073*travel;
+      weight=1-Math.max(0,1-weight/.67)**2;
+    }
+    wristGoal.applyQuaternion(incline).applyQuaternion(rootRotation).add(contact);
     wristGoal.y += Math.sin(time*7.6) * 0.017;
     axis.subVectors(wristGoal, shoulder);
     const distance = Math.min(axis.length(), upperLength + lowerLength - 0.00001);

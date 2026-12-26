@@ -212,8 +212,8 @@ export function createStudio({ mount, onFootfall }) {
   function releaseHandshake() {
     if (!handshakeId) return;
     const investor = sharks.get(handshakeId);
-    founder?.setHandshake(false);
-    investor?.setHandshake(false);
+    founder?.finishGreeting();
+    investor?.finishGreeting();
     // Give the investor the first nod, then let the founder respond.
     if (!reducedMotion) {
       investor?.listen(time + .08);
