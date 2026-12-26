@@ -577,7 +577,7 @@ export async function fitUpperBody({ spine, limbs, materials, look, body, mic, a
   };
 }
 
-function handSkin(skin,look,other,own) {
+function handSkin(skin,look,other,own,side) {
   const complexion=skin.clone();
   complexion.vertexColors=true;
   complexion.roughness=.71;
@@ -591,6 +591,7 @@ function handSkin(skin,look,other,own) {
   // Fade tiny structures away below a pixel so the hands don't shimmer.
   complexion.onBeforeCompile=shader=>{
     shader.uniforms.closing=closing;
+    shader.uniforms.thumbSide={value:side};
     shader.uniforms.lacquer={value:new THREE.Color(polish)};
     shader.uniforms.coating={value:natural?.24:.81};
     shader.uniforms.textureDepth={value:mature?1:.51};
@@ -614,7 +615,7 @@ function handSkin(skin,look,other,own) {
       varying vec4 jointUv;
       varying float handShade;
       uniform vec3 lacquer;
-      uniform float coating,textureDepth;
+      uniform float coating,textureDepth,thumbSide;
       ${skinGrain}
     `+shader.fragmentShader.replace("#include <color_fragment>",`
       #include <color_fragment>
@@ -646,9 +647,20 @@ function handSkin(skin,look,other,own) {
       float recess = exp(-ridge*ridge*4.1)+.69*exp(-pow(abs(ridge+1.37)*2.4,2.))+
         .56*exp(-pow(abs(ridge-1.62)*2.5,2.));
       diffuseColor.rgb*=1.-padFade*(vec3(.058,.137,.132)*exp(-ridge*ridge*.045)+.29*focus*recess);
-      float palmSide=smoothstep(6.,18.,handPoint.z)*(1.-jointUv.w);
-      float arc=handPoint.y+55.+.22*handPoint.x+.006*handPoint.x*handPoint.x+1.8*flush;
-      diffuseColor.rgb*=1.+palmSide*(vec3(.12,.09,.085)-.22*fine*exp(-arc*arc*.84));
+      // Two transverse folds and the arc around the thenar eminence.
+      // Mirror the coordinates, so the crease follows either thumb.
+      float uPalm=thumbSide*handPoint.x, depth=-handPoint.y;
+      float palmSide=smoothstep(1.,11.,handPoint.z)*(1.-jointUv.w);
+      float palmArea=palmSide*smoothstep(3.,18.,depth)*(1.-smoothstep(74.,91.,depth));
+      float high=depth-65.-.31*uPalm+.004*uPalm*uPalm+1.48*flush;
+      float middle=depth-49.-.32*uPalm-.009*uPalm*uPalm+1.03*flush;
+      float heel=uPalm+.4-.0109*(depth-28.)*(depth-28.)+.87*flush;
+      float folds=exp(-high*high*.61)*(1.-smoothstep(4.,18.,uPalm))
+        +.98*exp(-middle*middle*.72)*smoothstep(-28.,-9.,uPalm)
+        +.97*exp(-heel*heel*.57)*(1.-smoothstep(58.,72.,depth));
+      float gather=palmArea*(.49+.51*fine)*folds;
+      diffuseColor.rgb*=1.+palmSide*vec3(.147,.103,.121)
+        -vec3(.159,.258,.236)*gather;
       vec2 plate=abs(nailUv.xy);
       float rim=pow(plate.x,2.65)+pow(plate.y,2.65);
       float facing=1.-smoothstep(.94,1.54,nailUv.z);
@@ -672,7 +684,7 @@ function handSkin(skin,look,other,own) {
       // Perturb the nail plate and fine knuckle creases in screen space.
       // Subpixel changes fade with distance to prevent moving highlights.
       float height=(nail*(1.-.55*plate.x*plate.x)-.35*cuticle-.28*padFade*recess
-        +.081*pores+.083*textureDepth*lines)*fine + (.90*vein+1.54*tendon)*textureDepth+1.43*heads;
+        +.081*pores+.083*textureDepth*lines-1.12*gather)*fine + (.90*vein+1.54*tendon)*textureDepth+1.43*heads;
       vec3 tx=dFdx(vViewPosition),ty=dFdy(vViewPosition);
       vec3 u=cross(ty,normal), v=cross(normal,tx);
       float det=dot(tx,u);
@@ -746,7 +758,7 @@ export async function fitHands(palms, skin, look, stillNeeded) {
     const other=palms.find(part=>part!==palm);
     const contacts=Array.from({length:14},()=>new THREE.Vector3());
     const own=Array.from({length:14},()=>new THREE.Vector3());
-    const complexion=handSkin(skin,look,contacts,own);
+    const complexion=handSkin(skin,look,contacts,own,palm.side);
     const source = pieces.find(piece => piece.name === (palm.side > 0 ? "HandL" : "HandR"));
     if (!source) continue;
     const writer=(look.model==='mark'||look.portrait==='mark') && palm.side===-1;

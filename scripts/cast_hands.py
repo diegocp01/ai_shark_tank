@@ -427,11 +427,11 @@ def hand_patterns(source, side):
     # The fingertips cascade down from a shallow arch. The thumb lies
     # beside the index instead of closing across the palm as in a fist.
     px, py, pz = curl_fingers(np.array([
-        [10, 10, 8, 7], [30, 29, 26, 22], [18, 17, 16, 12],
+        [15, 14, 11, 9], [36, 33, 31, 25], [19, 18, 16, 13],
     ]))
     distal = thumb*ease(y, 32, 79)
     px += (np.array([-4.2, -.85, .98, -1.0]) @ weights)*pad - 8*distal
-    py += 10*distal + (np.array([17, 6, 4, 4]) @ weights)*long
+    py += 10*distal + (np.array([14, 4.9, 3, 4.5]) @ weights)*long
     pz -= (5.7 + 1.42*bell(y-59, 7))*distal
     # Round out the transverse arch behind the heads of the metacarpals.
     # The little finger folds towards the line of the index. On the
@@ -441,13 +441,18 @@ def hand_patterns(source, side):
     px += 1.8*long - 2.6*ease(-x,17,29)*bell(y-73,24)
     arch = 4*ease(-x,15,29) + 2*ease(x,9,22)
     pz += (.17*zz + arch-1.1)*bell(y-53,34)*fan
-    pz += 4.7*ease(z,1,16)*bell(y-34,21)*bell(x-21,16)
+    # Thenar and hypothenar pads flank the hollow of the palm.
+    palm = ease(z,1,11)*fan
+    pz += palm*(6.6*bell(y-34,21)*bell(x-21,16)+3.8*bell(y-32,24)*bell(x+21,15))
+    pz -= palm*2.35*bell(y-43,20)*bell(x+2,9)
+    # The metacarpal heads raise a row of pads just above the finger roots.
+    pz += palm*2.2*bell(y-base+7,9)*bell(x-knuckle,8)
     pz -= 1.4*bell(y-base,12)*dorsal
     # The thumb turns in from its first joint while the distal pad
     # stays near the index. Give it a broader hinge and a soft tip.
-    px -= distal*(4.8 + 10*ease(y,57,82) - .33*(x-39))
-    pz += distal*((z-31)*.24 + .8)
-    py += 1.4*thumb*bell(y-69,11)
+    px -= distal*(2.4 + 5.7*ease(y,57,82) - .40*(x-39))
+    pz += distal*((z-31)*.30 + 3.43)
+    py += 1.17*thumb*bell(y-69,11)
     # Fill in the palmar side of the distal phalanges. The nail stays
     # on the dorsal plane, the cushion rolls underneath the tip.
     fill = ease(z,3,13)*ease(y,end-25,end-9)*fingers
@@ -469,7 +474,8 @@ def hand_patterns(source, side):
     normal = np.zeros_like(down)
     np.add.at(normal, faces.ravel(), np.repeat(np.cross(b-a,c-a),3,axis=0))
     normal /= np.maximum(1.e-8,np.linalg.norm(normal,axis=1,keepdims=True))
-    down += normal*(.67*fan*(1-pad)+1.38*curl+.75*distal)[:,None]
+    cushion = curl*(1.63 + .53*ease(z,3,12)) + 1.16*distal
+    down += normal*(1.0*fan*(1-pad)+cushion)[:,None]
     shapes["hang"] = .001*down
     if side < 0:
         # The palm rests across a curved thigh. The index finger drapes

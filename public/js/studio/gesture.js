@@ -370,7 +370,7 @@ export function gestureRig(person,spine,shoulder,elbow,hand,side,head) {
       .lerp(goal.set(-side*(.39+.24*pointAtPrice),.74-.46*turn-.36*pointAtPrice,.84),strength)
       .normalize();
     z.fromArray(normal).applyQuaternion(inverse).lerp(goal.fromArray(inside),1-seat)
-      .lerp(goal.set(-side*.945,.03,person==='mark'?.292:-.168).applyQuaternion(inverse),shake)
+      .lerp(goal.set(-side*.945,.03,person==='mark'?.315:-.428).applyQuaternion(inverse),shake)
       .lerp(goal.set(-side*(1-.56*turn),turn,-.12),strength);
     if(near>0) {
       y.lerp(goal.fromArray(chin[1]).applyQuaternion(skull),near).normalize();
