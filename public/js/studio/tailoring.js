@@ -453,7 +453,7 @@ export function buttonPattern(radius,finish) {
   return {geometry,material};
 }
 
-function tie(spine,body,silk) {
+function tie(spine,body,silk,stand) {
   const mat=tailoredMaterial(silk,1,.60);
   const blade=piece(spine,'Silk tie',mat,20,54,false,(u,v)=>{
     const s=2*u-1;
@@ -472,8 +472,8 @@ function tie(spine,body,silk) {
     const angle=(u-.5)*Math.PI*2;
     const s=Math.sin(angle);
     const turn=ramp(v,0,.115)*(1-ramp(v,.864,1));
-    const x=s*(.012+.0092*ramp(v,0,.91))*(.80+.20*turn)+.0016*(1-v);
-    const y=lerp(.450,.4895,v)+.0014*s*s-.0013*s*(1-v)-.0016*v;
+    const x=s*(.012+.0097*ramp(v,0,.88))*(.84+.16*turn)+.0016*(1-v);
+    const y=lerp(.449,.4884,v)+.0014*s*s-.0013*s*(1-v)-.0011*v;
     const wrap=(.010+.004*turn+.0016*Math.cos(4*s-6*v))*Math.cos(angle);
     const crease=bell(v+.16*s-.19,.072)*bell(s-.58,.53);
     return frontOf(body,x,y,.0105+wrap-.00084*crease,
@@ -484,7 +484,14 @@ function tie(spine,body,silk) {
     const [x,y,z]=tied(u,1);
     return [x*(1-v),y-.007*v+.002*Math.sin(v*Math.PI),lerp(z,.038,v),.64-.54*v];
   });
-  for (const panel of [blade,knot]) {
+  // The knot rests against a band of silk tucked under both collar leaves.
+  const necktie=piece(spine,'Tie band',mat,50,6,false,(u,v)=>{
+    const t=(u-.5)*.202;
+    const [x,y,z]=stand(t,.161+.091*Math.abs(2*u-1)+.362*v);
+    const fold=Math.sin(v*Math.PI);
+    return [x*1.012,y,z+.00092+.00084*fold,.18+.17*fold-.12*Math.abs(2*u-1)];
+  });
+  for (const panel of [blade,knot,necktie]) {
     const {uv}=panel.geometry.attributes;
     for(let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)*29,uv.getY(i)*23);
   }
@@ -494,14 +501,16 @@ function tie(spine,body,silk) {
 // rolls down toward the knot, with two cut ends for an unbuttoned shirt.
 function collarStand(spine,body,material,open,knit,blazer) {
   const radius=body.width<.92 ? (knit?.063:.064) : .066;
+  const tied=!open&&!knit&&!blazer;
   function at(u,v) {
     const gap=open?.35+.079*v:0;
     const a=lerp(gap,Math.PI*2-gap,u);
     const face=Math.max(0,Math.cos(a));
     const fold=ramp(v,.78,1);
-    const slope=open?.037:knit?.006:blazer?.013:.021;
+    const slope=open?.037:knit?.006:blazer?.013:.014;
     const rise=v-.18*fold;
-    const y=lerp(knit?.475:blazer?.469:.459,(knit?.502:.515)-slope*face**2,rise)-.0021*fold;
+    const y=lerp(knit?.475:blazer?.469:.459,(knit?.502:.515)-slope*face**2,rise)-.0021*fold
+      +(tied?.018*(1-face**3)*(1-v):0);
     // Fit the top of the stand independently of the seam on the chest.
     // At the back the cloth turns in towards the smaller nape radius.
     const rear=ramp(-Math.cos(a),.27,.99);
@@ -511,9 +520,17 @@ function collarStand(spine,body,material,open,knit,blazer) {
       -(.018-fit*.84)*fold+.0012*face**4;
     const x=Math.sin(a)*r+(open?Math.sign(Math.sin(a))*.006*fold*face**7:0);
     const foldUnder=(open?.002:blazer?.005:.013)*face**2*(1-ramp(v,0,.58));
-    const z=-.012+Math.cos(a)*r*.94 + .006*face**5+.0016*bell(v-.76,.08)-foldUnder
+    let z=-.012+Math.cos(a)*r*.94 + .006*face**5+.0016*bell(v-.76,.08)-foldUnder
       -.0021*fold-.0055*face**6*Number(!open&&!blazer&&!knit);
-    const shadow=.84+.12*face-(.64+.05*rear)*fold-(open?.052:.15)*(1-v)**2-.085*bell(v-.67,.05)+.084*bell(v-.77,.056);
+    if(tied&&face>0) {
+      // The band flares out at its sewn edge to meet the cotton on the
+      // chest. Starting the flare at the neck lets the wool show through.
+      const bib=frontOf(body,x,y,.006)[2];
+      const flare=ramp(face,.33,.61)*(1-ramp(v,.12,.68));
+      z=lerp(z,bib,flare);
+    }
+    const shadow=.84+.12*face-(.64+.05*rear)*fold-(open?.052:.15)*(1-v)**2-.085*bell(v-.67,.05)+.084*bell(v-.77,.056)
+      -(tied?(.33+.22*bell(v-.23,.149))*ramp(face,0,.63)*(1-ramp(v,.21,.58)):0);
     return [x,y,z,shadow];
   }
   piece(spine,'Collar stand',material,94,20,false,at);
@@ -530,12 +547,13 @@ function collarPoints(spine,body,cotton,open,stand,wide) {
       const [a,b,c]=stand(side===1?seam:1-seam,.80);
       const pointX=open?.057+.003*side:wide?.060:.046;
       const pointY=(open?.424-.003*side:wide?.429:.427)+.001*side;
-      const x=side*(pointX+.018*u+.009*Math.sin(u*1.66)*Math.sin(Math.PI*v)*v);
-      const y=pointY+u*(open?.024:.021)+.0024*Math.sin(u*Math.PI*1.2);
+      const x=side*(lerp(pointX,wide?.079:.074,u)+.003*Math.sin(u*1.66)*Math.sin(Math.PI*v)*v);
+      const y=lerp(pointY,.446,u)+.0019*Math.sin(u*Math.PI);
       const [sx,sy,sz]=frontOf(body,x,y,.016+.002*(1-u)+.006*ramp(u,.47,.88));
       const turn=Math.sin(Math.PI*v);
       const seamRoll=bell(u-.088,.028)+bell(v-.061,.026);
-      const fold=.0044*Math.sin(Math.PI*u)*turn+.0055*turn
+      const fold=.0034*Math.sin(Math.PI*u)*turn+.0055*turn
+        -.0042*ramp(u,.24,.96)*(1-ramp(v,.1,.84))+.0051*bell(v-.57,.25)*u**2*turn
         -.00115*bell(u-.106,.066)*turn+.0008*bell(u-.042,.042)*turn-.00031*seamRoll
         +(open?.0035*bell(v-.71,.22)*(1-u)*side:0);
       const shade=.84+.135*Math.cos(3.4*u)-.20*ramp(v,.76,1)-.12*bell(u-.93,.14)
@@ -558,7 +576,7 @@ function collarPoints(spine,body,cotton,open,stand,wide) {
       // over the far shoulder. End it below the fold of the neckband.
       piece(spine,'Shirt yoke',cotton,7,24,side<0,(u,v)=>{
         const [x,y,z]=at(0,v);
-        const [sx,sy,sz]=frontOf(body,side*lerp(.047,.024,v),.409+.049*v,.004);
+        const [sx,sy,sz]=frontOf(body,side*lerp(.047,.031,v),.409+.049*v,-.0005);
         return [lerp(x+side*.0007,sx,u),lerp(y-.0006,sy,u),
           lerp(z-.002,sz,u)-.002*Math.sin(u*Math.PI),.49+.29*u];
       });
@@ -599,10 +617,9 @@ function lapels(spine,body,look,lapel,cloth,shirt,follow) {
     const returnEdge=(point,t,v)=>{
       const [x,y,z]=point;
       const back=ramp(v,0,.15);
-      const angle=Math.PI*v*.5;
-      return [x-side*.012*t*Math.cos(angle),
-        y-(.006+.009*(1-back))*t-.0015*Math.sin(Math.PI*t),
-        z+lerp(-.014,.018,back)*t,.61-.42*t];
+      return [x*(1-.15*t),
+        y-(.009+.006*(1-back))*t-.0015*Math.sin(Math.PI*t),
+        z-lerp(.015,.19*(z+.016),back)*t,.61-.42*t];
     };
     piece(spine,'Notch',lapel,17,14,side<0,(u,v)=>{
       const s=u*17;
@@ -763,7 +780,7 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
   const mark=look.model==='mark';
   const knit=look.top==='dress'||look.top==='turtleneck';
   const blazer=look.top==='blazer';
-  const lapel=tailoredMaterial(wool,1.085,.55);
+  const lapel=tailoredMaterial(wool,1.085,.72);
   const cotton=tailoredMaterial(materials.collar,.925,.79);
   const trim=tailoredMaterial(wool,.68,.75);
   const shirt=tailoredMaterial(materials.cuff,.855,.83);
@@ -775,7 +792,7 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
   }
   for (const side of [-1,1]) {
     const shirtAt=(u,v)=>{
-      const y=lerp(mark?.044:.16,open?.459:blazer?.469:.493,v);
+      const y=lerp(mark?.044:.16,blazer?.469:.459,v);
       const width=(mark?.066+.003*ramp(y,.16,.42):lerp(.005,.08,v))-(mark?.015:blazer?.012:.026)*ramp(y,.433,.487)
         +(open?.005*ramp(y,.376,.424):0);
       const cut=open?.026*ramp(y,.397,.469)+.0013*side*bell(y-.435,.023):-.0001;
@@ -808,14 +825,16 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
         base[2]-=.006*ramp(u,.94,1)*bell(y-.412,.049);
         light+=.055*lip-.112*seam-.21*ramp(y,.444,.459);
       }
-      if (blazer) {
-        // Gather the blouse into the actual lower edge of the neckband.
-        // Both panels finish on the same curve, even in a side view.
+      if (!open) {
+        // Meet the base of the stand. Continuing the shirt all the way
+        // to its top edge otherwise cuts a straight line through the knot.
         const t=Math.asin(u*.982)/(2*Math.PI);
         const band=stand(side>0?t:1-t,0);
-        for(let k=0;k<3;k++) base[k]=lerp(base[k],band[k],ramp(v,.858,1));
-        base[2]+=(.0017*Math.cos(23*u)+.001+.013*ramp(u,.47,.91))*bell(v-.91,.047);
-        light+=.092*bell(v-.975,.011)-.21*bell(v-.997,.01);
+        for(let k=0;k<3;k++) base[k]=lerp(base[k],band[k],ramp(v,blazer?.858:.896,1));
+        if(blazer) {
+          base[2]+=(.0017*Math.cos(23*u)+.001+.013*ramp(u,.47,.91))*bell(v-.91,.047);
+          light+=.092*bell(v-.975,.011)-.21*bell(v-.997,.01);
+        }
       }
       return [...base,light];
     };
@@ -840,7 +859,7 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
   if(!blazer) {
     collarPoints(spine,body,cotton,open,stand,look.portrait==='daymond');
     breastPocket(spine,body,silk,lapel,look.model==='kevin');
-    if(!open) tie(spine,body,silk);
+    if(!open) tie(spine,body,silk,stand);
   }
   mic.position.set(...frontOf(body,.084,.357,.021).slice(0,3));
   mic.rotation.set(-.08,.27,-.23);

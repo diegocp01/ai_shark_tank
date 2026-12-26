@@ -158,7 +158,16 @@ function garmentLight(spine,limbs) {
       clothLight=mix(.41,1.,visibleFill)*mix(.498,1.,jawShadow);
     `);
     shader.fragmentShader='varying float clothLight;\n'+shader.fragmentShader.replace(
-      '#include <opaque_fragment>', 'outgoingLight*=clothLight;\n#include <opaque_fragment>');
+      '#include <opaque_fragment>', `
+      #ifdef STANDARD
+        // At grazing angles the rim light can wash the wool collar white.
+        // Soften that lobe on the rough cloth, retaining silk and horn.
+        vec3 clothSpec=reflectedLight.directSpecular+reflectedLight.indirectSpecular;
+        vec3 clothLimit=vec3(.043)+.21*diffuseColor.rgb;
+        outgoingLight-=smoothstep(.61,.72,roughness)*clothSpec*(clothSpec/(clothLimit+clothSpec));
+      #endif
+      outgoingLight*=clothLight;
+      #include <opaque_fragment>`);
   }
   return {update,apply};
 }

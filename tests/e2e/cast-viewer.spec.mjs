@@ -33,6 +33,11 @@ test("the cast viewer uses the episode meshes for faces, seated and standing vie
     if (path.startsWith("/models/")) files.add(path);
   });
   page.on("pageerror", error => errors.push(error.message));
+  // A failed WebGL program can leave the controls interactive while an
+  // entire garment disappears. Three reports this on the console.
+  page.on("console", message => {
+    if (message.type() === "error") errors.push(message.text().slice(0, 600));
+  });
   await page.goto("/cast.html");
   await expect(page.locator("#status")).toBeEmpty({timeout:20000});
   await expect(page.locator("#portrait canvas")).toHaveCount(1);
