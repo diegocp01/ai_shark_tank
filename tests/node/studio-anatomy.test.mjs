@@ -16,6 +16,7 @@ import {
   planHandshake, stridePose, entranceAction, planWalk,
 } from '../../public/js/studio/performance.js';
 import { loungeChair } from '../../public/js/studio/set.js';
+import { dealFrame } from '../../public/js/studio/studio.js';
 
 const cast = SHARK_PROFILES.map(({look},index) => ({
   name: look.model || look.portrait, body: buildFor(look,index+1),
@@ -307,6 +308,33 @@ test('the leather pads match the pose heights and carry contact weights over a c
     }
     for (const balance of edges.values()) assert.equal(balance,0,'unmatched cushion edge');
     assert.equal(position.count - edges.size + index.count/3, 2);
+  }
+});
+
+test('the deal frame fits both crowns and the lowest fingertips above the player for every pair', () => {
+  // CSS pixels occupied by the terms card and two lines of captions
+  // with the playback controls showing. Use both orientations on tablets.
+  const screens = [
+    [1512,913,0,202], [1280,720,0,191], [1024,768,0,191],
+    [768,1024,96,191], [390,844,86,230], [320,568,86,220],
+    [844,390,56,132], [568,320,56,132],
+  ];
+  for (const {name,body} of cast) for (const pitch of PRESET_PITCHES) {
+    const {look,seed} = castFounder(pitch);
+    const host = greetingFor(body,name), guest = greetingFor(buildFor(look,seed));
+    const plan = planHandshake(host,guest);
+    for (const [width,height,top,bottom] of screens) {
+      const label = name+' with '+pitch.founder.name+' at '+width+'×'+height;
+      const {span,target} = dealFrame(host,guest,plan.distance,width,height);
+      const project = y => height * (.5 + (target-y)/span);
+      for (const actor of [host,guest]) {
+        assert.ok(project(actor.shoulder.y + .405) > top, label+' crown');
+        const fingertips = actor.shoulder.y - actor.arm - actor.forearm - .16;
+        assert.ok(project(fingertips) < height-bottom, label+' free hand');
+      }
+      assert.ok(project(plan.height-.11) < height-bottom, label+' clasp');
+      assert.ok(width*span/height > plan.distance+.33, label+' shoulders');
+    }
   }
 });
 

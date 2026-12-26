@@ -74,6 +74,27 @@ function requestedQuality() {
   return requested === "low" || requested === "high" ? requested : null;
 }
 
+// Use a single frame for the reach, clasp and release. Measure from the
+// taller crown to the lower relaxed hand, even when captions or controls
+// are temporarily hidden. A hover must never move the camera.
+export function dealFrame(host, guest, distance, width, height) {
+  // Match the positions of the terms card and player in styles.css.
+  const landscape = width > height && height <= 500;
+  const above = landscape ? 60 : width <= 760 ? 89 : width / height <= 1.3 ? 104 : 0;
+  const below = landscape ? 144 : width <= 560 ? 239 : 213;
+  const usable = Math.max(.36, 1 - (above + below) / height);
+  const top = Math.max(host.shoulder.y, guest.shoulder.y) + .48;
+  // Allow for the investor's free hand and the founder's near hand
+  // dropping below the cuff at the end of the release.
+  const bottom = Math.min(
+    host.shoulder.y - host.arm - host.forearm - .196,
+    guest.shoulder.y - guest.arm - guest.forearm - .229,
+  );
+  const vertical = (top - bottom) / usable;
+  const span = Math.max(vertical, (distance + .4) * height / width);
+  return { span, target: top - vertical * (.5 - above / height) };
+}
+
 export function createStudio({ mount, onFootfall }) {
   let renderer;
 
@@ -272,12 +293,12 @@ export function createStudio({ mount, onFootfall }) {
   function dealPair(id) {
     const {position,forward}=seatOf(id);
     const middle=position.clone().addScaledVector(forward, STAND_FORWARD + clasp.reach).setY(1.345);
-    // Look across the row towards the skyline. A small offset towards the
-    // founder opens up the investor's face without hiding the other profile.
-    // At the middle seat aim just past the lamp behind the pair.
-    const yaw=THREE.MathUtils.degToRad(Math.abs(position.z)<.01 ? 31 : 22);
+    // The camera looks just past the founder. At the far end of the
+    // row it must clear the heads of the other seated investors, while
+    // on the near end a smaller angle shows the founder's free hand.
+    const yaw = THREE.MathUtils.degToRad(3 + 4 * THREE.MathUtils.smoothstep(position.z, -2.5, 0));
     const pos=middle.clone().addScaledVector(rightOf(forward),-3.87*Math.cos(yaw))
-      .addScaledVector(forward,3.87*Math.sin(yaw)).setY(1.62);
+      .addScaledVector(forward,3.87*Math.sin(yaw)).setY(1.525);
     return {pos:pos.toArray(),target:middle.toArray(),fov:29,dolly:.23};
   }
 
@@ -498,16 +519,11 @@ export function createStudio({ mount, onFootfall }) {
       shot.target.y -= portrait ? height * .142 : .102;
       focalDistance = camera.position.distanceTo(face) - .04;
       fov = angleFor(height, focalDistance + .085 * push);
-    } else if (shot.name === "handshake" || (shot.name === "profile" && handshakeId)) {
-      // Keep the clasp above the last caption and scrubber. Reserve the
-      // space throughout the take so hovering never reframes the camera.
-      // From the upper framing line to the fingers at the lowest point
-      // of the pump. The controls take pixels, the people take metres.
-      const width=frameHeight*camera.aspect;
-      const reserve=frameHeight<=500 && width>frameHeight ? 159 : width<810 ? 246 : 228;
-      const available=Math.max(.55,1-reserve/frameHeight);
-      const span=Math.max(1.19,(2.031-clasp.height)/available,(clasp.distance+.29)/camera.aspect);
-      shot.target.y = Math.max(1.09,1.927-span*.5);
+    } else if (handshakeId && (shot.name === "handshake" || shot.name === "profile")) {
+      const { span, target } = dealFrame(
+        sharks.get(handshakeId).greeting, founder.greeting, clasp.distance, frameWidth, frameHeight,
+      );
+      shot.target.y = target;
       const depth = camera.position.distanceTo(shot.target);
       fov = angleFor(span, depth + .19 * progress);
     } else if (shot.name==="deal-walk" && founder) {
@@ -725,12 +741,13 @@ export function createStudio({ mount, onFootfall }) {
 
   // --- Render loop ------------------------------------------------------------
 
-  let frameHeight=1;
+  let frameWidth = 1, frameHeight = 1;
   function resize() {
     sinceFrame = Infinity;
     const width = mount.clientWidth || window.innerWidth;
     const height = mount.clientHeight || window.innerHeight;
-    frameHeight=height;
+    frameWidth = width;
+    frameHeight = height;
     // Budget the HDR targets in physical pixels. At 2x density, a large
     // window otherwise costs four full frames of bandwidth per refresh.
     const ratio = software ? .75 : quality === "high"

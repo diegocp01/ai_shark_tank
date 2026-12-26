@@ -154,6 +154,14 @@ body[data-captions="false"] .stage:not(.no-webgl) ~ .subtitles { display: none; 
 body[data-captions="false"] .stage:not(.no-webgl) ~ .lower-third {
   bottom: calc(28px + var(--safe-y) + var(--clearance));
 }
+/* On tablets the founder's resting hand reaches the usual terms card.
+   Keep the card above both profiles through the release. See dealFrame. */
+@media (min-width: 761px) and (max-aspect-ratio: 13/10) {
+  .stage:is([data-shot="handshake"], [data-shot="profile"][data-founder="standing"]) ~ .lower-third {
+    top: max(env(safe-area-inset-top), 24px);
+    bottom: auto !important;
+  }
+}
 .lt-kicker, .lt-title {
   border-left: 3px solid var(--lt-color, var(--gold));
   padding-inline: 17px 26px;
