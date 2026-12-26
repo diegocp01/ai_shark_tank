@@ -355,7 +355,64 @@ function sewEdges(wool, look, light, body) {
   };
 }
 
-function wristCuff(elbow,side,style,cotton) {
+// Trace the cut edge of this actor's coat in the same coordinates as
+// the cotton cuff. The last rings are attached entirely to the forearm.
+function sleeveTrim(geometry,side,body,buttons) {
+  const {position,seam,skinIndex}=geometry.attributes;
+  const forearm=side>0 ? 2 : 4;
+  const coords=new Map(), edge=[];
+  let end=Infinity;
+  const joint=new THREE.Vector3(side*.2,.42-body.arm,-.006);
+  for(let i=0;i<position.count;i++) {
+    if(skinIndex.getX(i)!==forearm || seam.getW(i)>.005) continue;
+    const p=new THREE.Vector3().fromBufferAttribute(position,i).sub(joint);
+    coords.set(i,p);
+    end=Math.min(end,seam.getW(i));
+  }
+  for(const [i,p] of coords) {
+    if(seam.getW(i)===end) edge.push(p);
+  }
+  // Fold the wool inward and meet the linen. The cuff is an ellipse,
+  // and the two sides of the hem finish at slightly different heights.
+  const inside=[], index=[];
+  edge.sort((a,b)=>Math.atan2(a.x,a.z)-Math.atan2(b.x,b.z));
+  let opening=Infinity;
+  for(const [i,p] of edge.entries()) {
+    opening=Math.min(opening,Math.hypot(p.x,p.z));
+    inside.push(p.x,p.y,p.z, p.x*.95,p.y+.0006,p.z*.95, p.x*.61,p.y+.008,p.z*.61);
+    for(let j=0;j<2;j++) {
+      const a=i*3+j, b=((i+1)%edge.length)*3+j;
+      index.push(a,b,a+1,b,b+1,a+1);
+    }
+  }
+  const lining=new THREE.BufferGeometry();
+  lining.setAttribute('position',new THREE.Float32BufferAttribute(inside,3));
+  lining.setIndex(index);
+  lining.computeVertexNormals();
+  if(buttons) {
+    // Seat each button on the actual sleeve. The row follows its taper.
+    const axis=new THREE.Vector3(side*.79,0,-.614).normalize();
+    const point=new THREE.Vector3(), ray=new THREE.Ray(new THREE.Vector3(),axis);
+    const matrix=new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion()
+      .setFromUnitVectors(new THREE.Vector3(0,1,0),axis));
+    const triangles=geometry.index.array;
+    for(let i=0;i<triangles.length;i+=3) {
+      const a=coords.get(triangles[i]);
+      if(!a) continue;
+      const b=coords.get(triangles[i+1]),c=coords.get(triangles[i+2]);
+      if(!b||!c) continue;
+      for(let k=0;k<buttons.count;k++) {
+        ray.origin.y=-.205+.012*k;
+        if(ray.intersectTriangle(a,b,c,false,point)) {
+          buttons.setMatrixAt(k,matrix.setPosition(point.addScaledVector(axis,.001)));
+        }
+      }
+    }
+  }
+  return {lining,opening};
+}
+
+function wristCuff(elbow,side,style,cotton,opening) {
   const fine=style==='dress'||style==='blazer'||style==='turtleneck';
   // Fold back under the linen at the wrist, stitch a channel parallel to
   // the edge, then let the top half gather into the coat sleeve.
@@ -375,9 +432,13 @@ function wristCuff(elbow,side,style,cotton) {
     const placket=Math.exp(-vent*964);
     const tuck=Math.exp(-vent*68);
     const fold=.00065*Math.cos(6*t+24*y)+.00028*Math.sin(13*t-64*y)+.001*tuck-.001*placket;
-    const r=radius+fold;
+    // Open the knit binding over the bones at the sides of the wrist.
+    const stretch=fine?.00134*smooth(-y,.220,.230):0;
+    // The upper edge of the cotton gathers under the turned wool.
+    const loose=radius+fold+stretch;
+    const r=loose<.032?loose:.032+.00121*Math.tanh((loose-.032)/.00121);
     const rise=.0026*Math.sin(t+.23)+.0012*Math.cos(3*t)+.004*tuck;
-    position.setXYZ(i,r*Math.sin(a)*(fine?.944:1),y+rise,r*Math.cos(a)*(fine?.90:.95));
+    position.setXYZ(i,r*Math.sin(a),y+rise,r*Math.cos(a)*.994);
     const value=light*(1-.53*placket-.12*tuck+.036*Math.sin(12*t+47*y));
     colors.push(value,value,value);
     uv.setXY(i,.052*a,(y+rise)*2);
@@ -394,6 +455,9 @@ function wristCuff(elbow,side,style,cotton) {
     normal.setXYZ(end,n.x,n.y,n.z);
   }
   const cuff=new THREE.Mesh(geo,cotton);
+  // Keep the gather inside the narrowest part of the hem.
+  const fit=opening/.03378;
+  cuff.scale.set(fit,1,fit);
   // The unadorned wrist can show a little more linen. Finish the
   // other sleeve short enough to leave the watch free to turn.
   if(side<0 && !fine) cuff.position.y=-.0058;
@@ -465,29 +529,15 @@ export async function fitUpperBody({ spine, limbs, materials, look, body, mic, a
     const sleeve=new THREE.Group();
     sleeve.scale.y=body.forearm/.25;
     elbow.add(sleeve);
-    wristCuff(sleeve,side,look.top,cotton);
-    // The opening turns inward to meet the cotton. Without this return
-    // the inside of the sleeve is a hole right through to the chair.
-    const rim=.0334*body.sleeve;
-    const hem=new THREE.LatheGeometry([[.021,-.21],[rim*.91,-.215],[rim,-.219],
-      [rim*1.075,-.215],[rim*1.08,-.208]].map(([r,h])=>new THREE.Vector2(r,h)),36);
-    const lining=new THREE.MeshStandardMaterial({
+    const buttons=knit?null:new THREE.InstancedMesh(cuffButtons.geometry,cuffButtons.material,look.top==='blazer'?3:4);
+    const {lining,opening}=sleeveTrim(geometry,side,body,buttons);
+    wristCuff(sleeve,side,look.top,cotton,opening);
+    const turning=new THREE.Mesh(lining,new THREE.MeshStandardMaterial({
       color:wool.color.clone().multiplyScalar(.36),roughness:.88,side:THREE.DoubleSide,
-    });
-    const turning=new THREE.Mesh(hem,lining);
+    }));
     turning.name="Sleeve lining";
-    turning.position.z=-.005;
-    turning.scale.z=1.04;
     sleeve.add(turning);
-    if (knit) continue;
-    const radius=.0365*body.sleeve;
-    const buttons=new THREE.InstancedMesh(cuffButtons.geometry,cuffButtons.material,look.top==='blazer'?3:4);
-    const matrix=new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion()
-      .setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(side*.84,0,-.56).normalize()));
-    for (let j=0;j<buttons.count;j++) {
-      matrix.setPosition(side*(radius*.84+j*.0013),-.205+.012*j,-.006-radius*.56);
-      buttons.setMatrixAt(j,matrix);
-    }
+    if (!buttons) continue;
     buttons.name='Sleeve buttons';
     sleeve.add(buttons);
   }

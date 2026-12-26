@@ -860,6 +860,76 @@ test('both wrists follow the fitted marks and free hands settle beside the hips 
   }
 });
 
+test('both folded cuffs clear the wrist and the wool on every cast member and founder', async ({page})=>{
+  await prepare(page);
+  const fits=await page.evaluate(async ({roles,pitches})=>{
+    const T=await import('three');
+    const {createCharacter}=await import('/js/studio/character.js');
+    const {castFounder}=await import('/js/studio/body.js');
+    const {planHandshake}=await import('/js/studio/performance.js');
+    const scene=new T.Scene();
+    const cast=await Promise.all([...roles,...pitches.map(castFounder)].map(async role=>{
+      const actor=createCharacter({...role,pose:'stand'});
+      scene.add(actor.root);
+      await actor.ready;
+      return actor;
+    }));
+    // Intersect a cross section with the actual deformed meshes. The shirt
+    // has a folded inner lip, so keep the outside face at each angle.
+    function section(mesh,space,height) {
+      const transform=space.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+      const {index,attributes}=mesh.geometry;
+      const points=Array.from({length:attributes.position.count},(_,i)=>
+        mesh.getVertexPosition(i,new T.Vector3()).applyMatrix4(transform));
+      const hit=new T.Vector3(), ray=new T.Ray(new T.Vector3(0,height,0));
+      const radii=Array(32).fill(0);
+      for(let i=0;i<index.count;i+=3) {
+        const a=points[index.getX(i)],b=points[index.getX(i+1)],c=points[index.getX(i+2)];
+        if(Math.min(a.y,b.y,c.y)>height || Math.max(a.y,b.y,c.y)<height) continue;
+        for(let j=0;j<radii.length;j++) {
+          // Avoid ray alignment with the duplicated UV seam at zero.
+          const angle=Math.PI*2*(j+.5)/radii.length;
+          ray.direction.set(Math.sin(angle),0,Math.cos(angle));
+          if(ray.intersectTriangle(a,b,c,false,hit)) {
+            const radius=Math.hypot(hit.x,hit.z);
+            if(radius<.055) radii[j]=Math.max(radii[j],radius);
+          }
+        }
+      }
+      return radii;
+    }
+    function clearance(inner,outer,space,y) {
+      const a=section(inner,space,y),b=section(outer,space,y);
+      if(a.includes(0)||b.includes(0)) throw Error('Open section at '+inner.name+' or '+outer.name);
+      return Math.min(...b.map((radius,i)=>radius-a[i]));
+    }
+    const results=[];
+    for(const [i,actor] of cast.entries()) {
+      const other=cast[i<roles.length?roles.length:0];
+      const {height,reach,tilt}=planHandshake(actor.greeting,other.greeting);
+      actor.setHandshake(true,new T.Vector3(0,height,reach),other,tilt);
+      actor.update(.04,.738,true);
+      const {root}=actor;
+      root.updateMatrixWorld(true);
+      for(const side of ['L','R']) {
+        const cuff=root.getObjectByName('actor-elbow'+side).getObjectByName('Turned cuff');
+        const wool=root.getObjectByName('Tailored Wool');
+        const hand=root.getObjectByName('Anatomical Hand'+side);
+        results.push({name:(actor.look.model||actor.look.portrait||i)+' '+side,
+          sleeve:clearance(cuff,wool,cuff.parent,-.2165),
+          wrist:clearance(hand,cuff,cuff.parent,-.224)});
+      }
+    }
+    return results;
+  },{roles:SHARK_PROFILES.map(({look,color},i)=>({look,color,seed:i+1})),
+    pitches:PRESET_PITCHES.map(({category,founder})=>({category,founder}))});
+  expect(fits).toHaveLength(2*(SHARK_PROFILES.length+PRESET_PITCHES.length));
+  for(const {name,sleeve,wrist} of fits) {
+    expect(sleeve,name+' linen inside the sleeve').toBeGreaterThan(0);
+    expect(wrist,name+' wrist inside the cuff').toBeGreaterThan(0);
+  }
+});
+
 test('focus isolates the subject from distant lights across cuts and odd frame sizes',async ({page})=>{
   await prepare(page);
   const result=await page.evaluate(async()=>{
