@@ -739,7 +739,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     skirt: look.top === "dress",
     shoe: standard(dress ? "#19141a" : look.model === "mark" ? "#382119" : "#211b1b", .32),
     sole: standard("#0c0908", 0.6),
-    heel: dress,
+    heel: body.heel,
   };
 
   const root = new THREE.Group();
@@ -932,7 +932,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
         foot.updateWorldMatrix(true, false);
         heel.set(0, -body.ankle, -.022*body.shoe).applyMatrix4(foot.matrixWorld);
         ball.set(-side*.005, -body.ankle, .115*body.shoe).applyMatrix4(foot.matrixWorld);
-        add(heel, ball, body.shoe, body.ankle > .07);
+        add(heel, ball, body.shoe, body.heel);
       }
     },
     // Landmarks in world space let the upholstery pick up the moving

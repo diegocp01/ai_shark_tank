@@ -11,7 +11,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { PortraitFocusPass } from "./lens.js";
 import { createPortraitPanel } from "./portrait-panel.js";
 import { slideInset } from "../pitchDeck.js";
-import { STAND_FORWARD, chairRise, restingPose } from "./body.js";
+import { STAND_FORWARD, castFounder, chairRise, restingPose } from "./body.js";
 import { firstNote } from './props.js';
 import { coverage, cutAt, motivation, performanceAt } from "./acting.js";
 import { createCharacter } from "./character.js";
@@ -113,7 +113,7 @@ export function createStudio({ mount, onFootfall }) {
   scene.environmentIntensity = 0.24;
 
   const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.05, 80);
-  const set = createSet({ quality, software });
+  const set = createSet({ quality, software, environment: scene.environment });
   const portraitPanel = createPortraitPanel(renderer,scene);
   scene.add(set.root);
   const followFill = addStudioLights(scene, { quality, software });
@@ -888,26 +888,12 @@ export function createStudio({ mount, onFootfall }) {
     },
     setPitch(pitch, seed = 1) {
       entranceStyle = reducedMotion ? "stride" : ["stride", "wave", "stride"][(seed - 1) % 3];
-      const look = {
-        top: pitch.founder.top || ({
-          hardware: "open-collar", food: "open-collar", consumer: "blazer",
-          climate: "turtleneck", health: "turtleneck",
-        }[pitch.category] || "suit"),
-        suit: pitch.founder.suit,
-        skin: pitch.founder.skin,
-        hair: pitch.founder.hair,
-        hairStyle: pitch.founder.hairStyle,
-        beard: pitch.founder.beard,
-        lashes: pitch.founder.lashes,
-        faceShape: pitch.founder.voiceRegister === "higher" ? "oval" : "broad",
-        brows: "soft",
-        mouth: "smile",
-      };
-      const key = JSON.stringify([look, pitch.founder.name, pitch.founder.accent]);
+      const role = castFounder(pitch);
+      const key = JSON.stringify([pitch.founder.name,role]);
 
       if (key !== founderLook) {
         const previous = founder;
-        founder = createCharacter({ look, color: pitch.founder.accent, seed: Array.from(pitch.founder.name || "Founder").reduce((value, char) => value * 31 + char.charCodeAt(0) >>> 0, 0), pose: "stand" });
+        founder = createCharacter(role);
 
         if (previous) {
           founder.root.position.copy(previous.root.position);

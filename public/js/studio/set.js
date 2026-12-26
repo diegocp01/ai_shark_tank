@@ -661,7 +661,7 @@ function soleShadows(root, contact, actorCount) {
   };
 }
 
-export function createSet({ quality = "high", software = false } = {}) {
+export function createSet({ quality = "high", software = false, environment = null } = {}) {
   const root = new THREE.Group();
   const floorWood = woodTexture({ base: "#503931", seed: 3 });
   floorWood.repeat.set(16, 24);
@@ -688,7 +688,11 @@ export function createSet({ quality = "high", software = false } = {}) {
     new THREE.PlaneGeometry(40, 40),
     new THREE.MeshStandardMaterial({
       map: floorWood, color: "#f0e9e3", bumpMap: floorWood, bumpScale: .00089,
-      roughness: .42, metalness: .028, transparent: reflectFloor,
+      // At grazing incidence the white softboxes in the lighting probe
+      // can replace the entire walnut grain. The planar pass supplies
+      // the room reflection. Keep the probe as a faint satin highlight.
+      envMap: environment, envMapIntensity: .068,
+      roughness: .53, metalness: .028, transparent: reflectFloor,
       opacity: reflectFloor ? .896 : 1,
     }),
   );
@@ -772,7 +776,6 @@ export function createSet({ quality = "high", software = false } = {}) {
   footprints.forEach((m,i)=>supports.setMatrixAt(i,m));
   root.add(supports);
 
-  groundShadow(6.24,1.59,1.4,1.4);
   dressSoundstage(root, materials);
   root.add(entranceWall(materials));
   batchFurniture(root);

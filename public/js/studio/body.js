@@ -8,6 +8,23 @@ const {smoothstep,lerp,clamp} = THREE.MathUtils;
 export const SEAT = { cushion: .495, arm: .702, inset: .058, hip: .591 };
 export const restingPose = { kevin: "sit", daymond: "sit", mark: "sitSlouch", barbara: "sitLean", lori: "sitCrossLegs" };
 
+// The episode seed directs the entrance. Only the pitch and the name
+// determine a presenter's fit, so a replay never recasts the speaker.
+export function castFounder({founder,category}) {
+  const {name,accent,skin,suit,hair,hairStyle,beard,lashes,voiceRegister}=founder;
+  const top=founder.top || ({
+    hardware:'open-collar',food:'open-collar',consumer:'blazer',
+    climate:'turtleneck',health:'turtleneck',
+  }[category] || 'suit');
+  // A consumer pitch gets a blazer. Keep its shoe last independent of
+  // the jacket, since ankle height sets the pelvis and handshake reach.
+  const look={top,suit,skin,hair,hairStyle,beard,lashes,
+    footwear:founder.footwear || (top==='dress'?'pump':'oxford'),
+    faceShape:voiceRegister==='higher'?'oval':'broad',brows:'soft',mouth:'smile'};
+  const seed=Array.from(name || 'Founder').reduce((v,c)=>(v*31+c.charCodeAt(0))>>>0,0);
+  return {look,color:accent,seed,pose:'stand'};
+}
+
 // Shoulder to elbow and elbow to wrist are physical lengths in metres.
 // They stay independent of chest, hip and garment width during rotation.
 const stance = {
@@ -34,23 +51,29 @@ const fit = {
     leg:.949, hip:.083, thigh:.892, ankle:.095, shoe:.948, spread:-.09, stance:.015, tilt:.011, skull:[1.039,.991,1.01], rise:-.008 },
 };
 
-export function buildFor(look,seed) {
+export function buildFor(look,seed=1) {
   const person = look.portrait || look.model;
-  if (fit[person]) return { ...fit[person], ...stance[person] };
+  if (fit[person]) return { ...fit[person], ...stance[person], heel:fit[person].ankle>.07 };
   const slim = look.faceShape === 'oval';
-  const heel = look.top === 'blazer' || look.top === 'dress';
+  const heel = look.footwear ? look.footwear==='pump' : look.top === 'blazer' || look.top === 'dress';
   const varied = look.faceShape || look.top !== 'suit';
   const length = varied ? Math.sin(seed*1.431)*.045 : 0;
   const frame = varied ? Math.cos(seed*3.41)*.065 : 0;
+  const reach=look.faceShape ? .032*Math.sin(seed*.927) : 0;
+  const mass=look.faceShape ? .071*Math.cos(seed*1.283) : 0;
+  const carriage=look.faceShape?Math.cos(seed*.331):0;
+  const palm=slim?[.934,.957,.93]:[1.024,1.056,1.03];
   return {
     width:(slim?.844:.979)+frame, height:(slim?.996:1.061)+length*.63,
-    depth:(slim?.957:1.035)+frame, girth:1+frame*.7, taper:(slim?-.1:-.036)+frame,
-    chest:slim?.021:.012, sternum:slim?.288:.312, abdomen:.007, sleeve:(slim?.934:1)+frame, leg:(slim?.986:1)+length,
-    bicep:(slim?.84:.954)+frame, pad:look.top==='dress'||look.top==='turtleneck'?.15:.77,
-    hip:slim?.085:.092, thigh:(slim?.944:1)+frame, ankle:heel?.095:.057, shoe:slim?.97:1,
+    depth:(slim?.957:1.035)+frame+.45*mass, girth:1+frame*.7+mass, taper:(slim?-.1:-.036)+frame+.75*mass,
+    chest:slim?.021:.012, sternum:slim?.288:.312, abdomen:.007+.067*mass, sleeve:(slim?.934:1)+frame, leg:(slim?.986:1)+length,
+    bicep:(slim?.84:.954)+frame+.61*mass, pad:look.top==='dress'||look.top==='turtleneck'?.15:.77,
+    hip:slim?.085:.092, thigh:(slim?.944:1)+frame+.71*mass, heel, ankle:heel?.095:.057, shoe:slim?.97:1,
     spread:0, stance:slim?.014:.051, tilt:0, skull:slim?[1.036,1,1]:[1.075,1.012,1.04], rise:.004,
-    shift:slim?-.027:.019, step:slim?.063:-.050, turnout:slim?.134:.165, turn:slim?-.08:.054, arm:slim?.299:.312,
-    forearm:slim?.238:.259, stoop:slim?.045:.067, slope:slim?.012:.016, hand:slim?[.934,.957,.93]:[1.024,1.056,1.03],
+    shift:slim?-.027:.019, step:slim?.063:-.050, turnout:(slim?.134:.165)+.036*carriage, turn:slim?-.08:.054,
+    arm:(slim?.299:.312)*(1+reach), forearm:(slim?.238:.259)*(1+.63*reach+.37*length),
+    stoop:(slim?.045:.067)+.013*carriage, slope:(slim?.012:.016)+.004*carriage,
+    hand:[palm[0]*(1+.44*mass),palm[1]*(1+reach),palm[2]*(1+.5*mass)],
   };
 }
 

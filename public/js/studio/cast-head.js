@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { portraitMaterial } from './cast-skin.js';
 import { eyePair } from './cast-eyes.js';
 import { oralCavity } from './cast-mouth.js';
-import { dressPanelHair, goatee } from './cast-groom.js';
+import { dressPanelHair, facialHair } from './cast-groom.js';
 import { addDistantGrid } from './detail.js';
 import { portraits, founderStudy } from './cast-landmarks.js';
 import { gaussian, sampleGrid, section, targets } from './cast-shape.js';
@@ -194,7 +194,7 @@ export async function installCastHead({head,look,materials,seed,stillNeeded}) {
   skin.add(skull,base);
   skin.bind(new THREE.Skeleton([skull,base]));
   group.add(skin);
-  if (p===portraits.daymond) group.add(goatee(p,skin));
+  if (p===portraits.daymond || p.beard) group.add(facialHair(p,skin));
   const gaze = eyePair(p,group,atlas,skin,shape.openings[0],surface);
   const speak = oralCavity(p,group,skin,surface);
   ears(p,group,mat,materials);

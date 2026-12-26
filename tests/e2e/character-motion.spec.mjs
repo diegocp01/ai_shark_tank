@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.mjs';
 import { SHARK_PROFILES } from '../../src/lib/sharkProfiles.js';
+import { PRESET_PITCHES } from '../../src/lib/pitchCatalog.js';
 
 async function prepare(page) {
   await page.route('**/motion-test', route => route.fulfill({ contentType:'text/html', body:'<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>' }));
@@ -656,6 +657,59 @@ test('folded hands separate during the rise and open before the handshake', asyn
     if(r.name!=='founder') expect(r.opening,r.name+' released clasp').toBeGreaterThan(.16);
   }
 });
+test('every scripted founder reaches the shared grip without stretching and releases it', async ({page})=>{
+  await prepare(page);
+  const results=await page.evaluate(async pitches=>{
+    const T=await import('three');
+    const {createCharacter}=await import('/js/studio/character.js');
+    const {castFounder,buildFor}=await import('/js/studio/body.js');
+    const {gripFrame}=await import('/js/studio/performance.js');
+    const mark=new T.Vector3(0,1.04,.35);
+    const clock=t=>Math.sin(t*7.6)*.017;
+    const results=[];
+    for(const pitch of pitches) {
+      const role=castFounder(pitch);
+      const fit=buildFor(role.look,role.seed);
+      const actor=createCharacter(role);
+      new T.Scene().add(actor.root);
+      await actor.ready;
+      const byName=name=>actor.root.getObjectByName(name);
+      const hand=byName('Anatomical HandR');
+      const targets=hand.morphTargetInfluences;
+      const grip=hand.morphTargetDictionary.handshake;
+      const {offset}=gripFrame(new T.Vector3().fromArray(fit.hand));
+      const joints=['shoulder','elbow','hand'].map(part=>byName('actor-'+part+'R'));
+      const positions=joints.map(()=>new T.Vector3());
+      let miss=0,stretch=0;
+      actor.setHandshake(true,mark);
+      for(let i=0;i<15;i++) {
+        const t=.4+i/15;
+        actor.update(1/15,t,i===0);
+        joints.forEach((node,j)=>node.getWorldPosition(positions[j]));
+        const [arm,elbow,wrist]=positions;
+        const goal=mark.clone().add(offset);
+        goal.y+=clock(t);
+        miss=Math.max(miss,wrist.distanceTo(goal));
+        stretch=Math.max(stretch,Math.abs(arm.distanceTo(elbow)-fit.arm),
+          Math.abs(wrist.distanceTo(elbow)-fit.forearm));
+      }
+      const clasp=targets[grip];
+      actor.setHandshake(false);
+      actor.update(1/30,2,true);
+      results.push({name:pitch.founder.name,miss,stretch,clasp,release:targets[grip],
+        beard:!role.look.beard || byName('Beard')?.morphTargetInfluences===byName('Sculpted head').morphTargetInfluences});
+    }
+    return results;
+  },PRESET_PITCHES.map(({category,founder})=>({category,founder})));
+  for(const r of results) {
+    expect(r.stretch,r.name+' arm length').toBeLessThan(1e-6);
+    expect(r.miss,r.name+' hand stays at the grip').toBeLessThan(.001);
+    expect(r.clasp,r.name+' closes the fingers').toBe(1);
+    expect(r.release,r.name+' lets go').toBe(0);
+    expect(r.beard,r.name+' whiskers follow the mouth').toBe(true);
+  }
+});
+
 test('a moving portrait keeps tapered hair and lashes finite before bloom', async ({page})=>{
   await prepare(page);
   const errors=[];

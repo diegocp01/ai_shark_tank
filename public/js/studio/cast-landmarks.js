@@ -139,18 +139,52 @@ const studies = {
   },
 };
 
-export function founderStudy(look,seed) {
+// Replays and camera cuts share a single fit, keyed to the presenter, not
+// the performance seed. Keep the atlas landmarks for inverse UV mapping.
+export function founderStudy(look,seed=1) {
   const source=studies[look.faceShape] || studies.broad;
   const jaw=Math.sin(seed*.683), temple=Math.cos(seed*.42), chin=Math.sin(seed*1.47);
+  const cheek=Math.sin(seed*.935), volume=Math.sin(seed*1.72);
+  const breadth=Math.sin(seed*1.192), spacing=Math.sin(seed*.084);
+  const lid=Math.sin(seed*.027), slant=Math.sin(seed*2.418);
+  const bow=Math.cos(seed*.221), tilt=Math.cos(seed*1.53);
   const sections=source.sections.map(([h,l,r,f,s,b])=>{
-    const w=1+.093*jaw*Math.exp(-(((h-376)/60)**2))+.034*temple*Math.exp(-(((h-207)/95)**2));
-    return [h,l*w,r*w,f,s,b];
+    const w=1+.103*jaw*Math.exp(-(((h-376)/60)**2))+.05*temple*Math.exp(-(((h-207)/95)**2))
+      +.042*cheek*Math.exp(-(((h-276)/42)**2));
+    // The studio atlas includes the volume of the swept fringe. Clipping
+    // it leaves a lower crown and exposes the rounding of the temples.
+    const clipped=look.hairStyle==='buzz' ? Math.max(0,(143-h)/160) : 0;
+    const side=w-.074*clipped;
+    return [h+19*clipped,l*side,r*side,f*(1-.091*clipped),s,b*(1-.048*clipped)];
+  });
+  const eyes=source.eyes.map(([cx,cy,outer,inner,up,down,iris])=>{
+    const sign=Math.sign(cx);
+    return [cx+3.73*spacing*sign,cy+sign*slant*.47,outer+1.67*temple,inner+1.58*temple,
+      up*(1+.177*lid),down*(1+.094*lid),iris+.53*cheek];
   });
   const lips=[...source.lips];
+  lips[0]+=1.4*tilt;
+  lips[1]*=1+.112*breadth-.016*tilt;
+  lips[2]*=1+.112*breadth+.016*tilt;
+  lips[3]=lips[3].map((y,i)=>{
+    const u=(i-4)*.25;
+    return y+3.16*bow*u*u+1.43*tilt*u+3.64*slant+1.13*chin*Math.cos(u*6.1);
+  });
+  lips[4]*=1+.227*volume;
+  lips[5]*=1+.166*volume-.054*bow;
   lips[6]+=4*chin;
   lips[7]+=3*temple;
   lips[8]-=2.7*jaw;
-  return {...source, sections,lips, chinPad:source.chinPad+3*chin, study:true,
-    nose:[source.nose[0],source.nose[1]+3*temple,source.nose[2]+7*jaw],
+  const [brow,malar,hollow,jowl,upper,lower]=source.planes;
+  const [height,width,reach]=source.nose;
+  const [root,bridge,radius,flare]=source.profile;
+  return {...source, guide:source, sections, eyes, eyeTilt:.34+1.54*slant, lips,
+    planes:[brow+2.1*cheek,malar+2.7*cheek,hollow+1.8*tilt,jowl+1.4*jaw,upper+2.5*volume,lower+2.8*volume],
+    speech:{...source.speech,slide:2.1*tilt, bias:.24*bow, lift:source.speech.lift+.066*volume},
+    dental:[16.3+breadth,13.1+.94*breadth,11.77+.73*breadth,1.14*tilt,.05+.023*bow],
+    chinPad:source.chinPad+3.7*chin, study:true,
+    nose:[height+3.14*lid,width+3.8*temple,reach+6.6*jaw],
+    profile:[root+1.74*tilt,bridge+1.7*chin,radius+1.54*volume,flare+1.78*temple,1.14*slant],
+    nasalBase:[1.95*chin,9.25+1.41*jaw,2.35+.98*cheek],
     style:look.hairStyle,beard:look.beard,lashes:look.lashes,neck:source.neck*(1+.055*jaw)};
 }

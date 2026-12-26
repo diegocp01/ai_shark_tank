@@ -4,8 +4,9 @@ import * as THREE from 'three';
 import { addDistantGrid, detailControl } from '../../public/js/studio/detail.js';
 import { cranium, targets } from '../../public/js/studio/cast-shape.js';
 import { founderStudy, portraits } from '../../public/js/studio/cast-landmarks.js';
-import { buildFor } from '../../public/js/studio/body.js';
+import { buildFor, castFounder } from '../../public/js/studio/body.js';
 import { articulationAt, mouthCues } from '../../public/js/studio/delivery.js';
+import { PRESET_PITCHES } from '../../src/lib/pitchCatalog.js';
 
 function studioCast() {
   const founders=['broad','oval'].map((faceShape,i)=>({
@@ -13,6 +14,45 @@ function studioCast() {
   }));
   return Object.entries({...portraits,broad:founders[0],oval:founders[1]});
 }
+
+test('scripted founders keep the same facial landmarks and reach across replays', () => {
+  const bodies=new Set(), eyes=new Set(), mouths=new Set();
+  for(const pitch of PRESET_PITCHES) {
+    const role=castFounder(pitch);
+    const replay=castFounder({...structuredClone(pitch),seed:777});
+    const p=founderStudy(role.look,role.seed), body=buildFor(role.look,role.seed);
+    assert.deepEqual(founderStudy(replay.look,replay.seed),p);
+    assert.deepEqual(buildFor(replay.look,replay.seed),body);
+    bodies.add([body.girth,body.arm,...body.hand].map(n=>n.toFixed(3)).join(','));
+    eyes.add(p.eyes.flat().map(n=>n.toFixed(1)).join(','));
+    mouths.add(p.lips[3].map(n=>(n-p.lips[3][4]).toFixed(1)).join(','));
+    const {points,uv,deltas,lip:{center,row,width}}=cranium({
+      ...p,skinTint:[1,1,1],hairTint:[1,1,1],
+    });
+    assert.ok(points.every(Number.isFinite) && uv.every(n=>n>=0 && n<=1));
+    const jaw=deltas[targets.indexOf('jaw')];
+    for(let i=0;i<=2*center;i++){
+      const k=3*(row*width+i), l=k+3*width;
+      assert.equal(points[k+1],points[l+1],pitch.founder.name+' sealed at rest');
+      assert.ok(jaw[k+1]>=jaw[l+1]-1e-7,pitch.founder.name+' jaw opens downwards');
+      if(i===center) assert.ok(jaw[k+1]-jaw[l+1]>.009);
+    }
+  }
+  for(const features of [bodies,eyes,mouths]) assert.equal(features.size,PRESET_PITCHES.length);
+});
+
+test('a presenter can change jacket without changing shoe height or reach', () => {
+  const founder=PRESET_PITCHES[0].founder;
+  const measurements=(category,footwear)=> {
+    const {look,seed}=castFounder({category,founder:{...founder,footwear}});
+    return buildFor(look,seed);
+  };
+  const suit=measurements('software'), blazer=measurements('consumer');
+  assert.equal(blazer.heel,false);
+  assert.equal(suit.ankle,blazer.ankle);
+  assert.equal(suit.arm,blazer.arm);
+  assert.ok(measurements('consumer','pump').ankle>blazer.ankle);
+});
 
 test('both lid margins meet through a blink even during speech and a raised brow', () => {
   const blink=targets.indexOf('blink');

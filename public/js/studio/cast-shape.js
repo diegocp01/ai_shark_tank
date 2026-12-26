@@ -45,8 +45,26 @@ function mouthAt(p,x) {
   return {f,y:lipCurve(curve,f)};
 }
 
+// Shared by the undercoat in the skin grid and the individual beard
+// follicles. Follow the fitted lip line even on a very asymmetric mouth.
+export function beardDensity(p,x,y,z) {
+  if(y<p.eyeLine-20 || z<1) return 0;
+  const {f,y:contact}=mouthAt(p,x);
+  const dist=y-contact, w=Math.abs(x), a=Math.abs(f);
+  const sideburn=ramp(w,98,121)*(1-ramp(z,37,71))*ramp(z,1,24)
+    *ramp(y,p.eyeLine-20,p.eyeLine+13);
+  const edge=5-.57*(w-61)-.004*(w-68)**2+2.3*Math.sin(.14*x);
+  const side=ramp(dist,edge-18,edge+13)*ramp(a,.93,1.43);
+  const jaw=ramp(dist,p.lips[5]+9-14*a,p.lips[5]+27-11*a);
+  const tuft=(1-ramp(w,7,21))*ramp(dist,p.lips[5]+1,p.lips[5]+11);
+  const arch=y-contact+p.lips[4]+10-11*a*a;
+  const moustache=(1-ramp(Math.abs(arch),3,14))*(1-ramp(a,.92,1.29))*(.59+.32*ramp(w,0,9));
+  const density=Math.max(sideburn,side,jaw,.89*moustache,.72*tuft);
+  return density*ramp(z,1,23)*(1-ramp(y+.0035*x*x,p.chin-3,p.chin+13));
+}
+
 export function eyeTilt(p) {
-  return p===portraits.kevin ? 1.9 : p===portraits.barbara ? -.8 : .35;
+  return p.eyeTilt ?? (p===portraits.kevin ? 1.9 : p===portraits.barbara ? -.8 : .35);
 }
 
 export function canthus(p,x) {
@@ -62,6 +80,46 @@ export function canthus(p,x) {
     eye, top: cy - above*h**.83*(1-.15*u)+corner,
     bottom: cy + below*h**.79*(1+.13*u)+corner,
   };
+}
+
+// Invert the founder fit around each landmark. Pigment and the skin
+// opening must meet on the same contour, even on a wide, sloping mouth
+// or an eye whose outer corner sits above the original photograph.
+function founderUV(p,x,y,lid,mouth) {
+  const source=p.guide;
+  const [cx,cy,outer,inner]=lid.eye;
+  const dx=x-cx, dy=y-cy;
+  const eye=(1-ramp(Math.abs(dx),28,46))*(1-ramp(Math.abs(dy),13,43));
+  const [tip,wing]=p.nose;
+  const nose=(1-ramp(Math.abs(x),wing,wing+17))*(1-ramp(Math.abs(y-tip),15,38));
+  const {f,y:contact}=mouth;
+  const gap=y-contact, index=gap<0?4:5;
+  const lip=(1-ramp(Math.abs(f),.97,1.51))*(1-ramp(Math.abs(gap),p.lips[index],43));
+  let s=x, t=y;
+  if(eye) {
+    const ref=source.eyes[Number(cx>0)], out=dx*cx>0;
+    const mapped=ref[0]+dx*(out?ref[2]/outer:ref[3]/inner);
+    const old=canthus(source,mapped);
+    const edge=dy<0?'top':'bottom';
+    s+=(mapped-x)*eye;
+    t+=(old[edge]-lid[edge])*eye;
+  }
+  if(nose) {
+    s+=x*(source.nose[1]/wing-1)*nose;
+    t+=(source.nose[0]-tip)*nose;
+  }
+  if(lip) {
+    s+=(source.lips[0]+f*source.lips[f<0?1:2]-x)*lip;
+    t+=(lipCurve(source.lips[3],f)+gap*source.lips[index]/p.lips[index]-y)*lip;
+  }
+  if(p.style==='buzz') {
+    // The source has a longer fringe. Expose forehead all the way to the
+    // new cut without duplicating the old hairline on the skin below it.
+    const fringe=(1-ramp(y,128,188))*ramp(Math.abs(x),52,108);
+    s*=1-.28*fringe;
+    t=Math.max(t,111+fringe*20+.21*(t-111));
+  }
+  return [s-x,t-y];
 }
 
 function nasalRelief(p,x,y) {
@@ -265,10 +323,10 @@ export function sampleGrid(p, mapped, hairMaterial, name, cols, rows, sample, an
     if(p.study && mapped) {
       const hair = hairMaterial && name!=='Crown';
       const crown = name==='Crown' ? Math.max(1-ramp(y,77,95),ramp(Math.abs(x),99,128)) : 0;
-      const beard = name==='Sculpted head' && p.beard ? ramp(y,342-54*ramp(Math.abs(x),75,110),373-67*ramp(Math.abs(x),75,110)) * ramp(Math.abs(x)+Math.max(0,y-346)*1.75,63,94) : 0;
-      const hairline = name==='Sculpted head' ? 1-ramp(y,73,88) : 0;
-      const tint = Math.max(hair ? 1 : hairline,crown,beard*.85*(v.beard??1));
-      const pigment = beard>0 ? 1-beard*(v.beard??1)*(.78+.14*Math.cos(x*44+y*31)) : 1;
+      const beard = name==='Sculpted head' && p.beard ? beardDensity(p,x,y,z)*(v.beard??1) : 0;
+      const hairline = name==='Sculpted head' && p.style!=='buzz' ? 1-ramp(y,73,88) : 0;
+      const tint = Math.max(hair ? 1 : hairline,crown,beard*.87);
+      const pigment = 1-beard*(.71+.115*Math.cos(x*44+y*31));
       for (let c=0;c<3;c++) colors[base+c]=light*pigment*lerp(p.skinTint[c],p.hairTint[c],tint);
     } else colors[base]=colors[base+1]=colors[base+2]=light;
     const [px,py,mix] = v.patch || [0,0,0];
@@ -519,13 +577,14 @@ export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) 
     const topLip = j<=upper || (j===upper+1 && Math.abs(mouth.f)>=1);
     const motion = facialMotion(p,x,y,topLip,lid,j<=topLid,Math.max(ramp(cos,0,.65),ramp(z,8,94)*ramp(y,seam+15,seam+65)));
     const lowerCheek = ramp(y,line+34,line+92)*(1-ramp(cos,.31,.61));
-    const s = x * (.94+.06*ramp(cos,0,.58)-.051*lowerCheek);
+    const [ds,dt]=p.guide && mask ? founderUV(p,x,y,lid,mouth) : [0,0];
+    const s = x * (.94+.06*ramp(cos,0,.58)-.051*lowerCheek)+mask*ds;
     const [su,sv,blend] = sidePatch(p,theta,x,y,z);
     const cut = (p===portraits.daymond || p===portraits.kevin) ? 4 : 25;
     // At the crown all longitudes meet on the same patch of skin.
     // Ease the darker temple chart out before it pinches into a point.
     const pole=(p===portraits.daymond || p===portraits.kevin) ? 1-ramp(base,top,top+51) : 0;
-    const t = y + (cut+12*pole)*(1-ramp(base,top,top+65));
+    const t = y + (cut+12*pole)*(1-ramp(base,top,top+65))+mask*dt;
     const jawShade = ramp(y,p.eyeLine+78,p.chin)*ramp(130-z,0,76);
     const stubble = p===portraits.daymond ? (.121+.053*Math.sin(x*37+y*119))
       *ramp(-cos,-.55,-.06)*ramp(y,36,125)*(1-ramp(y,187,253)) : 0;

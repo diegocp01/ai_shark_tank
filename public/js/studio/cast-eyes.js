@@ -46,7 +46,7 @@ const fragmentShader=/* glsl */ `
   varying vec2 local;
   varying vec3 keyHalf,fillHalf,eyeView;
   uniform vec3 iris;
-  uniform float radius,side,tilt,blink;
+  uniform float radius,side,tilt,blink,ambient;
   uniform sampler2D source;
   uniform vec2 centre,pixel,sight,lids,span;
   float spot(vec2 p,float variance){return exp(-dot(p,p)/variance);}
@@ -110,7 +110,7 @@ const fragmentShader=/* glsl */ `
       float path=root*(1.23-abs(u)*.37)+.78*sin(8.*u+root)+.32*cos(26.*u+root);
       network+=spot(vec2(local.y-path,0.),.098);
     }
-    white*=occlusion*(1.-.24*corner)*(.61+.39*incidence);
+    white*=occlusion*(1.-.24*corner)*(.61+.39*incidence)*ambient;
     white*=1.-vec3(.024,.158,.171)*network*smoothstep(.37,.83,abs(u))
       *(1.-smoothstep(.53,1.31,fwidth(local.y)));
     vec3 col=mix(colour*(.51+.64*above),white,smoothstep(.921-edge,1.061+edge,r));
@@ -136,15 +136,17 @@ export function eyePair(p,parent,atlas,skin,row,surface) {
   const unit=p.mm/1000;
   const pixel=p.study ? new THREE.Vector2(2.25/1254,-2.25/1254) :
     new THREE.Vector2(1/atlasWidth,-1/atlasHeight);
-  const caps=p.eyes.map(([cx,cy,outer,inner,above,below,radius])=>{
+  const caps=p.eyes.map(([cx,cy,outer,inner,above,below,radius],i)=>{
+    const [refX,refY]=(p.guide||p).eyes[i];
     const mat=new THREE.ShaderMaterial({
       lights:true,vertexShader,fragmentShader,
       uniforms:{
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
         iris:{value:new THREE.Color(p.iris)}, radius:{value:radius},
+        ambient:{value:p.study ? clamp(.64+.25*p.skinTint[1],.69,.95) : 1},
         source:{value:atlas}, pixel:{value:pixel}, side:{value:Math.sign(cx)},
         tilt:{value:eyeTilt(p)},
-        centre:{value:new THREE.Vector2((p.center+cx)*pixel.x,1+cy*pixel.y)},
+        centre:{value:new THREE.Vector2((p.center+refX)*pixel.x,1+refY*pixel.y)},
         sight:{value:new THREE.Vector2()}, lids:{value:new THREE.Vector2(above,below)},
         span:{value:new THREE.Vector2(outer,inner)}, blink:{value:0},
       },
@@ -180,13 +182,14 @@ function lidSkin(p,skin,row,pixel) {
   for(let j=row-10;j<=row;j++) for(let i=0;i<=2*center;i++) {
     const k=j*width+i;
     const x=pos.getX(k)/unit, y=p.eyeLine+(.011-pos.getY(k))/unit;
-    const {eye:[cx,cy,outer,inner],top}=canthus(p,x);
+    const {eye:[cx,,outer,inner],top}=canthus(p,x);
     const u=(x-cx)*Math.sign(cx);
     const distance=top-y;
     const weight=ramp(u,-inner-2,-inner+10)*(1-ramp(u,outer-7,outer+4))
       *(1-ramp(distance,8,17))*(j===row?.26:1);
-    const s=p.center+cx+Math.sign(cx)*(.38*u-12);
-    chart.setXYZ(k,s*pixel.x,1+(cy-15-.48*distance)*pixel.y,weight);
+    const [refX,refY]=(p.guide||p).eyes[Number(cx>0)];
+    const s=p.center+refX+Math.sign(cx)*(.38*u-12);
+    chart.setXYZ(k,s*pixel.x,1+(refY-15-.48*distance)*pixel.y,weight);
   }
   skin.geometry.setAttribute('lidChart',chart);
 }
