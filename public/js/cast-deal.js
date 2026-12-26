@@ -15,7 +15,9 @@ export function stageDeal(investor, founder, shadow) {
     person.root.add(contact);
     return contact;
   });
-  let elapsed = 0, playing = false, released = false;
+  const duration = GREETING.release + GREETING.withdraw + .19;
+  const heldTime = .74;
+  let elapsed = 0, playing = false, released = false, preview = true;
 
   function update(dt, time, snap = false) {
     for (const person of pair) {
@@ -25,49 +27,65 @@ export function stageDeal(investor, founder, shadow) {
     }
   }
 
-  function place(clasp) {
-    for (const person of pair) {
-      const host = person === investor;
-      person.root.position.set(host ? reach : reach - distance, 0, 0);
-      person.root.rotation.y = host ? -Math.PI/2 : Math.PI/2;
-      person.setPose("stand", true);
-      person.setExpression("smile");
-      person.setSpeaking(false);
-      person.setHandshake(false);
-      person.prepareGreeting(1);
-      person.update(0, 0, true);
-    }
-    update(0, 0, true);
+  function join() {
     investor.setHandshake(true, mark, founder, tilt);
     founder.setHandshake(true, mark, investor, -tilt);
     released = false;
-    elapsed = 0;
-    if (clasp) update(0, .738, true);
   }
 
-  place(true);
+  // Once separated, each hand drops the partner's measurements. A rewind
+  // can land halfway through opening the fingers, still after release began.
+  // Restore those measurements before posing either hand on the way back.
+  function positionAt(seconds, dt = 0) {
+    if (released && seconds < elapsed) join();
+    elapsed = THREE.MathUtils.clamp(seconds, 0, duration);
+    if (elapsed >= GREETING.release && !released) {
+      for (const person of pair) person.finishGreeting();
+      released = true;
+    }
+    update(dt, elapsed, dt === 0);
+  }
+
+  for (const person of pair) {
+    const host = person === investor;
+    person.root.position.set(host ? reach : reach - distance, 0, 0);
+    person.root.rotation.y = host ? -Math.PI/2 : Math.PI/2;
+    person.setPose("stand", true);
+    person.setExpression("smile");
+    person.setSpeaking(false);
+    person.setHandshake(false);
+    person.prepareGreeting(1);
+    person.update(0, 0, true);
+  }
+  update(0, 0, true);
+  join();
+  positionAt(heldTime);
+
   return {
-    get started() { return elapsed > 0; },
+    duration,
+    get elapsed() { return elapsed; },
+    get started() { return !preview; },
     get playing() { return playing; },
-    get finished() { return elapsed >= GREETING.release + GREETING.withdraw + .19; },
+    get finished() { return elapsed >= duration; },
     hold() {
       playing = false;
-      place(true);
+      preview = true;
+      positionAt(heldTime);
+    },
+    seek(seconds) {
+      playing = false;
+      preview = false;
+      positionAt(seconds);
     },
     toggle() {
-      if (!playing && (!elapsed || this.finished)) place(false);
+      if (preview || this.finished) this.seek(0);
       playing = !playing;
     },
     advance(dt) {
       while (playing && dt > 0) {
         const step = Math.min(1/30, dt);
-        elapsed += step;
         dt -= step;
-        if (!released && elapsed >= GREETING.release) {
-          for (const person of pair) person.finishGreeting();
-          released = true;
-        }
-        update(step, elapsed);
+        positionAt(elapsed + step, step);
         if (this.finished) playing = false;
       }
     },
@@ -92,11 +110,11 @@ export function stageDeal(investor, founder, shadow) {
       eye.setFromSphericalCoords(eye.length(), Math.PI/2-elevation, azimuth);
       // Include the open hands before contact and follow a little of
       // the shared lift. Stay close enough to see the fingers uncurl.
-      const zoom = !elapsed ? 1 : THREE.MathUtils.smoothstep(elapsed, .08, GREETING.approach-.104) *
+      const zoom = THREE.MathUtils.smoothstep(elapsed, .08, GREETING.approach-.104) *
         (1-THREE.MathUtils.smoothstep(elapsed, GREETING.release+.112, GREETING.release+.56));
       const openSpan = Math.max(.77/(1-room), (distance+.25)/aspect);
       const span = THREE.MathUtils.lerp(openSpan, Math.max(.211/(1-room), .324/aspect), zoom);
-      const lift = greetingLift(elapsed || .738);
+      const lift = greetingLift(elapsed);
       target.set((1-zoom)*(reach-distance/2), height-.102*(1-zoom)+.58*lift-span*room*.47, 0);
       return span;
     },

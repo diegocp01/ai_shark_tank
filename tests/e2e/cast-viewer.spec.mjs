@@ -150,6 +150,30 @@ test("a deal opens with Mark first, changes partners, replays and releases the a
   await button("Reverse").click();
   expect((await image()).equals(close),"opposite thumb is visible").toBe(false);
   await button("Reset view").click();
+  const timeline = page.getByRole("slider", {name:"Handshake position"});
+  await expect(timeline).toHaveValue("0.74");
+  await timeline.press("End");
+  await expect(timeline).toHaveValue("2.5");
+  const released = await image();
+  expect(released.equals(close),"the open hands leave the clasp").toBe(false);
+  await timeline.fill("0.74");
+  await expect(button("Resume handshake")).toBeVisible();
+  expect((await image()).equals(released),"seeking backwards restores the clasp").toBe(false);
+  await timeline.press("ArrowLeft");
+  await expect(timeline).toHaveValue("0.73");
+  await button("Pair").click();
+  await expect(timeline).toHaveValue("0.73");
+  await button("Grip").click();
+  expect(new URL(page.url()).searchParams.get("at")).toBe("0.73");
+  await page.reload();
+  await ready();
+  await expect(timeline).toHaveValue("0.73");
+  await expect(button("Resume handshake")).toBeVisible();
+  await timeline.press("Home");
+  await expect(timeline).toHaveValue("0");
+  await button("Reset view").click();
+  await expect(timeline).toHaveValue("0.74");
+  expect(new URL(page.url()).searchParams.has("at")).toBe(false);
   await button("Replay handshake").click();
   await button("Pause handshake").click();
   await button("Resume handshake").click();
@@ -169,6 +193,13 @@ test("a deal opens with Mark first, changes partners, replays and releases the a
   await expect(button("Grip")).toHaveAttribute("aria-pressed","true");
   await expect(button("45°")).toHaveAttribute("aria-pressed","true");
   await page.setViewportSize({width:320,height:568});
+  await expect(timeline).toBeInViewport({ratio:.98});
+  await timeline.click({position:{x:130,y:15}});
+  await expect(button("Resume handshake")).toBeVisible();
+  const seconds = Number(await timeline.inputValue());
+  expect(seconds).toBeGreaterThan(.9);
+  expect(seconds).toBeLessThan(1.3);
+  await button("Reset view").click();
   for (const name of ["Deal","Pair","Grip","Replay handshake","Reverse","Reset view"]) {
     await expect(button(name)).toBeInViewport({ratio:.98});
   }
@@ -176,6 +207,8 @@ test("a deal opens with Mark first, changes partners, replays and releases the a
   await button("Face").click();
   await expect(page.locator("main")).toHaveAttribute("data-frame","portrait");
   await expect(page.locator("#partner")).toBeHidden();
+  await expect(page.locator("#deal-time")).toBeHidden();
+  expect(new URL(page.url()).searchParams.has("at")).toBe(false);
   expect(new URL(page.url()).searchParams.has("detail")).toBe(false);
   await button("All five").click();
   await expect(page.locator("main")).toHaveAttribute("data-layout","lineup");

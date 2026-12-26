@@ -59,7 +59,7 @@ Open [Mark and Avery](http://127.0.0.1:5050/cast.html?frame=deal&pitch=barklight
 
 - **Pair** shows both actors shifting their weight. Their shoulders, elbows and wrists follow a shared grip fitted to their heights and hand sizes.
 - [**Grip**](http://127.0.0.1:5050/cast.html?frame=deal&detail=grip&pitch=barklight#mark) brings the camera in close. Drag to orbit or choose **Reverse** to check the other thumb and fingers.
-- **Replay** shows the approach, clasp and release. Pause at any point to inspect the pose. Reset returns to the held grip.
+- **Replay** shows the approach, clasp and release. Drag the gold timeline above the names to inspect a pose. With the timeline focused, the arrow keys move by one hundredth of a second. Copy the paused URL to return to that instant, such as [the hands opening](http://127.0.0.1:5050/cast.html?frame=deal&detail=grip&pitch=barklight&at=1.95#mark). **Reset view** returns to the held grip.
 
 <p align="center">
   <img src="static/studio-handshake.jpg" alt="Avery and Mark close the Barklight Labs deal in the scripted episode" width="460" />

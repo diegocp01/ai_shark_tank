@@ -822,6 +822,65 @@ test('every scripted founder reaches the shared grip without stretching and rele
   }
 });
 
+test('rewinding through the release restores both hands of every pair', async ({page})=>{
+  await prepare(page);
+  const errors=await page.evaluate(async ({roles,pitches})=>{
+    const {Group,Vector3}=await import('three');
+    const {createCharacter}=await import('/js/studio/character.js');
+    const {stageDeal}=await import('/js/cast-deal.js');
+    const {castFounder}=await import('/js/studio/body.js');
+    const scene=new Group();
+    async function make(role) {
+      const actor=createCharacter({...role,pose:'stand'});
+      scene.add(actor.root);
+      await actor.ready;
+      return actor;
+    }
+    const investors=await Promise.all(roles.map(make));
+    const errors={rewind:0,reset:0};
+    for (const pitch of pitches) {
+      const founder=await make(castFounder(pitch));
+      for(const investor of investors) {
+        const deal=stageDeal(investor,founder,new Group());
+        const hands=[investor,founder].flatMap(actor=>['R','L'].map(side=>
+          actor.root.getObjectByName('Anatomical Hand'+side)));
+        // Include fingers and palm surfaces. Matching the wrist alone misses
+        // lost finger corrections when rewinding past the last point of contact.
+        function sample() {
+          return hands.flatMap(hand=>{
+            hand.updateWorldMatrix(true,false);
+            const points=[];
+            for (let i=0;i<hand.geometry.attributes.position.count;i+=167) {
+              points.push(hand.getVertexPosition(i,new Vector3()).applyMatrix4(hand.matrixWorld));
+            }
+            return points;
+          });
+        }
+        const diff=(a,b)=>Math.max(...a.map((p,i)=>p.distanceTo(b[i])));
+        const preview=sample();
+        deal.toggle();
+        const samples=[];
+        for(const time of [0,.22,.44,.59,.74,.96,1.36,1.77,1.84,1.95,2.11,deal.duration]) {
+          deal.advance(time-deal.elapsed);
+          samples.push({time,pose:sample()});
+        }
+        for(const {time,pose} of samples.reverse()) {
+          deal.seek(time);
+          errors.rewind=Math.max(errors.rewind,diff(pose,sample()));
+        }
+        deal.hold();
+        errors.reset=Math.max(errors.reset,diff(preview,sample()));
+        deal.clear();
+      }
+      scene.remove(founder.root);
+    }
+    return errors;
+  },{roles:SHARK_PROFILES.map(({look,color},i)=>({look,color,seed:i+1})),
+    pitches:PRESET_PITCHES.map(({category,founder})=>({category,founder}))});
+  expect(errors.reset).toBeLessThan(.00001);
+  expect(errors.rewind).toBeLessThan(.001);
+});
+
 test('both wrists follow the fitted marks and free hands settle beside the hips for every pair', async ({page})=>{
   await prepare(page);
   const results=await page.evaluate(async ({roles,pitches})=>{

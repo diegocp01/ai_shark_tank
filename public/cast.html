@@ -38,13 +38,16 @@
         <span>Founder</span>
         <select id="founder" aria-label="Founder"></select>
       </label>
-      <nav aria-label="Sharks">
-        <span><button data-actor="barbara">Barbara<span> Corcoran</span></button></span>
-        <span><button data-actor="kevin">Kevin<span> O’Leary</span></button></span>
-        <span><button data-actor="daymond">Daymond<span> John</span></button></span>
-        <span><button data-actor="lori">Lori<span> Greiner</span></button></span>
-        <span><button data-actor="mark">Mark<span> Cuban</span></button></span>
-      </nav>
+      <div class="roster">
+        <input id="deal-time" hidden type="range" min="0" step="0.01" aria-label="Handshake position" title="Drag to inspect the handshake">
+        <nav aria-label="Sharks">
+          <span><button data-actor="barbara">Barbara<span> Corcoran</span></button></span>
+          <span><button data-actor="kevin">Kevin<span> O’Leary</span></button></span>
+          <span><button data-actor="daymond">Daymond<span> John</span></button></span>
+          <span><button data-actor="lori">Lori<span> Greiner</span></button></span>
+          <span><button data-actor="mark">Mark<span> Cuban</span></button></span>
+        </nav>
+      </div>
       <p id="status" role="status">Loading the cast…</p>
     </section>
     <footer>

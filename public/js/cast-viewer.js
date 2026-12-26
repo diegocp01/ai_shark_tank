@@ -21,6 +21,7 @@ const actors = [...document.querySelectorAll("[data-actor]")];
 const modes = [...document.querySelectorAll("[data-mode]")];
 const gestures = [...document.querySelectorAll("[data-gesture]")];
 const replay = document.querySelector("#replay");
+const timeline = document.querySelector("#deal-time");
 const founder = document.querySelector("#founder");
 const details = [...document.querySelectorAll("[data-detail]")];
 const frames = [...document.querySelectorAll("button[data-frame]")];
@@ -158,6 +159,8 @@ async function start() {
     else url.searchParams.delete("pitch");
     if (deal && dealDetail === "grip") url.searchParams.set("detail",dealDetail);
     else url.searchParams.delete("detail");
+    if (deal?.started && !deal.playing) url.searchParams.set("at",deal.elapsed.toFixed(2));
+    else url.searchParams.delete("at");
     url.hash = selected?.dataset.actor || "lineup";
     if(url.href!==location.href) history.replaceState(null,"",url);
   }
@@ -191,8 +194,15 @@ async function start() {
     dirty = true;
   }
 
+  function syncTime() {
+    timeline.value = deal.elapsed.toFixed(2);
+    timeline.style.setProperty("--progress", (100 * deal.elapsed / deal.duration) + "%");
+    timeline.setAttribute("aria-valuetext", timeline.value + " seconds");
+  }
   function syncReplay() {
+    syncTime();
     const state = deal.playing ? "Pause" : deal.finished || !deal.started ? "Replay" : "Resume";
+    if (replay.title === state+" handshake") return;
     replay.setAttribute("aria-label",state+" handshake");
     replay.title = state+" handshake";
     replay.innerHTML = icon(deal.playing ? "pause" : "play")+"<span>"+state+"</span>";
@@ -200,7 +210,6 @@ async function start() {
   function showDetail(next) {
     dealDetail = next;
     details.forEach(b=>b.setAttribute("aria-pressed", b.dataset.detail===next));
-    if (deal.finished) deal.hold();
     syncReplay();
     setView(degrees);
   }
@@ -209,11 +218,20 @@ async function start() {
     deal.toggle();
     lastFrame = clock.getElapsedTime();
     syncReplay();
+    linkView();
+    dirty = true;
+  };
+  // Keep pointer movement local. Update a shareable pose once on release.
+  timeline.onchange = linkView;
+  timeline.oninput = () => {
+    if (!deal) return;
+    deal.seek(timeline.valueAsNumber);
+    syncReplay();
     dirty = true;
   };
   founder.onchange = () => select(selected, "deal");
 
-  function pose(next, partner) {
+  function pose(next, partner, at) {
     frame = next;
     main.dataset.frame = frame;
     const hands = frame === "hands";
@@ -221,6 +239,7 @@ async function start() {
     document.querySelector("#expressions").hidden = hands || !!partner;
     document.querySelector("#partner").hidden = !partner;
     document.querySelector("#deal").hidden = !partner;
+    timeline.hidden = !partner;
     document.querySelector("#gestures").hidden = !hands;
     if (!hands && !partner) express(mode);
     if (sitting && !chair) {
@@ -237,6 +256,8 @@ async function start() {
     frames.forEach(button => button.setAttribute("aria-pressed", button.dataset.frame === next));
     if (partner) {
       deal = stageDeal(visible[0].person,partner.person,shadow);
+      timeline.max = deal.duration.toFixed(2);
+      if (Number.isFinite(at)) deal.seek(at);
       showDetail(dealDetail);
     } else {
       if (hands) showGesture(gesture);
@@ -267,7 +288,7 @@ async function start() {
     return cache.get(button);
   }
 
-  async function select(button, next = frame) {
+  async function select(button, next = frame, at = null) {
     const request = ++serial;
     const pitch = next === "deal" && pitches.find(p=>p.id===founder.value);
     if (pitch && !button) button = actors.find(b=>b.dataset.actor==="mark");
@@ -286,7 +307,7 @@ async function start() {
       lineup.hidden = !button;
       document.querySelector("h1").textContent = button?.textContent || "Meet the cast";
       actors.forEach(el => el.setAttribute("aria-pressed", el === button));
-      pose(next,partner);
+      pose(next,partner,at);
       size();
       status.textContent = "";
     } catch {
@@ -310,7 +331,8 @@ async function start() {
     const actor = actors.find(b => "#" + b.dataset.actor === location.hash);
     dealDetail = options.get("detail")==="grip" ? "grip" : "pair";
     founder.value = (pitches.find(p=>p.id===options.get("pitch")) || pitches[0])?.id || "";
-    return select(actor || (archive && !location.hash ? actors[0] : null), next);
+    const at = options.get("at")?.trim();
+    return select(actor || (archive && !location.hash ? actors[0] : null), next, at ? Number(at) : null);
   }
   // Opening an adjacent portrait in an existing tab only changes the
   // fragment. The browser does not reload the module in that case.
@@ -383,7 +405,8 @@ async function start() {
       if (deal) {
         if (deal.playing) {
           deal.advance(dt);
-          if (!deal.playing) syncReplay();
+          if (deal.playing) syncTime();
+          else { syncReplay(); linkView(); }
         }
       } else if (frame !== "hands") {
         if (mode === "talk" && word !== previousWord) person.sayWord(words[(word + index) % words.length], time);
