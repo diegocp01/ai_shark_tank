@@ -99,7 +99,19 @@ export function dressSoundstage(root, materials) {
     warm: light("#ffd093", 1.4),
     cool: light("#82ddef", 1.1),
   };
-  const picture = new THREE.MeshBasicMaterial({ map: skylineTexture(), color: "#99afc7" });
+  const picture = new THREE.MeshBasicMaterial({ map: skylineTexture() });
+  // Keep the last blue in the sky, but let lit windows and their reflections
+  // stay luminous through the smoked glass and the camera's defocus pass.
+  picture.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
+      vec3 bay=texture2D(map,vMapUv).rgb;
+      float luma=dot(bay,vec3(.2126,.7152,.0722));
+      float practical=smoothstep(.26,.91,bay.r)*smoothstep(.17,.68,bay.g);
+      vec3 pane=mix(bay,vec3(luma),.35)*vec3(.29,.352,.455)+vec3(.003,.005,.009);
+      float glint=smoothstep(.63,.967,min(bay.r,bay.g));
+      diffuseColor.rgb*=pane+practical*vec3(.49,.293,.123)+glint*vec3(2.34,1.74,1.19);
+    `);
+  };
   // The center window establishes dusk behind the panel. The returns leave
   // backlit walnut visible on both sides of the host desk.
   for (const [x, z, yaw, width] of [

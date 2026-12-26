@@ -374,7 +374,7 @@ export function createStudio({ mount, onFootfall }) {
       focusPass.uniforms.clip.value.x = camera.near;
       focusPass.enabled = mood !== "lobby" && !software;
       const tight = ["product", "founder-close", "shark-close", "shark-medium", "business", "notebook", "exchange", "ots", "handshake", "profile", "hallway"].includes(resolved);
-      focusPass.uniforms.lens.value.y = tight ? .009 : resolved === "panel" ? .0036 : .001;
+      focusPass.uniforms.lens.value.y = tight ? .0134 : resolved === "panel" ? .0036 : .001;
     }
     mount.dataset.shot = resolved;
     mount.dataset.action = insert ? coveragePlan.kind : "";
@@ -1142,6 +1142,8 @@ export function createStudio({ mount, onFootfall }) {
       renderer.setAnimationLoop(null);
       observer?.disconnect();
       portraitInsert?.remove();
+      for(const pass of composer?.passes??[]) pass.dispose();
+      composer?.dispose();
       renderer.dispose();
     },
   };

@@ -744,6 +744,76 @@ test('every scripted founder reaches the shared grip without stretching and rele
   }
 });
 
+test('focus isolates the subject from distant lights across cuts and odd frame sizes',async ({page})=>{
+  await prepare(page);
+  const result=await page.evaluate(async()=>{
+    const T=await import('three');
+    const {PortraitFocusPass}=await import('/js/studio/lens.js');
+    const renderer=new T.WebGLRenderer();
+    const camera=new T.PerspectiveCamera(45,1,.05,18);
+    const scene=new T.Scene();
+    const plane=new T.PlaneGeometry(1,1);
+    const backdrop=new T.Mesh(plane,new T.ShaderMaterial({
+      vertexShader:'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader:`void main() {
+        float grid=step(.5,fract(gl_FragCoord.x/6.));
+        gl_FragColor=vec4(0.,.1+.8*grid,.5,1.);
+      }`,
+    }));
+    backdrop.position.z=-6;
+    backdrop.scale.setScalar(30);
+    // A saturated red edge makes even a one-pixel fringe easy to detect.
+    const subject=new T.Mesh(plane,new T.MeshBasicMaterial({color:0xff0000}));
+    subject.position.set(-2,0,-2);
+    subject.scale.setScalar(4);
+    scene.add(subject,backdrop);
+    const source=new T.WebGLRenderTarget(1,1);
+    source.depthTexture=new T.DepthTexture(1,1);
+    const screen=new T.WebGLRenderTarget(1,1);
+    const focus=new PortraitFocusPass(camera);
+    const rows=[];
+    for(const [w,h] of [[640,356],[391,633]]) {
+      camera.aspect=w/h;
+      camera.updateProjectionMatrix();
+      source.setSize(w,h);
+      screen.setSize(w,h);
+      renderer.setRenderTarget(source);
+      renderer.render(scene,camera);
+      for(const close of [true,false]) {
+        focus.uniforms.focusMeters.value=close?2:6;
+        focus.uniforms.lens.value.y=close?.0134:.0036;
+        focus.render(renderer,screen,source);
+        const pixels=new Uint8Array(w*4);
+        renderer.readRenderTargetPixels(screen,0,h>>1,w,1,pixels);
+        const edge=Math.ceil(w/2);
+        const channel=(i,k)=>pixels[4*i+k]/255;
+        const stripe=Array.from({length:72},(_,i)=>channel(edge+i+10,1));
+        rows.push({w,close,contrast:Math.max(...stripe)-Math.min(...stripe),
+          red:channel(edge-2,0),leak:Math.max(...Array.from({length:12},(_,i)=>channel(edge+i,0))),
+          blue:channel(edge,2)});
+      }
+    }
+    focus.dispose();
+    source.dispose();
+    screen.dispose();
+    backdrop.material.dispose();
+    subject.material.dispose();
+    plane.dispose();
+    renderer.dispose();
+    return rows;
+  });
+  for(const frame of result) {
+    if(frame.close){
+      expect(frame.contrast,frame.w+' distant windows').toBeLessThan(.17);
+      expect(frame.leak,frame.w+' colour leaked from the foreground').toBeLessThan(.01);
+      expect(frame.blue).toBeGreaterThan(.47);
+      expect(frame.red).toBeGreaterThan(.94);
+    } else {
+      expect(frame.contrast,frame.w+' focus returns to the backdrop').toBeGreaterThan(.72);
+    }
+  }
+});
+
 test('a moving portrait keeps tapered hair and lashes finite before bloom', async ({page})=>{
   await prepare(page);
   const errors=[];
