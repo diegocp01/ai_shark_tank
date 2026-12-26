@@ -484,7 +484,7 @@ export async function fitUpperBody({ spine, limbs, materials, look, body, mic, a
   };
 }
 
-function handSkin(skin,look,other) {
+function handSkin(skin,look,other,own) {
   const complexion=skin.clone();
   complexion.vertexColors=true;
   complexion.roughness=.71;
@@ -498,7 +498,7 @@ function handSkin(skin,look,other) {
     shader.uniforms.lacquer={value:new THREE.Color(polish)};
     shader.uniforms.coating={value:natural?.24:.81};
     shader.uniforms.textureDepth={value:mature?1:.51};
-    shadeHand(shader,other);
+    shadeHand(shader,other,own);
     shader.vertexShader=`
       attribute vec3 _nail;
       attribute vec4 _joint;
@@ -524,10 +524,12 @@ function handSkin(skin,look,other) {
       diffuseColor.rgb*=mix(.55,1.,wrist);
       float dorsal=(1.-smoothstep(-4.,6.,handPoint.z))*smoothstep(-82.,-53.,handPoint.y)*wrist;
       float capillary=sin(.212*skinUv.x+.081*skinUv.y+2.34*mottling(skinUv*.067));
+      float tendon=exp(-pow(abs(sin(.174*handPoint.x-.024*handPoint.y+.73))*2.35,2.))*dorsal;
+      float pores=mottling(skinUv*1.43);
       float vein=exp(-capillary*capillary*13.)*dorsal*textureDepth;
       float freckle=smoothstep(.23,.46,mottling(skinUv*.35))*textureDepth;
       float lines=cos(skinUv.y*3.8+sin(skinUv.x*.57)+2.*flush)*fine;
-      diffuseColor.rgb*=1.+flush*vec3(.12,.19,.21)+.122*tone+.19*fine*grain;
+      diffuseColor.rgb*=1.+flush*vec3(.125,.198,.22)+.126*tone+.185*fine*grain+.116*textureDepth*tendon;
       diffuseColor.rgb*=1.-.18*freckle-vec3(.132,.038,.024)*vein+.031*lines*textureDepth;
       // Two independently tracked joint pads per finger. Filter their
       // shallow skin folds out as the camera pulls away.
@@ -562,7 +564,8 @@ function handSkin(skin,look,other) {
       #include <normal_fragment_maps>
       // Perturb the nail plate and fine knuckle creases in screen space.
       // Subpixel changes fade with distance to prevent moving highlights.
-      float height=(nail*(1.-.55*plate.x*plate.x)-.35*cuticle-.21*padFade*recess)*fine;
+      float height=(nail*(1.-.55*plate.x*plate.x)-.35*cuticle-.28*padFade*recess
+        +.081*pores+.083*textureDepth*lines)*fine + (.44*vein+.93*tendon)*textureDepth;
       vec3 tx=dFdx(vViewPosition),ty=dFdy(vViewPosition);
       vec3 u=cross(ty,normal), v=cross(normal,tx);
       float det=dot(tx,u);
@@ -574,6 +577,7 @@ function handSkin(skin,look,other) {
       float rimLight=1.-abs(dot(normal,normalize(vViewPosition)));
       outgoingLight+=diffuseColor.rgb*vec3(.136,.077,.056)*(1.-smoothstep(.14,.88,exposure))
         *(1.+.44*rimLight)*(1.-.75*nail);
+      outgoingLight*=mix(.79,1.,handShade);
       #include <opaque_fragment>
     `);
   };
@@ -581,7 +585,7 @@ function handSkin(skin,look,other) {
 }
 
 // The two patterns are immutable. Each actor gets their own skeleton,
-// joint scales, material and eight independent expression weights. Sharing
+// joint scales, material and independent expression weights. Sharing
 // the pattern lets the GPU keep just one copy of each hand's shape data.
 function handPattern(geometry) {
   if (geometry.userData.sharedPattern) return geometry;
@@ -633,7 +637,8 @@ export async function fitHands(palms, skin, look, stillNeeded) {
   for (const palm of palms) {
     const other=palms.find(part=>part!==palm);
     const contacts=Array.from({length:14},()=>new THREE.Vector3());
-    const complexion=handSkin(skin,look,contacts);
+    const own=Array.from({length:14},()=>new THREE.Vector3());
+    const complexion=handSkin(skin,look,contacts,own);
     const source = pieces.find(piece => piece.name === (palm.side > 0 ? "HandL" : "HandR"));
     if (!source) continue;
     const writer=(look.model==='mark'||look.portrait==='mark') && palm.side===-1;
@@ -657,6 +662,7 @@ export async function fitHands(palms, skin, look, stillNeeded) {
       const partner=palm.partner;
       const meeting=partner && hand.morphTargetInfluences[hand.morphTargetDictionary.handshake]>.24;
       readPalm(meeting?partner:other.hand,contacts);
+      readPalm(palm.hand,own);
     };
     palm.anatomical = hand;
   }

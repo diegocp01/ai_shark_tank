@@ -84,11 +84,20 @@ const distanceField = `
   }
 `;
 
-export function shadeHand(shader, points) {
+export function shadeHand(shader, points, own) {
   shader.uniforms.opposite = {value:points};
+  shader.uniforms.digits = {value:own};
   shader.vertexShader = distanceField + `
-    uniform vec3 opposite[14];
+    uniform vec3 opposite[14], digits[14];
     varying float handShade;
+    // Only a pad above the tangent plane can shade this point. In
+    // particular, a finger should not cast a shadow on its own nail.
+    float betweenFingers(vec3 p, vec3 n, vec3 a, vec3 b, float radius) {
+      vec3 axis=b-a;
+      vec3 delta=a-p+axis*clamp(dot(p-a,axis)/max(1.e-7,dot(axis,axis)),0.,1.);
+      float gap=max(length(delta),.00001);
+      return (1.-smoothstep(.85,2.6,gap/radius))*smoothstep(-.04,.72,dot(n,delta)/gap);
+    }
   ` + shader.vertexShader.replace('#include <project_vertex>',`
     #include <project_vertex>
     vec3 handPos=(modelMatrix*vec4(transformed,1.)).xyz;
@@ -104,7 +113,12 @@ export function shadeHand(shader, points) {
     // darkening on the back of the finger that faces the studio lights.
     vec3 outward=inverseTransformDirection(transformedNormal,viewMatrix);
     float side=dot(outward,normalize(opposite[1]-handPos+vec3(.00001)));
-    handShade=mix(.54,.26,smoothstep(-.69,.49,side))*(1.-shade)+shade;
+    float fold=0.;
+    for(int j=4;j<14;j+=2) {
+      fold=max(fold,betweenFingers(handPos,outward,digits[j],digits[j+1],j==4?.011:.0086));
+    }
+    handShade=mix(.51,.21,smoothstep(-.69,.49,side))*(1.-shade)+shade;
+    handShade*=1.-.46*fold;
   `);
 }
 

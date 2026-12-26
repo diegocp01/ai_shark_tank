@@ -94,6 +94,20 @@ export function articulateFingers(mesh, person, leading, bend, seat, talk, strok
   weights[poses.present]=accent*(1-measured);
 }
 
+// The signed correctives are differences between two grips, independent
+// of the normal pose mix. The web rides higher on a broad hand, while
+// the other person's palm length decides where the thumb must land.
+export function fitGrip(mesh, own, other, contact) {
+  const {morphTargetDictionary:poses,morphTargetInfluences:weights}=mesh;
+  if(poses.gripSpan==null) return;
+  const breadth=(own.x+own.z)*.5;
+  const edge=other ? (other.x+other.z)*.5 : 0;
+  const span=other ? lerp(other.y,edge,.37)-lerp(own.y,breadth,.75) : 0;
+  weights[poses.gripSpan]=contact*clamp(span/.185,-1,1);
+  weights[poses.gripPalm]=other ? contact*clamp((breadth-own.y)/.08,-1,1) : 0;
+  weights[poses.gripEdge]=other ? contact*clamp((edge-other.y)/.08,-1,1) : 0;
+}
+
 function standingPose(person,side) {
   const left=side===1;
   // Positions in the ribcage frame, so both hands follow the wearer while

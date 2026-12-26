@@ -708,7 +708,11 @@ test('every scripted founder reaches the shared grip without stretching and rele
       const joints=['shoulder','elbow','hand'].map(part=>byName('actor-'+part+'R'));
       const positions=joints.map(()=>new T.Vector3());
       let miss=0,stretch=0;
-      actor.setHandshake(true,mark);
+      const partner=new T.Group();
+      partner.name='actor-handR';
+      partner.scale.fromArray(buildFor({model:'daymond'}).hand);
+      actor.setHandshake(true,mark,{root:partner});
+      const corrections=()=>['gripSpan','gripPalm','gripEdge'].map(k=>targets[hand.morphTargetDictionary[k]]);
       for(let i=0;i<15;i++) {
         const t=.4+i/15;
         actor.update(1/15,t,i===0);
@@ -720,10 +724,10 @@ test('every scripted founder reaches the shared grip without stretching and rele
         stretch=Math.max(stretch,Math.abs(arm.distanceTo(elbow)-fit.arm),
           Math.abs(wrist.distanceTo(elbow)-fit.forearm));
       }
-      const clasp=targets[grip];
+      const clasp=targets[grip],adjusted=corrections();
       actor.setHandshake(false);
       actor.update(1/30,2,true);
-      results.push({name:pitch.founder.name,miss,stretch,clasp,release:targets[grip],
+      results.push({name:pitch.founder.name,miss,stretch,clasp,release:targets[grip],adjusted,reset:corrections(),
         beard:!role.look.beard || byName('Beard')?.morphTargetInfluences===byName('Sculpted head').morphTargetInfluences});
     }
     return results;
@@ -732,7 +736,10 @@ test('every scripted founder reaches the shared grip without stretching and rele
     expect(r.stretch,r.name+' arm length').toBeLessThan(1e-6);
     expect(r.miss,r.name+' hand stays at the grip').toBeLessThan(.001);
     expect(r.clasp,r.name+' closes the fingers').toBe(1);
+    expect(r.adjusted.every(w=>Math.abs(w)<=1),r.name+' grip corrections bounded').toBe(true);
+    expect(Math.max(...r.adjusted.map(Math.abs)),r.name+' accounts for partner width').toBeGreaterThan(.1);
     expect(r.release,r.name+' lets go').toBe(0);
+    expect(r.reset,r.name+' releases all finger corrections').toEqual([0,0,0]);
     expect(r.beard,r.name+' whiskers follow the mouth').toBe(true);
   }
 });

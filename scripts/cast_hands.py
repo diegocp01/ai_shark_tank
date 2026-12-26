@@ -160,25 +160,30 @@ def hand_patterns(source, side):
         # Fit the casting rig. Physical lengths and hand width are independent.
         return export(px,py,pz)
 
-    def handshake():
-        # The fingers wrap the hypothenar edge of a second palm. Give the
-        # index room above the other three and bring the thumb across the
-        # back of the receiving hand, clear of the web between the digits.
-        px, py, pz = curl_fingers(np.array([
-            [32.9, 31.1, 31.5, 22.6],  # distal, little through index
-            [53.7, 69.4, 67.7, 47.2],
-            [32.2, 46.9, 33.4, 16.7],
-        ]))
-        digits = [px, py, pz]
-        root = [26,30,16]
-        for turn, axis, pivot in [(50.5,2,[34,61,31]), (-28.5,2,root), (20.2,0,root), (2.7,1,root)]:
-            angle = np.deg2rad(turn) * thumb * ease(y,pivot[1]-11,pivot[1]+9)
-            c, s = np.cos(angle), np.sin(angle)
-            m, n = (axis+1)%3, (axis+2)%3
-            p, q = digits[m]-pivot[m], digits[n]-pivot[n]
-            digits[m] = pivot[m]+p*c-q*s
-            digits[n] = pivot[n]+p*s+q*c
-        digits[0] += 1.45*long*fingers
+    # Joint angles in degrees. First row: distal joints, little finger
+    # through index. Then the middle row of hinges and the four knuckles.
+    # The base pose seats the finger pads against an equal-sized hand.
+    clasp = np.array([[33.8,28.7,30.9,24.5], [53.5,80,73.6,50.6], [32.6,42.9,32.6,20.8]])
+    opposition = [49.1,23.8,-34.6, -5.5,50.4,3.4]
+
+    def handshake(angles=clasp, turns=opposition):
+        digits = list(curl_fingers(angles))
+        # Bend the thumb, rotate the nail out, then bring the metacarpal
+        # across the other hand. Leave room at the web near its root.
+        for pivot, weight, bend in (
+            ([35,61,28], thumb*ease(y,50,70), turns[:3]),
+            ([26,30,16], thumb*ease(y,27,47), turns[3:]),
+        ):
+            for axis, turn in zip((2,0,1), bend):
+                angle = np.deg2rad(turn)*weight
+                c, s = np.cos(angle), np.sin(angle)
+                m, n = (axis+1)%3, (axis+2)%3
+                p, q = digits[m]-pivot[m], digits[n]-pivot[n]
+                digits[m] = pivot[m]+p*c-q*s
+                digits[n] = pivot[n]+p*s+q*c
+        # Gather the index and middle fingers around the far edge.
+        gather = np.array([2.25,1.45,-.15,-5.45]) @ weights
+        digits[0] += gather*long*fingers
         return export(*digits)
     rest = pose([.102,.061,.047,.023])
     relaxed = pose([.54,.46,.365,.26])
@@ -217,4 +222,15 @@ def hand_patterns(source, side):
         # The palm rests across a curved thigh. The index finger drapes
         # down its inside face while the little finger rests on the crown.
         shapes["support"] = pose([.188, .218, .386, .716])
+        # Signed, additive correctives for the right hand. Take a central
+        # difference between opposite grips so neither hand needs a new
+        # mesh or a new set of poses for every partner. The wrist stays put.
+        span = np.array([[-.26,-.52,-.06,-.05], [-1.78,-3.68,-.35,-.18], [-.92,-1.51,-.16,-.12]])
+        palm = np.array([[.51,.45,.26,-.15], [3.5,3.18,1.49,-.59], [1.81,1.31,.69,-.4]])
+        edge = np.array([[-.1,-.18,-.34,-.47], [-.68,-1.29,-1.99,-1.82], [-.35,-.53,-.92,-1.22]])
+        wide = [33.9,22.2,-30.7, -13.2,59.6,10.6]
+        narrow = [59.1,24.4,-31.8, 4.1,41.4,-4.5]
+        shapes["gripSpan"] = (handshake(clasp+span,wide), handshake(clasp-span,narrow))
+        shapes["gripPalm"] = (handshake(clasp+palm), handshake(clasp-palm))
+        shapes["gripEdge"] = (handshake(clasp+edge), handshake(clasp-edge))
     return rest, faces, tint, nail, ridges, shapes

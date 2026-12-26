@@ -200,6 +200,18 @@ hands = np.load(ROOT / "assets/kevin/source/anatomical_hands_cc0.npz")
 for side, letter in ((1, "l"), (-1, "r")):
     rest, faces, tint, nail, ridges, poses = hand_patterns(hands, side)
     base_normal = normals(rest, faces)
+
+    def hand_target(pose):
+        if isinstance(pose, tuple):
+            plus, minus = pose
+            displacement = (plus - minus)*.5
+            normal = (normals(plus, faces) - normals(minus, faces))*.5
+        else:
+            displacement = pose - rest
+            normal = normals(pose, faces) - base_normal
+        return {"POSITION": store(displacement, "VEC3", 5126, True),
+                "NORMAL": store(normal, "VEC3", 5126)}
+
     name = "Hand" + letter.upper()
     prim = {"attributes": {"POSITION": store(rest, "VEC3", 5126, True),
                            "NORMAL": store(base_normal, "VEC3", 5126),
@@ -207,9 +219,7 @@ for side, letter in ((1, "l"), (-1, "r")):
                            "_JOINT": store(ridges, "VEC4", 5126),
                            "COLOR_0": store(tint, "VEC3", 5126)},
             "indices": store(faces, "SCALAR", 5123),
-            "targets": [{"POSITION": store(pose - rest, "VEC3", 5126, True),
-                         "NORMAL": store(normals(pose, faces) - base_normal, "VEC3", 5126)}
-                        for pose in poses.values()]}
+            "targets": [hand_target(pose) for pose in poses.values()]}
     out["nodes"][0]["children"].append(len(out["nodes"]))
     out["nodes"].append({"name": name, "mesh": len(out["meshes"])})
     out["meshes"].append({"name": name, "primitives": [prim], "weights": [0]*len(poses),

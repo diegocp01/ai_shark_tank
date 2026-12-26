@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { articulateFingers, gestureRig, leadingSide } from './gesture.js';
+import { articulateFingers, fitGrip, gestureRig, leadingSide } from './gesture.js';
 import { articulationAt, mouthCues, phrasing } from './delivery.js';
 import { performanceAt } from './acting.js';
 import { detailControl } from './detail.js';
@@ -1041,8 +1041,10 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
     },
     setHandshake(on, contact = null, partner = null) {
       state.handshake = on ? 1 : 0;
-      palms.find(p=>p.side<0).partner=on ? partner?.root.getObjectByName('actor-handR') : null;
-      if (on) state.contact = contact?.clone() || null;
+      if (on) {
+        palms.find(p=>p.side<0).partner=partner?.root.getObjectByName('actor-handR');
+        state.contact=contact?.clone() || null;
+      }
     },
     setLookTarget(vector) {
       if (!vector) {
@@ -1331,6 +1333,10 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
           const bend = THREE.MathUtils.clamp(ease,0,1);
           articulateFingers(palm.anatomical,person,leading,bend,seatBlend,talking,
             leading?gesture:gestureL,state.precise,state.question,contact,fingers?.support);
+          if (palm.side<0) {
+            if (!state.handshake && !contact) palm.partner=null;
+            fitGrip(palm.anatomical,palm.hand.scale,palm.partner?.scale,contact);
+          }
           if(fingers?.hold) {
             const {morphTargetInfluences:weights,morphTargetDictionary:poses}=palm.anatomical;
             const w=THREE.MathUtils.smoothstep(fingers.hold,.17,.98);
