@@ -1,0 +1,343 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { SHARK_PROFILES } from '../../src/lib/sharkProfiles.js';
+import { POSES } from '../../public/js/studio/character.js';
+import {
+  SEAT, STAND_FORWARD, buildFor, chairRise, fitLeg, fitSkirt, restingPose, risingLegs, seatedLegs, standingHeight, standingLegs,
+} from '../../public/js/studio/body.js';
+import { stridePose, entranceAction, planWalk } from '../../public/js/studio/performance.js';
+import { loungeChair } from '../../public/js/studio/set.js';
+
+const cast = SHARK_PROFILES.map(({look},index) => ({
+  name: look.model || look.portrait, body: buildFor(look,index+1),
+}));
+
+function foot(body, angles, height) {
+  const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles.hip, 'YXZ'));
+  const point = new THREE.Vector3(0,-.42*body.leg,0).applyQuaternion(rotation);
+  point.y += height-.04;
+  rotation.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles.knee)));
+  point.add(new THREE.Vector3(0,-.41*body.leg,0).applyQuaternion(rotation));
+  rotation.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles.ankle)));
+  return {point, up:new THREE.Vector3(0,1,0).applyQuaternion(rotation)};
+}
+
+test('independent builds keep both shoes planted, except the upper crossed leg', () => {
+  const soles = new Set(), shapes = new Set(), hands = new Set();
+  for (const {name,body} of cast) {
+    soles.add(standingHeight(body));
+    shapes.add([body.girth,body.width,body.taper,body.slope].join());
+    hands.add(body.hand.join());
+    const seat = POSES[restingPose[name]];
+    for (const side of [-1,1]) {
+      const rest = foot(body, standingLegs(body,side), standingHeight(body));
+      assert.ok(Math.abs(rest.point.y-body.ankle)<.0001, name+' sole height');
+      assert.ok(Math.abs(rest.point.z-body.step*side)<.0001, name+' stride');
+      assert.ok(Math.abs(rest.point.x+body.shift-body.stance*.83*body.leg*side)<.0001, name+' support');
+      assert.ok(rest.up.y>.99999, name+' level shoe');
+      const hip = side>0 ? seat.hipL : seat.hipR;
+      const onChair = foot(body, seatedLegs(body,side,hip,seat.pelvisY), seat.pelvisY);
+      if (seat===POSES.sitCrossLegs && side>0) {
+        assert.ok(onChair.point.y>body.ankle+.09, name+' crossed shoe clears the floor');
+      } else {
+        assert.ok(Math.abs(onChair.point.y-body.ankle)<.0001, name+' foot at rest');
+        assert.ok(onChair.up.y>.9999, name+' seated shoe');
+      }
+    }
+  }
+  for (const group of [soles,shapes,hands]) assert.equal(group.size,5);
+});
+
+test('when rising, feet settle before the hips lift and stay planted through the handshake', () => {
+  for (const {name,body} of cast) {
+    const seat = {...POSES[restingPose[name]]};
+    for (const side of [-1,1]) {
+      const suffix=side>0?'L':'R';
+      const leg=seatedLegs(body,side,seat['hip'+suffix],seat.pelvisY);
+      seat['hip'+suffix]=leg.hip;
+      seat['knee'+suffix]=leg.knee;
+      seat['foot'+suffix]=leg.ankle;
+      const start=foot(body,leg,seat.pelvisY).point;
+      start.z-=SEAT.inset;
+      const end=foot(body,standingLegs(body,side),standingHeight(body)).point;
+      end.z+=STAND_FORWARD;
+      end.x+=body.shift;
+      let previous=start;
+      for(let frame=0;frame<=150;frame++) {
+        const rise=chairRise(frame/150);
+        const height=THREE.MathUtils.lerp(seat.pelvisY,standingHeight(body),rise.lift);
+        const angles=risingLegs(body,side,seat,rise);
+        const {point,up}=foot(body,angles,height);
+        point.x+=body.shift*rise.lift;
+        point.z+=rise.forward-SEAT.inset*(1-rise.lift);
+        assert.ok(point.y>=body.ankle-.0001,name+' above floor');
+        assert.ok(point.distanceTo(previous)<.025,name+' smooth transfer');
+        if(frame===0) assert.ok(start.distanceTo(point)<.0001,name+' initial pose');
+        if(rise.lift>0) {
+          assert.ok(up.y>.99999,name+' sole angle');
+          assert.ok(end.distanceTo(point)<.0001,name+' sliding shoe');
+        }
+        previous=point;
+      }
+    }
+  }
+});
+
+test('the skirt bears on the seat, follows the crossed knee and clears the chair as the actor stands', () => {
+  const body = cast.find(actor=>actor.name==='lori').body;
+  const pelvis=new THREE.Group(), limbs={};
+  const seat={...POSES.sitCrossLegs};
+  for(const [side,suffix] of [[1,'L'],[-1,'R']]) {
+    const hip=new THREE.Group();
+    hip.position.set(side*body.hip,-.04,0);
+    limbs['hip'+suffix]=hip;
+    pelvis.add(hip);
+    const angles=seatedLegs(body,side,seat['hip'+suffix],seat.pelvisY);
+    seat['hip'+suffix]=angles.hip;
+    seat['knee'+suffix]=angles.knee;
+    seat['foot'+suffix]=angles.ankle;
+  }
+  const fit=fitSkirt(pelvis,limbs,{trousers:new THREE.MeshStandardMaterial()},body);
+  const skirt=pelvis.getObjectByName('Pencil skirt').geometry;
+  const {position,normal}=skirt.attributes;
+  const prev=position.array.slice();
+  let slip=0, touching=0, depth=0;
+  for (let frame=0;frame<=90;frame++) {
+    const rise=chairRise(frame/90);
+    pelvis.position.y=THREE.MathUtils.lerp(seat.pelvisY,standingHeight(body),rise.lift);
+    for(const [side,suffix] of [[1,'L'],[-1,'R']]) {
+      limbs['hip'+suffix].rotation.set(...risingLegs(body,side,seat,rise).hip,'YXZ');
+    }
+    fit(rise.forward);
+    for(let i=0;i<position.count;i++) {
+      const y=position.getY(i)+pelvis.position.y;
+      const z=position.getZ(i)+rise.forward;
+      if(z<.233) {
+        depth=Math.max(depth,SEAT.cushion-y);
+        if(!frame && Math.abs(y-SEAT.cushion)<.006) touching++;
+      }
+    }
+    if(frame) for(let i=0;i<prev.length;i++) {
+      slip=Math.max(slip,Math.abs(prev[i]-position.array[i]));
+    }
+    prev.set(position.array);
+    assert.ok(normal.array.every(Number.isFinite));
+  }
+  assert.ok(slip<.028,'hem motion through the crossed-leg release');
+  assert.ok(depth<.006,'cloth stays on the cushion');
+  assert.ok(touching>position.count*.08,'seated fabric meets the cushion');
+});
+
+test('tailored trouser panels meet continuously from front waist to back waist through each change in pose', () => {
+  const material=new THREE.MeshStandardMaterial();
+  for(const {name,body} of cast) {
+    if(name==='lori') continue;
+    const pelvis=new THREE.Group();
+    const seat={...POSES[restingPose[name]]};
+    const panels=[1,-1].map(side=>{
+      const hip=new THREE.Group();
+      pelvis.add(hip);
+      hip.position.set(side*body.hip,-.04,0);
+      const label=side>0?'L':'R';
+      const from=seatedLegs(body,side,seat['hip'+label],seat.pelvisY);
+      seat['hip'+label]=from.hip;
+      seat['knee'+label]=from.knee;
+      seat['foot'+label]=from.ankle;
+      const leg=fitLeg(hip,{trousers:material,sole:material,shoe:material},side,body);
+      const cloth=hip.getObjectByName('Pressed trousers');
+      return rise=>{
+        const pose=risingLegs(body,side,seat,rise);
+        hip.rotation.set(...pose.hip,'YXZ');
+        leg.knee.rotation.set(...pose.knee);
+        leg.flex(1-rise.lift);
+        const {position}=cloth.geometry.attributes;
+        const points=[];
+        // The inside third of each 48-segment loop is the sewn edge.
+        for(let i=28;i<=44;i++) {
+          const point=new THREE.Vector3().fromBufferAttribute(position,side>0?i:48-i);
+          points.push(cloth.localToWorld(point));
+        }
+        return points;
+      };
+    });
+    for(const time of [0,.16,.36,.49,.68,.88,1]) {
+      const rise=chairRise(time);
+      pelvis.position.y=THREE.MathUtils.lerp(seat.pelvisY,standingHeight(body),rise.lift);
+      const [left,right]=panels.map(fit=>fit(rise));
+      for(let i=0;i<left.length;i++) {
+        assert.ok(left[i].distanceTo(right[i])<.00001,name+' open inseam at '+time);
+      }
+    }
+  }
+});
+
+test('the knee stays flexed at transfer between stance and swing for all five leg lengths', () => {
+  const idle = entranceAction(0,'stride');
+  for (const {body,name} of cast) {
+    let previous = stridePose(0,1,idle);
+    for (let i=1;i<=120;i++) {
+      const next = stridePose(1.4*i/(60*body.leg),1,idle);
+      for (const foot of ['left','right']) {
+        assert.ok(next[foot].knee>.1,name+' knee lock');
+        assert.ok(Math.abs(previous[foot].knee-next[foot].knee)<.22,name+' knee jump');
+      }
+      previous = next;
+    }
+  }
+});
+
+test('walking to a mark, turning to either outer seat and exiting end on the actual standing pose', () => {
+  const up=new THREE.Vector3(0,1,0);
+  const bodies=[
+    buildFor({faceShape:'broad',top:'open-collar'},344),
+    buildFor({faceShape:'oval',top:'blazer'},807),
+  ];
+  for(const body of bodies) for(const [length,yaw,duration] of [
+    [6,0,4.25],[3.88,Math.PI/6,3.1],[3.88,-Math.PI/6,3.1],[8.3,Math.PI,6.11],
+  ]) {
+    const walk=planWalk(body,length,yaw);
+    const previous={};
+    let slide=0,jump=0,steps=0;
+    const frames=Math.ceil(duration*60);
+    for(let i=0;i<=frames;i++) {
+      const pose=walk(i/frames);
+      assert.ok(pose.step>=steps && pose.step<=steps+1);
+      steps=pose.step;
+      let low=Infinity;
+      for(const side of [-1,1]) {
+        const angles=side>0?pose.left:pose.right;
+        const {point}=foot(body,angles,pose.y);
+        point.x+=side*body.hip+pose.shift;
+        point.applyAxisAngle(up,pose.yaw);
+        point.z+=pose.fraction*length;
+        low=Math.min(low,point.y);
+        const before=previous[side];
+        if(before) {
+          if(Math.max(before.point.y,point.y)<body.ankle+.000001) slide=Math.max(slide,before.point.distanceTo(point));
+          for(const joint of ['hip','knee','ankle']) {
+            const rotation=a=>new THREE.Quaternion().setFromEuler(new THREE.Euler(...a[joint],joint==='hip'?'YXZ':'XYZ'));
+            jump=Math.max(jump,rotation(angles).angleTo(rotation(before.angles)));
+          }
+        }
+        if(i===0||i===frames) {
+          const end=foot(body,standingLegs(body,side),standingHeight(body)).point;
+          end.x+=side*body.hip+body.shift;
+          if(i===0)end.applyAxisAngle(up,-yaw);
+          else end.z+=length;
+          assert.ok(point.distanceTo(end)<.00001,'mismatch at rest');
+        }
+        previous[side]={point,angles};
+      }
+      assert.ok(Math.abs(low-body.ankle)<.0001,'at least one foot on floor');
+    }
+    assert.ok(steps>=6);
+    assert.ok(slide<.0001,'slide in metres '+slide);
+    assert.ok(jump<.2,'angular change in radians '+jump);
+  }
+});
+
+test('the leather pads match the pose heights and carry contact weights over a closed surface', () => {
+  const material = new THREE.MeshStandardMaterial();
+  const finish = Object.fromEntries(['leather','walnut','piping','thread','base','chrome'].map(k => [k,material]));
+  const chair = loungeChair(finish);
+  const pads = chair.children.filter(mesh => mesh.geometry?.attributes.welting);
+  assert.equal(pads.length,3);
+  assert.equal(chair.userData.contacts.length,12);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const pad of pads) {
+    const arm = pad.name === 'Armrest pad';
+    const {attributes:{position, normal, welting, uv}, index} = pad.geometry;
+    const top = pad.position.y + position.getY(0);
+    assert.ok(Math.abs(top - (arm ? SEAT.arm : SEAT.cushion)) < .0025);
+    assert.ok(normal.getY(0) > .99);
+    assert.ok(welting.getZ(0) > .001 && welting.getZ(0) < .007);
+    assert.equal(welting.getZ(position.count-1),0);
+    for (const field of [position,normal,welting,uv]) {
+      assert.equal(field.count,position.count);
+      assert.ok(field.array.every(Number.isFinite));
+    }
+    const edges = new Map();
+    for (let i=0;i<index.count;i+=3) {
+      const tri = [index.getX(i), index.getX(i+1), index.getX(i+2)];
+      a.fromBufferAttribute(position,tri[0]);
+      b.fromBufferAttribute(position,tri[1]).sub(a);
+      c.fromBufferAttribute(position,tri[2]).sub(a);
+      assert.ok(b.cross(c).length() > 1e-10,'collapsed cushion triangle');
+      for (let k=0;k<3;k++) {
+        const p=tri[k],q=tri[(k+1)%3];
+        const key=Math.min(p,q)*position.count+Math.max(p,q);
+        edges.set(key,(edges.get(key)||0)+(p<q?1:-1));
+      }
+    }
+    for (const balance of edges.values()) assert.equal(balance,0,'unmatched cushion edge');
+    assert.equal(position.count - edges.size + index.count/3, 2);
+  }
+});
+
+test('the generated hands have closed fingers and a single open loop inside each sleeve', async () => {
+  const bytes = await readFile(new URL('../../public/models/cast/tailored.glb',import.meta.url));
+  const {scene} = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+  const wool = scene.getObjectByName('Wool').geometry;
+  assert.ok(wool.attributes.skinIndex && wool.attributes.skinWeight);
+  for (const side of ['L','R']) {
+    const mesh = scene.getObjectByName('Hand'+side);
+    const {attributes, index, morphAttributes} = mesh.geometry;
+    const count = attributes.position.count;
+    assert.ok(count>6000);
+    assert.equal(attributes._nail.count,count);
+    assert.equal(attributes._joint.count,count);
+    assert.equal(attributes._joint.itemSize,4);
+    assert.ok(attributes._joint.array.every(Number.isFinite));
+    const targets = ['relax','grip','indicate','handshake','steeple','pinch','present'];
+    if(side==='R') targets.push('support');
+    assert.deepEqual(Object.keys(mesh.morphTargetDictionary), targets);
+    assert.equal(morphAttributes.normal.length,targets.length);
+    for (const pose of [...morphAttributes.position,...morphAttributes.normal]) {
+      assert.equal(pose.count,count);
+      assert.ok(pose.array.every(Number.isFinite));
+    }
+    const edges = new Map();
+    for (let i=0;i<index.count;i+=3) {
+      for (let k=0;k<3;k++) {
+        const a = index.getX(i+k), b = index.getX(i+(k+1)%3);
+        assert.notEqual(a,b);
+        const id = Math.min(a,b)*count+Math.max(a,b);
+        edges.set(id,(edges.get(id)||0)+1);
+      }
+    }
+    const loop = new Map();
+    for (const [key,uses] of edges) {
+      assert.ok(uses<=2,'non-manifold edge');
+      if (uses===2) continue;
+      const a = Math.floor(key/count), b = key%count;
+      assert.ok(attributes.position.getY(a)>.04 && attributes.position.getY(b)>.04,'hole outside cuff');
+      for (const [u,v] of [[a,b],[b,a]]) {
+        if (!loop.has(u)) loop.set(u,[]);
+        loop.get(u).push(v);
+      }
+    }
+    assert.ok(loop.size>=12);
+    const visited = new Set();
+    let id = loop.keys().next().value;
+    while (id!==undefined) {
+      visited.add(id);
+      assert.equal(loop.get(id).length,2);
+      id = loop.get(id).find(other=>!visited.has(other));
+    }
+    assert.equal(visited.size,loop.size);
+    // The wrist is stable across the grip, but the distal pads really move.
+    for (const [i, shape] of morphAttributes.position.entries()) {
+      let travel = 0;
+      for (let i=0;i<count;i++) {
+        const delta = Math.hypot(shape.getX(i),shape.getY(i),shape.getZ(i));
+        if (attributes.position.getY(i)>.015) assert.ok(delta<.00001);
+        else travel = Math.max(travel,delta);
+      }
+      // The fingertips stay close to extension while touching each other.
+      assert.ok(travel>(targets[i]==='steeple' ? .017 : .02), targets[i]+' fingertip motion');
+    }
+  }
+});

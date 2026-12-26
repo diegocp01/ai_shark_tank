@@ -242,61 +242,92 @@ export function surfaceTexture(kind = "leather") {
 }
 
 export function rugTexture() {
-  const [canvas, context] = makeCanvas(1024, 720);
-  context.fillStyle = "#6a1a1f";
-  context.fillRect(0, 0, 1024, 720);
-  const border = (inset, color, width) => {
-    context.strokeStyle = color;
-    context.lineWidth = width;
-    context.strokeRect(inset, inset, 1024 - inset * 2, 720 - inset * 2);
-  };
-  border(18, "#1f2c4d", 34);
-  border(48, "#d6a45a", 6);
-  border(70, "#2b3d66", 14);
-  border(92, "#d6a45a", 3);
+  const [canvas, c] = makeCanvas(1024, 720);
   const random = seeded(11);
-
-  for (let index = 0; index < 900; index += 1) {
-    context.fillStyle = `rgba(${random() > 0.5 ? "255,220,160" : "20,10,20"},${0.05 + random() * 0.06})`;
-    context.fillRect(110 + random() * 804, 110 + random() * 500, 4 + random() * 10, 2);
+  const gold = "#c99e67", ochre = "#b98154", blue = "#29334a", jade = "#578080";
+  const ivory = "#e5ca9d", rust = "#984e3c", wine = "#6f3031", ink = "#311d22";
+  // Alternating guard stripes, a double floral meander and a lobed medallion.
+  // Keep the details in the weave rather than adding geometry under the feet.
+  for (const [gap, dye] of [[0,ink],[4,gold],[6,wine],[15,ochre],[18,blue],
+    [73,ochre],[76,wine],[86,ivory],[89,blue],[96,gold],[98,rust],[101,wine]]) {
+    c.fillStyle = dye;
+    c.fillRect(gap,gap,1024-2*gap,720-2*gap);
   }
-
-  const medallion = (x, y, size) => {
-    context.save();
-    context.translate(x, y);
-    context.rotate(Math.PI / 4);
-    context.fillStyle = "#8c2b2c";
-    context.strokeStyle = "#d6a45a";
-    context.lineWidth = 6;
-    context.fillRect(-size, -size, size * 2, size * 2);
-    context.strokeRect(-size, -size, size * 2, size * 2);
-    context.fillStyle = "#1f2c4d";
-    context.fillRect(-size * 0.55, -size * 0.55, size * 1.1, size * 1.1);
-    context.fillStyle = "#d6a45a";
-    context.fillRect(-size * 0.18, -size * 0.18, size * 0.36, size * 0.36);
-    context.restore();
-  };
-  medallion(512, 360, 110);
-
-  for (const [x, y] of [[200, 200], [824, 200], [200, 520], [824, 520]]) {
-    medallion(x, y, 34);
+  function flower(x,y,r,base,petal,eye,count=8) {
+    c.save();
+    c.translate(x,y);
+    c.scale(r,r);
+    c.beginPath();
+    for(let j=0;j<4*count;j++){
+      const a=(Math.PI/2)*j/count;
+      const d=[1,.75,.59,.75][j%4];
+      c.lineTo(d*Math.cos(a),d*Math.sin(a));
+    }
+    c.closePath();
+    c.fillStyle=base;c.fill();c.lineWidth=.064;c.strokeStyle=eye;c.stroke();
+    c.fillStyle=petal;
+    c.beginPath();
+    for(let k=0;k<count;k++){
+      c.moveTo(.67,0);
+      c.ellipse(.45,0,.22,.115,0,0,Math.PI*2);
+      c.rotate(Math.PI*2/count);
+    }
+    c.fill();
+    c.fillStyle=eye;
+    c.beginPath();c.arc(0,0,.205,0,Math.PI*2);c.fill();
+    c.restore();
   }
-
-  // Warp and weft continue through the borders, stitching the whole pattern
-  // into one textile. Tiny stepped rosettes fill the field around the mark.
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 9; col++) {
-      const x = 141 + col*92 + (row%2)*18, y = 137 + row*105;
-      if (Math.abs(x-512)+Math.abs(y-360)<200) continue;
-      polygon(context,[[x-8,y],[x,y-11],[x+8,y],[x,y+11]],'#ab6960');
-      context.fillStyle='#dfba85';context.fillRect(x-2,y-2,4,4);
+  function vine(x,y,len,angle,n) {
+    c.save();c.translate(x,y);c.rotate(angle);
+    const d=len/n;
+    for(let i=0;i<n;i++) {
+      const s=i%2?1:-1;
+      c.strokeStyle=ochre;c.lineWidth=2.4;
+      c.beginPath();c.moveTo(0,0);
+      c.bezierCurveTo(d*.35,s*26,d*.65,s*26,d,0);c.stroke();
+      polygon(c,[[d*.36,0],[d*.5,-s*18],[d*.64,0],[d*.5,s*9]],jade);
+      flower(0,0,18,i%2?rust:ochre,i%2?gold:wine,ivory);
+      c.translate(d,0);
+    }
+    c.restore();
+  }
+  for(const y of [46,674]) vine(46,y,932,0,18);
+  for(const x of [46,978]) vine(x,46,628,Math.PI/2,12);
+  for (let i=0;i<106;i++) for (const y of [10,81,639,710]) {
+    c.fillStyle=gold;c.fillRect(i*9.6+6,y,4,2);
+  }
+  for (let j=0;j<74;j++) for (const x of [10,81,943,1014]) {
+    c.fillStyle=gold;c.fillRect(x,j*9.6+6,2,4);
+  }
+  for (let row=-5;row<=5;row++) for (let col=-8;col<=8;col++) {
+    const x=512+col*46, y=360+row*45;
+    const alt=(row+col)%2;
+    flower(x,y,alt?8:16,alt?rust:blue,alt?gold:jade,alt?ochre:gold,alt?4:8);
+    if(row===5 || col===8)continue;
+    for (const s of [1,-1]) {
+      c.strokeStyle=rust;c.lineWidth=2;
+      c.beginPath();c.moveTo(x,y+22.5*(1-s));
+      c.bezierCurveTo(x+27,y+24,x+16,y+19,x+46,y+22.5*(1+s));c.stroke();
     }
   }
-  for(let i=0;i<1024;i+=2) {
-    context.fillStyle=i%4 ? 'rgba(255,216,171,.05)' : 'rgba(27,17,20,.14)';
-    context.fillRect(i,0,1,720);
+  for(const [x,y] of [[181,183],[843,183],[181,537],[843,537]]){
+    flower(x,y,80,blue,jade,ochre,12);flower(x,y,33,rust,ivory,ochre);
   }
-  for(let i=0;i<720;i+=3) {context.fillStyle='rgba(246,217,178,.08)';context.fillRect(0,i,1024,1);}
+  c.translate(512,360);
+  c.scale(1.4,1);
+  flower(0,0,233,blue,rust,gold,24);
+  flower(0,0,146,jade,blue,ivory,16);
+  flower(0,0,93,wine,gold,ochre,12);
+  flower(0,0,42,blue,ivory,gold);
+  c.resetTransform();
+  for(let y=0;y<720;y+=2) {
+    c.fillStyle=y%4?"#ffe4b91c":"#2e151831";
+    c.fillRect(0,y,1024,1);
+  }
+  for(let x=0;x<1024;x+=2){
+    c.fillStyle=random()>.4?"#ffdeaa1b":"#2f191b47";
+    c.fillRect(x,0,1,720);
+  }
   return toTexture(canvas);
 }
 
@@ -356,74 +387,9 @@ export function leatherTexture() {
 }
 
 export function skylineTexture() {
-  const [canvas, ctx] = makeCanvas(1536, 640);
-  const random = seeded(1927);
-  const sky = ctx.createLinearGradient(0,0,0,640);
-  sky.addColorStop(0,'#233b56'); sky.addColorStop(0.42,'#577488');
-  sky.addColorStop(0.68,'#bf9183'); sky.addColorStop(1,'#283e4b');
-  ctx.fillStyle = sky; ctx.fillRect(0,0,1536,640);
-  // Broad, irregular bands of cloud soften the bright horizon.
-  for (let i=0; i<64; i++) {
-    const x=random()*1536,y=40+random()*318,w=90+random()*270,h=12+random()*24;
-    ctx.save(); ctx.translate(x,y); ctx.scale(w,h);
-    const cloud=ctx.createRadialGradient(0,0,0,0,0,1);
-    cloud.addColorStop(0,'rgba(248,190,167,.055)'); cloud.addColorStop(1,'rgba(244,170,165,0)');
-    ctx.fillStyle=cloud; ctx.fillRect(-1,-1,2,2); ctx.restore();
-  }
-  const waterline=486;
-  for(let tier=0;tier<3;tier++) {
-    let x=-10;
-    while(x<1536) {
-      const w=Math.floor(8+random()*23+tier*6);
-      const h=24+random()*61+tier*9+Math.pow(random(),4)*144 + 45*Math.pow(Math.cos(x / 1536 * 7.5),4);
-      const y=waterline-h;
-      const colors=[['#718089','#798994'],['#445969','#506476'],['#2c4253','#374d5a']][tier];
-      ctx.fillStyle=colors[0]; ctx.fillRect(x,y,w,h);
-      ctx.fillStyle=colors[1]; ctx.fillRect(x+w*0.67,y,w*0.33,h);
-      if(random()>0.4) {
-        const capH=6+random()*14;
-        ctx.fillRect(x+w*0.18,y-capH,w*.58,capH);
-        if(random()>0.6) ctx.fillRect(x+w*0.48,y-capH-18,1.5,18);
-      }
-      for(let wy=y+5; wy<waterline-4; wy+=7+tier) {
-        for(let wx=x+3;wx<x+w-3;wx+=5+tier*2) {
-          if(random()<0.38) {
-            ctx.fillStyle=random()>0.61?'rgba(255,211,150,.78)':'rgba(184,218,231,.39)';
-            ctx.fillRect(wx,wy,1.1+tier*.5,1.2+tier*.15);
-          }
-        }
-      }
-      x+=w+random()*6;
-    }
-  }
-  // The suspension bridge's cables and piers give the panoramic backing a
-  // recognizable human scale behind a shoulder shot.
-  ctx.strokeStyle='#273d4e';ctx.fillStyle='#334855';
-  const deck=449;
-  ctx.fillRect(760,deck,770,4);
-  const towers=[908,1240];
-  for (const x of towers) {
-    for (const shift of [-3,4]) ctx.fillRect(x+shift,377,3,waterline-377);
-    ctx.fillRect(x-4,380,13,4);ctx.fillRect(x-4,393,13,3);
-  }
-  for (const [l,r] of [[576,908],[908,1240],[1240,1572]]) {
-    ctx.lineWidth=1.4; ctx.beginPath();
-    ctx.moveTo(l,378);ctx.quadraticCurveTo((l+r)/2,504,r,378);ctx.stroke();
-    ctx.lineWidth=0.7;
-    for(let x=l+12;x<r;x+=12){
-      const u=(x-l)/(r-l),y=378+252*u*(1-u);
-      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,deck);ctx.stroke();
-    }
-  }
-  const river=ctx.createLinearGradient(0,waterline,0,640);
-  river.addColorStop(0,'#5a6e78'); river.addColorStop(1,'#213b4b');
-  ctx.fillStyle=river;ctx.fillRect(0,waterline,1536,640-waterline);
-  for(let i=0;i<4300;i++){
-    const y=random()*(640-waterline), x=random()*1536;
-    ctx.fillStyle=random()>.86?'rgba(239,186,130,.31)':'rgba(177,209,214,.13)';
-    ctx.fillRect(x,waterline+y,2+random()*(3+y*0.08),0.6+random());
-  }
-  return toTexture(canvas);
+  const map = new THREE.TextureLoader().load("/waterfront.jpg");
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
 }
 
 export function marbleTexture() {
@@ -453,21 +419,26 @@ export function marbleTexture() {
 }
 
 export function signTexture() {
-  const [canvas, context] = makeCanvas(1024, 256);
-  context.clearRect(0, 0, 1024, 256);
-  context.font = "800 120px 'Bricolage Grotesque', 'Instrument Sans', sans-serif";
-  context.textBaseline = "middle";
-  context.textAlign = "left";
-  const gap = 36;
-  const aiWidth = context.measureText("AI").width;
-  const wordWidth = context.measureText("SHARK TANK").width;
-  const left = (1024 - (aiWidth + gap + wordWidth)) / 2;
-  context.shadowColor = "#39e0c8";
-  context.shadowBlur = 28;
-  context.fillStyle = "#f6c55b";
-  context.fillText("AI", left, 132);
-  context.fillStyle = "#e9fffb";
-  context.fillText("SHARK TANK", left + aiWidth + gap, 132);
+  const [canvas, c] = makeCanvas(1024, 256);
+  c.font = "900 118px Arial, sans-serif";
+  c.textBaseline = "alphabetic";
+  const width = c.measureText("AI").width;
+  const start = (1024-width-40-c.measureText("SHARK TANK").width)/2;
+  const silver = ["#fcffff","#d5e5f1","#819cb5","#deebf6","#f8ffff"];
+  const gold = ["#ffedc3","#ffe5a5","#b68141","#e6bc75","#ffebbf"];
+  for(const [word,x,colors] of [["AI",start,gold],["SHARK TANK",start+width+40,silver]]) {
+    const metal = c.createLinearGradient(x,82,x+4,172);
+    colors.forEach((color,i)=>metal.addColorStop([0,.35,.57,.72,1][i],color));
+    c.shadowColor=colors[2]+"88";
+    c.shadowBlur=14;
+    c.fillStyle=colors[2];
+    c.fillText(word,x,176);
+    c.shadowBlur=0;
+    c.fillStyle=metal;
+    c.fillText(word,x,170);
+    c.lineWidth=1.8;
+    c.strokeStyle=colors[0];c.strokeText(word,x,170);
+  }
   return toTexture(canvas);
 }
 

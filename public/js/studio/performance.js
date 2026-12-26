@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { solveLeg, standingHeight } from "./body.js";
 
 // Foot trajectories are in metres relative to the actor. During stance the
 // shoe travels backwards at the same speed as the root travels forwards.
@@ -25,7 +26,11 @@ export function entranceAction(progress, style) {
 export function stridePose(distance, strength, action) {
   const phase = distance / STRIDE;
   const angle = phase * Math.PI * 2;
-  const hips = 0.93 - (0.077 + 0.009 * Math.cos(2 * angle)) * strength - action.crouch;
+  // The pelvis is lowest halfway through double support. Leave flexion at
+  // toe-off so the leg can swing through without snapping into knee lock.
+  const transfer = (STANCE-.5)*.5;
+  const rise = Math.sin(angle-2*Math.PI*transfer)**2;
+  const hips = .93 - (.094 - .078*rise)*strength - action.crouch;
   function leg(offset) {
     const cycle = (phase + offset) % 1;
     const swing = clamp((cycle - STANCE) / (1 - STANCE));
@@ -47,6 +52,128 @@ export function stridePose(distance, strength, action) {
   };
 }
 
+// Block a finite walk in stage space. The starting and final marks are
+// known, so a short approach finishes with two placed feet, even if its
+// length isn't a whole number of the actor's ordinary strides.
+export function planWalk(body, length, turn=0) {
+  const {lerp,smoothstep}=THREE.MathUtils;
+  const count=Math.max(1,Math.round(length/(.606*body.leg)));
+  const interval=length/count;
+  const pivot=Math.abs(turn)>1.4 ? .182 : 0;
+  const turnSteps=pivot?4:0;
+  const lead=body.step>0?-1:1;
+  const rest=body.hip+.83*body.leg*body.stance;
+  const startYaw=pivot?0:-turn;
+  const axis=new THREE.Vector3(0,1,0);
+  const restY=standingHeight(body);
+  const tracks=[1,-1].map(side=>{
+    function print(angle,distance,still) {
+      const x=side*(still?rest:body.hip*.862);
+      const z=still?side*body.step:0;
+      return {
+        x:x*Math.cos(angle)+z*Math.sin(angle),
+        z:distance+z*Math.cos(angle)-x*Math.sin(angle),
+        yaw:angle+side*body.turnout*(still?1:.49)
+      };
+    }
+    const first=print(-turn,0,true);
+    const landings=[];
+    // Several short steps take a departing founder around on the spot.
+    // A smaller turn to an investor fits into the first forward step.
+    if(pivot) for(let i=1;i<=turnSteps;i++) {
+      if(side!==(i%2?1:-1)*Math.sign(turn)) continue;
+      const yaw=-turn*(1-smoothstep((i+.53)/turnSteps,0,1));
+      landings.push({from:(i-1)/turnSteps-1,to:i/turnSteps-1,goal:print(yaw,0,true),lift:.033,id:i});
+    }
+    for(let i=1;i<=count+1;i++) {
+      if(side!==(i%2?lead:-lead))continue;
+      landings.push({
+        from:i===1?0:i-1.455, to:i>count?count:i-.545,
+        goal:print(0,Math.min(i,count)*interval,i>=count),
+        lift:i===1||i>count?.051:.061,id:turnSteps+i,
+      });
+    }
+    return (phase,distance,yaw)=>{
+      let current=first, step=0;
+      let x=first.x, z=first.z, heading=first.yaw, angle=0, lift=0, swing=0;
+      for(const {from,to,goal,lift:arc,id} of landings) {
+        if(phase>=to) {
+          current=goal; step=id;
+          x=goal.x; z=goal.z; heading=goal.yaw;
+          continue;
+        }
+        if(phase>from) {
+          const q=(phase-from)/(to-from);
+          const t=from===0?Math.sqrt(q):to===count?1-Math.sqrt(1-q):q;
+          const s=smooth(t);
+          x=lerp(current.x,goal.x,s);
+          z=lerp(current.z,goal.z,s);
+          heading=lerp(current.yaw,goal.yaw,s);
+          swing=Math.sin(t*Math.PI)**1.65;
+          x+=side*.014*swing;
+          // Roll over the forefoot, clear the floor and reach with the heel.
+          angle=to<=0?0:swing*(.063+.223*Math.cos(Math.PI*t));
+          lift=arc*swing+Math.max(angle*.139,-angle*.044)*body.shoe;
+        }
+        break;
+      }
+      const forward=(z-distance)*Math.cos(yaw)+x*Math.sin(yaw);
+      const lateral=x*Math.cos(yaw)-(z-distance)*Math.sin(yaw)-side*body.hip;
+      const sole=new THREE.Quaternion().setFromAxisAngle(axis,heading-yaw)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),angle));
+      return {height:body.ankle+lift,lateral,forward,swing,sole,step};
+    };
+  });
+  return progress=>{
+    const p=clamp((progress-pivot)/(1-pivot));
+    const ramp=.12;
+    const accelerate=x=>x*x/(2*ramp*(1-ramp));
+    const fraction=p<ramp?accelerate(p):p>1-ramp?1-accelerate(1-p):(p-ramp/2)/(1-ramp);
+    const phase=progress<pivot?progress/pivot-1:fraction*count;
+    const distance=length*fraction;
+    const yaw=phase<0?-turn*(1-smooth(1+phase)):startYaw*(1-smoothstep(phase,0,.63));
+    const left=tracks[0](phase,distance,yaw), right=tracks[1](phase,distance,yaw);
+    const sway=right.swing-left.swing;
+    const strength=smoothstep(Math.min(phase,count-phase),0,.51);
+    const shift=body.shift*(1-strength)+.022*sway;
+    const spread=left.forward-right.forward;
+    // The more extended leg limits pelvis height at double support. Smooth
+    // the switch between legs so the head doesn't snap at heel strike.
+    const flex=smoothstep(Math.min(phase,count-phase),0,.28);
+    const ceiling=foot=>foot.height+.04+Math.sqrt(Math.max(0,
+      (.83*body.leg)**2-foot.forward**2-(foot.lateral-shift)**2))-.002-.010*flex;
+    const softMin=(a,b,k)=>Math.min(a,b)-k*.25*Math.max(0,1-Math.abs(a-b)/k)**2;
+    const maximum=softMin(ceiling(left),ceiling(right),.043*flex+.000001);
+    const level=restY-strength*(.019+.085*spread*spread);
+    const y=softMin(level,maximum,.029*flex+.000001);
+    function pose(foot,side) {
+      const toe=side*body.turnout*(.48-.22*strength);
+      return solveLeg(body,foot.lateral-shift,foot.forward,y-.04-foot.height,toe,foot.sole);
+    }
+    return {fraction,yaw,strength,sway,shift,y,arm:spread*.492*strength,
+      left:pose(left,1),right:pose(right,-1),step:Math.max(left.step,right.step)};
+  };
+}
+
+// Locate the web between thumb and index at the shared contact, with
+// knuckles angled down to carry the fingers around the other palm. The
+// offsets are fitted to the handshake target of the local hand mesh.
+export function gripFrame(scale) {
+  const length=scale.y;
+  const breadth=(scale.x+scale.z)/2;
+  const bias=breadth-length;
+  // The thumb web seats against the other palm. Wide hands need a
+  // little more lateral clearance and correspondingly less reach.
+  const offset=new THREE.Vector3(
+    -.018435*(length+.907*bias), .026+.06328*(length-1), -.050641*(length-.421*bias));
+  const rad=THREE.MathUtils.degToRad;
+  const rotation=new THREE.Quaternion().setFromEuler(new THREE.Euler(
+    rad(29.05-10.78*bias-1.96*(length-1)),
+    rad(.166+9.21*bias+1.17*(length-1)),
+    rad(21.367-1.88*bias-2.89*(length-1)), 'YXZ'));
+  return {offset,rotation};
+}
+
 // Position both segments from measured joint distances. Each rig can have
 // different arm lengths, while the palms still meet the same stage mark.
 export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
@@ -60,7 +187,11 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
   const parent = new THREE.Quaternion(), rootRotation = new THREE.Quaternion();
   const grip = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
     new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0)));
-  if (wristRest) grip.multiply(wristRest);
+  const {offset,rotation:turn}=gripFrame(wrist.scale);
+  if (wristRest) {
+    grip.multiply(wristRest);
+    offset.set(-.018,.003,-.054);
+  } else grip.premultiply(turn);
 
   function aim(node, child, goal, weight) {
     const origin = node.getWorldPosition(oldDirection);
@@ -80,7 +211,7 @@ export function createHandshakeSolver(root, upper, forearm, wrist, wristRest) {
     wrist.getWorldPosition(hand);
     const upperLength = shoulder.distanceTo(elbow), lowerLength = elbow.distanceTo(hand);
     // The reference point is between the two palms, ahead of each wrist.
-    wristGoal.set(-0.018, 0.003, -0.054).applyQuaternion(rootRotation).add(contact);
+    wristGoal.copy(offset).applyQuaternion(rootRotation).add(contact);
     wristGoal.y += Math.sin(time*7.6) * 0.017;
     axis.subVectors(wristGoal, shoulder);
     const distance = Math.min(axis.length(), upperLength + lowerLength - 0.00001);

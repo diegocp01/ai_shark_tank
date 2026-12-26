@@ -2,7 +2,9 @@
 // typewriter line, the beat's effects landing, then a hold before the next beat.
 // It owns no DOM. Time only moves through step(), so tests can drive it exactly.
 
-export const CHARS_PER_SECOND = 44;
+// Guide the actor's word cues at reading speed when no voice is available.
+// The actual device utterance can still hold the line until it finishes.
+export const CHARS_PER_SECOND = 22;
 
 const THINKING_KINDS = new Set(["offer", "out", "bid", "hold", "revise", "accept-counter", "team"]);
 
@@ -12,6 +14,10 @@ export function beatTiming(beat) {
 
   if (beat.kind === "entrance") {
     preMs = 4250;
+  } else if (beat.kind === 'accept' || beat.kind === 'decline') {
+    preMs = 1340;
+  } else if (beat.kind === 'counter' || beat.kind === 'accept-counter') {
+    preMs = 990;
   } else if (THINKING_KINDS.has(beat.kind)) {
     preMs = beat.kind === "offer" || beat.kind === "out" ? 1100 : 700;
   } else if (beat.kind === "verdict") {
@@ -20,6 +26,12 @@ export function beatTiming(beat) {
 
   const typeMs = (length / CHARS_PER_SECOND) * 1000;
   let holdMs = Math.min(2600, Math.max(900, 650 + length * 7));
+
+  // Make the terms readable on an actual cutaway, including muted playback
+  // where the effect lands at the very end of the line.
+  if (beat.effects?.some(effect => ["offer", "counter", "team", "revise"].includes(effect.type))) {
+    holdMs = Math.max(holdMs, 2100);
+  }
 
   if (beat.tone === "deal" || beat.tone === "no-deal") {
     holdMs += 1200;
@@ -30,6 +42,30 @@ export function beatTiming(beat) {
   }
 
   return { preMs, typeMs, holdMs, thinks: THINKING_KINDS.has(beat.kind) };
+}
+
+// A stable timeline at 1x. Seeking to a line must give the same timecode
+// whether it was reached by playing, skipping or rewinding from the verdict.
+export function episodeTimeline(beats) {
+  const boundaries = [0];
+  for (const beat of beats) {
+    const {preMs, typeMs, holdMs} = beatTiming(beat);
+    boundaries.push(boundaries.at(-1) + preMs + typeMs + holdMs);
+  }
+  return boundaries;
+}
+
+// Leave short exchanges intact. In a longer explanation, take the listener
+// near the last sentence with at least one second of the answer still to go.
+export function listenerCut(beat) {
+  const {kind,speakerId,targetId,text}=beat;
+  if (kind!=="answer" || speakerId!=="founder" || !targetId || text.length<124) return Infinity;
+  const low=Math.max(text.length*.51,text.length-66);
+  const high=Math.min(text.length*.82,text.length-24);
+  const pause=[...text.matchAll(/[.!?,;]\s+/g)].findLast(match=>match.index>=low && match.index<=high);
+  if (pause) return pause.index+pause[0].length;
+  const word=text.lastIndexOf(" ",Math.floor(high));
+  return word>=low ? word+1 : Infinity;
 }
 
 export function createDirector({ beats, speed = 1, hooks = {}, clock = null, autoRun = true } = {}) {
@@ -46,6 +82,7 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
   let timer = null;
   let lastNow = null;
   let speechGraceMs = 0;
+  let speechVersion = 0;
 
   function call(name, ...args) {
     return hooks[name]?.(...args);
@@ -119,19 +156,12 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
       const words = beat.text.trim().split(/\s+/).length;
       const speechRate = Math.min(2, Math.max(0.6, state.speed));
       speechGraceMs = hooks.onSpeechTimeout ? 4000 + (words * 650) / speechRate : Infinity;
-      const token = state.index;
-      result.then(
-        () => {
-          if (state.index === token) {
-            state.speechDone = true;
-          }
-        },
-        () => {
-          if (state.index === token) {
-            state.speechDone = true;
-          }
-        },
-      );
+      // A seek can land on the same line while an old utterance is resolving.
+      const version = ++speechVersion;
+      const complete = () => {
+        if (version === speechVersion) state.speechDone = true;
+      };
+      result.then(complete, complete);
     }
   }
 
@@ -287,12 +317,26 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
         this.play();
       }
     },
+    // Reconstruct the board without playing the skipped dialogue, camera or
+    // sound cues. A paused viewer can step both ways without starting speech.
+    seek(index) {
+      if (state.index < 0 || !Number.isInteger(index) || !beats.length || state.status === "idle") return;
+      const target = Math.max(0, Math.min(beats.length - 1, index));
+      stopLoop();
+      ++speechVersion;
+      call("onSkip", currentBeat());
+      call("onSeek", beats.slice(0, target));
+      if (state.status === "finished") setStatus("playing");
+      beginBeat(target);
+      if (state.status === "playing") startLoop();
+    },
     // Complete the current line (text + effects) and move to the next one.
     next() {
       if (state.status === "finished" || state.index < 0) {
         return;
       }
 
+      ++speechVersion;
       call("onSkip", currentBeat());
       land();
       state.speechDone = true;
@@ -308,6 +352,7 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
         beginBeat(0);
       }
 
+      ++speechVersion;
       call("onSkip", currentBeat());
 
       while (state.status !== "finished") {
@@ -330,6 +375,7 @@ export function createDirector({ beats, speed = 1, hooks = {}, clock = null, aut
     },
     destroy() {
       stopLoop();
+      ++speechVersion;
       setStatus("idle");
     },
   };

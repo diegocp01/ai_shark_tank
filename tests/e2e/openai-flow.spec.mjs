@@ -20,9 +20,11 @@ test('OpenAI idea flow, disclosure and server audio play without exposing creden
  await expect(page.locator('#cast-models')).toContainText('GPT-6.2 Sol');
  await expect(page.locator('#cast-models')).toContainText('Claude Opus 5.5');
  await expect(page.locator('#lobby input:visible, #lobby textarea:visible')).toHaveCount(0);
- await page.getByText('Choose a Test episode', {exact:true}).click();
+ await page.getByText('Episodes', {exact:true}).click();
  await page.getByLabel('Pitch your own idea').fill('A Test-only idea');
  await page.getByLabel('Replay seed').fill('12');
+ await page.keyboard.press('Escape');
+ await expect(page.locator('#casting')).toBeHidden();
  await page.getByRole('button',{name:'API',exact:true}).click();
  await expect(page.locator('body')).toHaveAttribute('data-view','show');
  await expect.poll(()=>page.evaluate(()=>window.__audioStarts)).toBeGreaterThan(0);
@@ -56,7 +58,7 @@ test('Test uses browser voices and stays scripted even when API is available',as
  page.on('request',r=>{if(r.method()==='POST')posts.push({url:r.url(),body:r.postDataJSON()});});
  await page.goto('/?quality=low');
  await expect(page.getByRole('button',{name:'API',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'Test',exact:true}).click();
+ await page.getByRole('button',{name:'Watch episode',exact:true}).click();
  await expect(page.locator('body')).toHaveAttribute('data-view','show');
  await expect.poll(()=>page.evaluate(()=>window.__testSpoken.length)).toBeGreaterThan(0);
  await page.getByRole('button',{name:'Skip to verdict'}).press('Enter');

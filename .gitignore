@@ -9,6 +9,7 @@ npm-debug.log*
 .DS_Store
 test-results/
 playwright-report/
+.claude/dev-stats.json
 
 # Local Blender backup files
 *.blend1

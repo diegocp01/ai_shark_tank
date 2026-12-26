@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 504 224" role="img" aria-label="AI Shark Tank">
+  <defs>
+    <linearGradient id="silver" x2=".12" y2="1">
+      <stop stop-color="#fdffff"/><stop offset=".28" stop-color="#e2ecf6"/><stop offset=".62" stop-color="#9faec0"/><stop offset=".68" stop-color="#b8cddd"/><stop offset=".96" stop-color="#f9fdff"/><stop offset="1" stop-color="#d9e7f3"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2=".12" y2="1">
+      <stop stop-color="#fff1c2"/><stop offset=".37" stop-color="#f6da95"/><stop offset=".70" stop-color="#c08c48"/><stop offset=".9" stop-color="#efc983"/><stop offset="1" stop-color="#fae7b9"/>
+    </linearGradient>
+    <path id="A" fill-rule="evenodd" d="M1 100 23 0H57L79 100H55L52 81H27L24 100ZM31 63H49L40 15Z"/>
+    <path id="S" d="M67 28 44 31C43 21 40 17 33 17 27 17 24 20 24 25 24 31 31 34 42 40 57 48 69 55 69 72 69 92 55 102 34 102 13 102 2 93 0 72L23 69C24 80 29 85 35 85 42 85 45 82 45 76 45 68 36 65 24 58 10 51 1 43 1 27 1 9 15-2 34-2 55-2 65 8 67 28Z"/>
+    <path id="H" d="M0 0H23V40H46V0H69V100H46V60H23V100H0Z"/>
+    <path id="R" fill-rule="evenodd" d="M0 0H36C59 0 69 10 69 31 69 45 64 54 54 58L72 100H47L33 63H23V100H0ZM23 18V46H33Q45 46 45 32Q45 18 33 18Z"/>
+    <path id="K" d="M0 0H23V45L47 0H72L44 46L73 100H47L29 63L23 73V100H0Z"/>
+    <path id="N" d="M0 0H23L49 57V0H71V100H49L22 42V100H0Z"/>
+    <path id="T" d="M0 0H70V20H47V100H23V20H0Z"/>
+    <g id="shark">
+      <use xlink:href="#S"/>
+      <use xlink:href="#H" x="77"/>
+      <use xlink:href="#A" x="150"/>
+      <use xlink:href="#R" x="234"/>
+      <use xlink:href="#K" x="313"/>
+    </g>
+    <g id="tank">
+      <use xlink:href="#T"/><use xlink:href="#A" x="62"/><use xlink:href="#N" x="147"/><use xlink:href="#K" x="228"/>
+    </g>
+    <g id="ai"><use xlink:href="#A"/><path d="M84 0H107V100H84Z"/></g>
+    <g id="base"><use xlink:href="#shark" transform="translate(136 4) scale(.939 1)"/><use xlink:href="#tank" transform="translate(2 114) scale(1.655 1.063)"/></g>
+  </defs>
+  <use xlink:href="#base" fill="#465f77" y="3"/>
+  <use xlink:href="#base" fill="url(#silver)" stroke="#fbffff" stroke-opacity=".7" stroke-width=".62"/>
+  <use xlink:href="#ai" fill="#9c693a" transform="translate(0 7) scale(1 1)"/>
+  <use xlink:href="#ai" fill="url(#gold)" transform="translate(0 4) scale(1 1)" stroke="#ffe6b0" stroke-width=".75"/>
+</svg>

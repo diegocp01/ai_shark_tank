@@ -4,11 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#050302" />
+    <meta name="theme-color" content="#050d15" />
     <meta name="description" content="Five AI sharks, one AI founder, every offer negotiated on air. A 3D Shark Tank simulator." />
     <title>AI Shark Tank</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23050302'/%3E%3Cpath d='M12 50 C22 36 32 16 52 10 C45 24 43 36 47 50 Z' fill='%2339e0c8'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/lobby.css" />
     <script type="importmap">
       {
         "imports": {
@@ -22,59 +23,113 @@
     <main class="broadcast">
       <div class="stage" id="stage" aria-hidden="true"></div>
       <div class="vignette" aria-hidden="true"></div>
-
-      <span class="sr-only" id="timecode" aria-hidden="true">00:00:00</span>
+      <button id="read-slide" type="button" aria-haspopup="dialog" title="Read slide (D)">
+        <span>Read slide <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-6 6M5 14v5h5m-5 0 6-6"/></svg></span>
+      </button>
 
       <section class="title-screen" id="lobby" aria-labelledby="show-title">
+        <div class="key-art" aria-hidden="true">
+          <div class="waterfront"></div>
+          <img class="ensemble" src="/lineup.webp" alt="" width="2400" height="1728" fetchpriority="high" />
+        </div>
+        <header class="masthead">
+          <nav class="watch-nav" aria-label="Studio">
+            <a class="home" aria-current="page" href="/" aria-label="Watch">
+              <svg viewBox="0 0 58 44" fill="none" aria-hidden="true">
+                <path d="M2 35C9 34 14 31 19 22Q30 5 51 3C43 9 40 23 46 31L52 35C40 35 35 26 20 31Q10 36 2 35Z" fill="currentColor"/>
+                <path d="M9 41C22 38 23 32 36 35Q47 39 56 37C47 43 36 39 31 39Q23 39 9 41Z" fill="currentColor"/>
+              </svg>
+              <span>Watch</span>
+            </a>
+            <button class="choose-episode" type="button" id="browse" aria-haspopup="dialog">Episodes</button>
+            <a href="/cast.html">Meet the cast</a>
+          </nav>
+          <button type="button" id="sound-preview" class="lobby-sound" title="Studio sound" aria-label="Toggle studio sound" aria-pressed="true"></button>
+        </header>
+
         <div class="title-card">
-          <p class="eyebrow"><i aria-hidden="true"></i> Tonight in the tank</p>
-          <h1 id="show-title" aria-label="AI Shark Tank"><span class="title-ai">AI</span> Shark <em>Tank</em></h1>
+          <h1 id="show-title" aria-label="AI Shark Tank"><img src="/show-mark.svg" alt="AI Shark Tank" /></h1>
+          <div class="tonight" aria-live="polite">
+            <p class="screen-meta"><span id="episode-number">Tonight's pitch</span><span id="episode-terms"></span></p>
+            <h2 id="tonight-title"></h2>
+            <p id="tonight-detail"></p>
+          </div>
+          <div class="watch-buttons">
+            <div class="start-modes">
+              <button class="watch-button" type="button" id="test-button" aria-describedby="test-description" disabled>
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M5 4.9c0-1.6 1.6-2.5 3-1.7l12 7.1c1.3.8 1.3 2.6 0 3.4L8 20.8c-1.4.8-3-.1-3-1.7Z"/></svg>
+                Watch episode
+              </button>
+            </div>
+            <button class="shuffle" type="button" id="shuffle-button" disabled>Surprise me</button>
+          </div>
+          <p id="test-description">Free scripted episode</p>
           <p class="form-error" id="lobby-error" role="alert" hidden></p>
-          <div class="start-modes" aria-label="Start a show">
-            <button class="mode-button mode-test" type="button" id="test-button" aria-label="Test" aria-describedby="test-description" disabled>
-              <strong>Test</strong><span id="test-description">Play the scripted pitch below. Free.</span>
-            </button>
-            <button class="mode-button mode-api" type="button" id="budget-button" aria-label="Budget test" aria-describedby="budget-description" disabled>
-              <strong>Budget test</strong><span id="budget-description">Sol invents a pitch. Luna + Haiku play the cast. Paid.</span>
-            </button>
-            <button class="mode-button mode-api" type="button" id="api-button" aria-label="API" aria-describedby="api-description" disabled>
-              <strong>API</strong><span id="api-description">Astra invents a pitch. Sol + Opus play the cast. Paid.</span>
-            </button>
+        </div>
+
+        <footer class="studio-footer">
+          <div class="producer">
+            <div class="producer-label"><span>Generate a new episode</span><small>Paid</small></div>
+            <div class="start-modes">
+              <button class="generate" type="button" id="budget-button" aria-label="Budget test" aria-describedby="budget-description" disabled>
+                <strong>Budget test</strong><span id="budget-description">Sol, Luna &amp; Haiku</span>
+              </button>
+              <button class="generate" type="button" id="api-button" aria-label="API" aria-describedby="api-description" disabled>
+                <strong>API</strong><span id="api-description">Astra, Sol &amp; Opus</span>
+              </button>
+            </div>
+            <button class="models-link" type="button" id="cast-details" aria-haspopup="dialog">The API cast</button>
           </div>
-          <p class="start-status" id="start-status" role="status" aria-live="polite">Preparing the studio…</p>
-          <button type="button" class="shuffle" id="cancel-production" hidden>Cancel preparation</button>
+          <p id="production-note" class="production-note">AI portrayals and synthetic voices. No real statements or endorsements.</p>
+        </footer>
+
+        <dialog class="studio-sheet" id="casting" aria-labelledby="casting-title">
+          <div class="sheet-header">
+            <h2 id="casting-title">Choose an episode</h2>
+            <button type="button" data-dismiss aria-label="Close episode picker"></button>
+          </div>
           <div id="test-options">
-            <div class="pitch-header">
-              <span>Free scripted pitch</span>
-              <button class="shuffle" type="button" id="shuffle-button" disabled>Surprise me</button>
+            <div class="lineup" id="pitch-list" role="radiogroup" aria-label="Scripted pitches"></div>
+            <div class="idea-field">
+              <label for="idea-input">Pitch your own idea</label>
+              <span class="char-count" id="char-count">0/140</span>
+              <textarea id="idea-input" rows="2" maxlength="140" placeholder="A subscription box of snacks for houseplants" autocomplete="off"></textarea>
             </div>
-            <div class="tonight" aria-live="polite">
-              <strong id="tonight-title"></strong>
-              <span id="tonight-detail"></span>
+            <div class="seed">
+              <label for="seed-input">Replay seed</label>
+              <input id="seed-input" type="number" inputmode="numeric" min="1" max="999999" step="1" value="1" />
+              <button type="button" id="seed-dice" aria-label="Pick a random seed"></button>
             </div>
-            <details class="casting" id="casting">
-              <summary>Choose a Test episode</summary>
-              <div class="lineup" id="pitch-list" role="radiogroup" aria-label="Scripted pitches"></div>
-              <div class="idea-field">
-                <label for="idea-input">Pitch your own idea</label>
-                <span class="char-count" id="char-count">0/140</span>
-                <textarea id="idea-input" rows="2" maxlength="140" placeholder="A subscription box of snacks for houseplants" autocomplete="off"></textarea>
-              </div>
-              <div class="seed">
-                <label for="seed-input">Replay seed</label>
-                <input id="seed-input" type="number" inputmode="numeric" min="1" max="999999" step="1" value="1" />
-                <button type="button" id="seed-dice" aria-label="Pick a random seed"></button>
-              </div>
-            </details>
+            <p class="form-error" id="seed-error" role="alert" hidden></p>
           </div>
-          <details class="cast-roster">
-            <summary>The API cast</summary>
-            <dl id="cast-models"></dl>
-          </details>
-          <p class="production-note" id="production-note">AI portrayals and synthetic voices. No real statements or endorsements.</p>
+          <div class="sheet-actions">
+            <button class="watch-button" type="button" id="play-selection">Watch episode</button>
+            <small>Free · Scripted</small>
+          </div>
+        </dialog>
+
+        <dialog class="studio-sheet" id="cast-roster" aria-labelledby="roster-title">
+          <div class="sheet-header">
+            <h2 id="roster-title">Cast and voices</h2>
+            <button type="button" data-dismiss aria-label="Close API cast"></button>
+          </div>
+          <p class="roster-note">Paid episodes start with a new idea. Budget test uses Sol for the pitch and Luna and Haiku for the cast. API uses Astra for the pitch, the cast below and OpenAI speech.</p>
+          <dl id="cast-models"></dl>
+          <p class="production-note" id="availability"></p>
+        </dialog>
+
+        <div class="preparation" id="preparation" hidden>
+          <div class="preparation-body">
+            <img src="/show-mark.svg" alt="" />
+            <strong id="preparation-title"></strong>
+            <div class="tuning" aria-hidden="true"></div>
+            <p class="start-status" id="start-status" role="status" aria-live="polite">Preparing the studio…</p>
+            <button type="button" id="cancel-production" hidden>Cancel preparation</button>
+          </div>
         </div>
       </section>
 
+      <div class="teaser" aria-hidden="true"><span>Tonight in the tank</span><strong id="teaser-title"></strong></div>
       <div class="lower-third" id="lower-third" aria-hidden="true">
         <span class="lt-kicker" id="lt-kicker"></span>
         <strong class="lt-title" id="lt-title"></strong>
@@ -85,25 +140,58 @@
         <p class="sub-text" id="sub-text"></p>
       </div>
 
-      <div class="player" id="transport" aria-label="Playback controls">
-        <button type="button" data-action="restart" aria-label="Restart episode" title="Restart (R)"></button>
-        <button type="button" class="player-main" data-action="toggle" aria-label="Pause" title="Play / pause (Space)"></button>
-        <button type="button" data-action="next" aria-label="Next line" title="Next line (→)"></button>
-        <button type="button" data-action="finish" aria-label="Skip to verdict" title="Skip to verdict (Shift + →)"></button>
-        <div class="player-progress" id="progress" role="progressbar" aria-label="Episode progress" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-          <i id="progress-fill"></i>
+      <button type="button" class="results" id="results" aria-haspopup="dialog" hidden>View results <span aria-hidden="true">↗</span></button>
+
+      <div class="player" id="transport" role="group" tabindex="-1" aria-label="Playback controls" aria-keyshortcuts="Space ArrowLeft ArrowRight">
+        <div class="scrubber">
+          <div class="player-progress" id="progress" role="progressbar" aria-label="Episode progress" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+            <i id="progress-fill"></i>
+          </div>
+          <input id="seek" type="range" min="1" max="1" value="1" step="1" aria-label="Jump to line" />
+          <output id="preview" for="seek" hidden></output>
         </div>
-        <div class="player-speed" id="speed" role="group" aria-label="Playback speed"></div>
-        <select class="compact-speed" id="compact-speed" aria-label="Playback speed"></select>
-        <button type="button" data-action="score" aria-pressed="true" aria-label="Mute studio sound" title="Studio sound"></button>
-        <button type="button" data-action="voice" aria-pressed="false" aria-label="Turn voices on" title="OpenAI voices" hidden></button>
-        <button type="button" data-action="captions" aria-label="Show captions" aria-pressed="false" title="Captions (C)">CC</button>
-        <button type="button" data-action="graphics" aria-label="Show offer graphics" aria-pressed="false" title="Offer graphics">Info</button>
-        <button type="button" data-action="fullscreen" aria-label="Enter fullscreen" title="Fullscreen (F)" hidden></button>
-        <button type="button" data-action="exit" aria-label="Lobby" title="Back to the lobby"></button>
+        <div class="player-row">
+          <div class="player-group transport-buttons">
+            <button type="button" data-action="restart" aria-label="Restart episode" title="Restart (R)"></button>
+            <button type="button" data-action="previous" aria-label="Previous line" title="Previous line (←)"></button>
+            <button type="button" class="player-main" data-action="toggle" aria-label="Pause" title="Play / pause (Space)"></button>
+            <button type="button" data-action="next" aria-label="Next line" title="Next line (→)"></button>
+            <button type="button" data-action="finish" aria-label="Skip to verdict" title="Skip to verdict (Shift + →)"></button>
+          </div>
+          <div class="now-playing">
+            <strong id="player-title"></strong>
+            <span id="player-chapter"></span>
+            <span id="timecode" title="Script time at 1×. Spoken lines may take longer.">00:00</span>
+          </div>
+          <div class="player-group options">
+            <div class="player-speed" id="speed" role="group" aria-label="Playback speed"></div>
+            <select class="compact-speed" id="compact-speed" aria-label="Playback speed"></select>
+            <button type="button" data-action="score" aria-pressed="true" aria-label="Mute studio sound" title="Studio sound"></button>
+            <button type="button" data-action="voice" aria-pressed="false" aria-label="Turn voices on" title="OpenAI voices" hidden></button>
+            <button type="button" data-action="captions" aria-label="Show captions" aria-pressed="false" title="Captions (C)">CC</button>
+            <button type="button" data-action="graphics" aria-label="Show offer graphics" aria-pressed="false" title="Offer graphics (I)">Info</button>
+            <button type="button" data-action="board" aria-label="Deal board" title="Deal board (B)" aria-haspopup="dialog"></button>
+            <button type="button" data-action="fullscreen" aria-label="Enter fullscreen" title="Fullscreen (F)" hidden></button>
+            <button type="button" data-action="exit" aria-label="Lobby" title="Back to the lobby"></button>
+          </div>
+        </div>
       </div>
     </main>
 
+    <dialog class="deal-board" id="deal-board" aria-labelledby="board-title"></dialog>
+    <dialog class="slide-reader" id="slide-reader" aria-labelledby="slide-brand">
+      <header>
+        <h2 id="slide-brand"></h2>
+        <button aria-label="Close slides" data-close type="button" autofocus></button>
+      </header>
+      <section id="slide-copy" aria-live="polite" tabindex="0"></section>
+      <footer>
+        <button type="button" data-prev aria-label="Previous slide"></button>
+        <span id="slide-counter"></span>
+        <button type="button" data-next aria-label="Next slide"></button>
+        <button type="button" class="slide-back" data-close></button>
+      </footer>
+    </dialog>
     <dialog class="end-card" id="verdict" aria-labelledby="verdict-title"></dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <p class="sr-only" id="announcer" aria-live="polite"></p>

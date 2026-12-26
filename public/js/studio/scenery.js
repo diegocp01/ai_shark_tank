@@ -38,7 +38,9 @@ function windowBay(width, height, picture, materials) {
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), picture);
   pane.position.y = height / 2;
   group.add(pane);
-  const panes = Math.max(2, Math.round(width / 1.65));
+  // An odd count leaves clear glass behind the centre seat, avoiding a
+  // specular line straight up from the middle of the speaker's head.
+  const panes = width>5 ? 5 : Math.max(2, Math.round(width / 1.65));
   for (let i = 0; i <= panes; i++) {
     const x = width * (i / panes - 0.5);
     batch.add(materials.iron, x, height / 2, 0.08, 0.055, height, 0.12);
@@ -65,35 +67,77 @@ function logoFrieze(group, z, materials) {
   }
   box.finish();
   const logo = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.2, 1.3),
+    new THREE.PlaneGeometry(3.24,.81),
     new THREE.MeshBasicMaterial({ map: signTexture(), transparent: true, depthWrite: false }),
   );
-  logo.position.set(3.65, 2.28, z + 0.22);
+  logo.position.set(3.65, 2.81, z + 0.22);
   group.add(logo);
+}
+
+// The stone sill and recessed timber battening share one local frame with
+// the window. This also closes the open wing seen during a handshake.
+function wainscot(bay,width,m) {
+  const base=boxBatch(bay);
+  base.add(m.iron,0,-.506,.048,width,.564,.125);
+  const n=Math.floor(width/.092);
+  for(let i=0;i<n;i++) {
+    const x=width*((i+.5)/n-.5);
+    base.add(m.slat,x,-.491,.128,.044,.49,.073);
+  }
+  base.add(m.iron,0,-.733,.14,width,.112,.145);
+  base.add(m.brass,0,-.664,.183,width,.014,.066);
+  base.add(m.brass,0,-.248,.176,width,.016,.055);
+  base.finish();
 }
 
 export function dressSoundstage(root, materials) {
   const m = {
     ...materials,
     iron: finish("#18222c", 0.37, 0.58),
-    brass: finish("#c09a64", 0.34, 0.68),
+    brass: finish("#c09a64", 0.46, 0.62),
     rib: finish("#34505c", 0.48, 0.45),
     warm: light("#ffd093", 1.4),
     cool: light("#82ddef", 1.1),
   };
-  const picture = new THREE.MeshBasicMaterial({ map: skylineTexture() });
+  const picture = new THREE.MeshBasicMaterial({ map: skylineTexture(), color: "#99afc7" });
   // The center window establishes dusk behind the panel. The returns leave
   // backlit walnut visible on both sides of the host desk.
   for (const [x, z, yaw, width] of [
-    [-1.37, 0, Math.PI / 2, 6.2],
+    [-1.33, 0, Math.PI / 2, 6.2],
     [8.45, 4.15, -Math.PI / 2, 3.95],
     [8.45, -4.15, -Math.PI / 2, 3.95],
   ]) {
     const bay = windowBay(width, 2.67, picture, m);
+    wainscot(bay,width,m);
+    // The entrance returns show adjacent sections of a single skyline.
+    if (x > 0) {
+      const uv = bay.children[0].geometry.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, uv.getX(i)*.50 + (z > 0 ? .50 : 0), .12 + uv.getY(i)*.78);
+      }
+    }
     bay.position.set(x, 0.78, z);
     bay.rotation.y = yaw;
     root.add(bay);
   }
+  const dusk=picture.clone();
+  dusk.color.set("#667994");
+  for(const side of [-1,1]) {
+    const bay=windowBay(3.58,2.67,dusk,m);
+    const uv=bay.children[0].geometry.attributes.uv;
+    for (let i=0;i<uv.count;i++) {
+      uv.setXY(i,.11+(side<0?.43:0)+uv.getX(i)*.39,.06+uv.getY(i)*.79);
+    }
+    wainscot(bay,3.58,m);
+    bay.rotation.y=Math.PI/2;
+    bay.position.set(-1.33,.78,side*5.42);
+    root.add(bay);
+  }
+  const returnBay=windowBay(8.97,3.37,picture,m);
+  wainscot(returnBay,8.97,m);
+  returnBay.rotation.y=Math.PI;
+  returnBay.position.set(3.59,.78,9.74);
+  root.add(returnBay);
   logoFrieze(root, -9.8, m);
   const trim = boxBatch(root);
   // Shallow fins around the entrance catch alternating warm/cool kick light.
@@ -105,11 +149,11 @@ export function dressSoundstage(root, materials) {
       trim.add(m.iron, x, 1.44, side * 1.068, 0.068, 2.89, 0.058);
       trim.add(m.cool, x - 0.023, 1.47, side * 1.032, 0.015, 2.5, 0.012);
     }
-    trim.add(m.brass, 11.65, 0.014, side * 0.91, 10.4, 0.015, 0.037);
+    trim.add(m.brass, 12.08, .005, side * .91, 9.64, .003, .028);
     trim.add(m.cool, 13.06, 0.11, side * 1.029, 8.6, 0.016, 0.035);
     // Inlaid footlights across the transition from the tank tunnel to the rug.
-    for (let x = 6.9; x < 10.4; x += 0.32) {
-      trim.add(m.warm, x, 0.012, side * 0.75, 0.095, 0.012, 0.027);
+    for (let x = 7.4; x < 10.4; x += 0.32) {
+      trim.add(m.warm, x, .005, side * .75, .095, .003, .027);
     }
   }
   for (const z of [-7.5, -3.48, 3.48, 7.5]) {
@@ -143,19 +187,33 @@ export function dressSoundstage(root, materials) {
     emissiveIntensity: 0.7,
     roughness: 0.95,
   });
-  for (const z of [-3.74, 3.74]) {
-    const x = -0.83;
+  for (const z of [-4.84, 4.84]) {
+    const x = -.61;
     trim.add(m.walnut, x, 0.53, z, 0.62, 0.09, 0.55);
     trim.add(m.iron, x, 0.26, z, 0.35, 0.52, 0.34);
     trim.add(m.brass, x, 0.615, z, 0.25, 0.085, 0.25);
     trim.add(m.brass, x, 0.923, z, 0.033, 0.59, 0.033);
-    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.245, 0.34, 40), linen);
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.174, 0.245, 0.34, 48), linen);
     shade.position.set(x, 1.27, z);
     root.add(shade);
-    const hem = new THREE.Mesh(new THREE.TorusGeometry(0.244, 0.007, 6, 40), m.brass);
-    hem.rotation.x = Math.PI / 2;
-    hem.position.set(x, 1.1, z);
-    root.add(hem);
+    for (const [y,r] of [[1.1,.244],[1.44,.174]]) {
+      const hem = new THREE.Mesh(new THREE.TorusGeometry(r,.006,6,48),m.brass);
+      hem.rotation.x = Math.PI/2;
+      hem.position.set(x,y,z);
+      root.add(hem);
+    }
+  }
+  // Complete the reverse angle over the investor's shoulder on tall
+  // screens. Slatted baffles continue around the glazed side return.
+  for (let x=-1.28; x<8.57; x+=.242) {
+    trim.add(m.slat,x,4.746,0,.092,.093,19.8);
+  }
+  for(const side of [-1,1]) {
+    trim.add(m.iron,3.58,4.44,side*9.76,10.21,.66,.264);
+    trim.add(m.brass,3.58,4.17,side*9.59,10.19,.039,.114);
+    trim.add(m.warm,3.58,4.22,side*9.602,10.05,.028,.062);
+    trim.add(m.iron,3.58,4.655,side*6.14,10.22,.087,.147);
+    trim.add(m.warm,3.58,4.60,side*6.14,9.85,.017,.051);
   }
   trim.finish();
 }

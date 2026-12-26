@@ -1,45 +1,30 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "createdAt": "2026-03-21T00:00:00.000Z",
-  "updatedAt": "2026-03-24T17:20:02.811Z",
+  "updatedAt": "2026-12-09T22:53:20.232Z",
   "stats": {
-    "totalRuns": 6,
-    "totalEpisodes": 6,
+    "totalRuns": 9,
+    "totalEpisodes": 9,
+    "totalDeals": 7,
+    "dealRatePercent": 78,
     "sourceCounts": {
-      "demo": 0,
-      "agents": 6
-    },
-    "modeCounts": {
-      "batch": 0,
-      "live": 6
+      "agents": 6,
+      "multi-model": 2,
+      "scripted": 1
     },
     "outcomeCounts": {
-      "Deal": 1,
-      "No Deal": 0,
+      "Deal": 2,
       "Multi-Shark Deal": 5,
-      "Unknown": 0
+      "No Deal": 2
     },
-    "totalEpisodeTranscriptWords": 1810,
-    "totalLlmInputWords": 5770,
-    "totalLlmOutputWords": 2262,
-    "estimatedTotalInputTokens": 7675,
-    "estimatedTotalOutputTokens": 3007,
-    "estimatedTotalCostUsd": 0.064294,
     "sharkDealCounts": {
       "Luna The Visionary": 5,
       "Wild Wes The Wildcard": 6,
-      "Vera The Brand Guru": 1
+      "Vera The Brand Guru": 1,
+      "Mark Cuban": 1
     },
-    "uniqueStartupCount": 1,
-    "pricingEstimate": {
-      "model": "gpt-5.4",
-      "pricingMode": "standard-short-context",
-      "inputUsdPer1MTokens": 2.5,
-      "outputUsdPer1MTokens": 15,
-      "estimatedTokensPerWord": 1.33,
-      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
-      "sourceNote": "OpenAI GPT-5.4 standard short-context pricing verified from official docs on 2026-03-21."
-    }
+    "totalDealDollarsUsd": 500000,
+    "uniqueStartupCount": 4
   },
   "runs": [
     {
@@ -705,6 +690,89 @@
           "estimatedInputTokens": 1317,
           "estimatedOutputTokens": 500,
           "estimatedCostUsd": 0.010793
+        }
+      ]
+    },
+    {
+      "runId": "7271bcf1-c241-4047-949b-f70f3bfb7a55",
+      "recordedAt": "2026-12-09T22:06:31.267Z",
+      "source": "multi-model",
+      "mode": "live",
+      "theme": "For hotel laundries losing robes, sew in washable RFID tags and mount readers on linen carts to flag robes headed to the wrong property",
+      "episodeCount": 1,
+      "episodes": [
+        {
+          "archiveEpisodeId": "6e1b3e42-947d-43ad-98eb-eca3a2a627bd",
+          "episodeId": "idea-2eircg2v-s1-3d73efbc",
+          "seed": 1,
+          "generatedAt": "2026-12-09T22:06:28.487Z",
+          "source": "multi-model",
+          "mode": "live",
+          "pitchId": "idea-2eircg2v",
+          "startupName": "LinenLoop",
+          "productName": "RobeRoute",
+          "askAmountUsd": 300000,
+          "equityPercent": 12,
+          "outcome": "No Deal",
+          "finalTerms": "No deal",
+          "dealCashUsd": 0,
+          "investors": []
+        }
+      ]
+    },
+    {
+      "runId": "cf7bd1b4-1118-4215-8956-649700678022",
+      "recordedAt": "2026-12-09T22:06:50.862Z",
+      "source": "multi-model",
+      "mode": "live",
+      "theme": "Grocers lose frozen stock to failed door seals; a clip-on strip flags leaky gaskets before freezer temperatures rise",
+      "episodeCount": 1,
+      "episodes": [
+        {
+          "archiveEpisodeId": "db0cb76c-def9-4cb4-bfcb-f2ef050debdc",
+          "episodeId": "idea-1nps4sgz-s1-6301dc77",
+          "seed": 1,
+          "generatedAt": "2026-12-09T22:06:50.860Z",
+          "source": "multi-model",
+          "mode": "live",
+          "pitchId": "idea-1nps4sgz",
+          "startupName": "SealSignal",
+          "productName": "FrostFlag",
+          "askAmountUsd": 300000,
+          "equityPercent": 10,
+          "outcome": "No Deal",
+          "finalTerms": "No deal",
+          "dealCashUsd": 0,
+          "investors": []
+        }
+      ]
+    },
+    {
+      "runId": "400c96b2-6c2a-4832-82cd-5f2be6b7cc6b",
+      "recordedAt": "2026-12-09T22:53:20.232Z",
+      "source": "scripted",
+      "mode": "live",
+      "theme": "barklight",
+      "episodeCount": 1,
+      "episodes": [
+        {
+          "archiveEpisodeId": "40f59707-f8b9-44be-91e5-95211967fc68",
+          "episodeId": "barklight-s1",
+          "seed": 1,
+          "generatedAt": "2026-12-09T22:53:20.229Z",
+          "source": "scripted",
+          "mode": "live",
+          "pitchId": "barklight",
+          "startupName": "Barklight Labs",
+          "productName": "MoodMutt Halo",
+          "askAmountUsd": 500000,
+          "equityPercent": 8,
+          "outcome": "Deal",
+          "finalTerms": "$500,000 for 9.5%",
+          "dealCashUsd": 500000,
+          "investors": [
+            "Mark Cuban"
+          ]
         }
       ]
     }
