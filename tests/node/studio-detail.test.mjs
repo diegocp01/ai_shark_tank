@@ -3,8 +3,44 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { addDistantGrid, detailControl } from '../../public/js/studio/detail.js';
 import { cranium, targets } from '../../public/js/studio/cast-shape.js';
-import { portraits } from '../../public/js/studio/cast-landmarks.js';
+import { founderStudy, portraits } from '../../public/js/studio/cast-landmarks.js';
+import { buildFor } from '../../public/js/studio/body.js';
 import { articulationAt, mouthCues } from '../../public/js/studio/delivery.js';
+
+test('the jaw shares a continuous ring with the neck through a vowel and a return to rest', () => {
+  const founders=['broad','oval'].map((faceShape,i)=>({
+    ...founderStudy({faceShape},i+1), skinTint:[1,1,1], hairTint:[1,1,1],
+  }));
+  for(const [name,p] of Object.entries({...portraits,broad:founders[0],oval:founders[1]})) {
+    const body=buildFor(p.study?{faceShape:name}:{model:name},1);
+    const {points,deltas,weights,bones,indices,jawRow,cols,rows}=cranium(p,{
+      open:name==='mark'||name==='broad',rise:.16+body.rise,height:body.height,
+      depth:body.depth,sy:body.skull[1],sz:body.skull[2],
+    });
+    const width=cols+1, jaw=deltas[targets.indexOf('jaw')];
+    const shared=new Set();
+    for(let i=0;i<indices.length;i+=3) {
+      const a=indices[i], b=indices[i+1];
+      if(Math.floor(a/width)===jawRow-1 && b===a+width) shared.add(b);
+    }
+    assert.equal(shared.size,cols,name+' neck uses the actual jaw vertices');
+    for(let i=0;i<width;i++){
+      const k=jawRow*width+i;
+      assert.equal(weights[k*4],1,name+' mandible attached to the skull');
+      const end=(rows*width+i)*4;
+      assert.equal(bones[end+1],1);
+      assert.equal(weights[end+1],1,name+' collar attached to the body');
+      for(const open of [0,.45,.8]){
+        const point=index=>new THREE.Vector3().fromArray(points,index*3)
+          .addScaledVector(new THREE.Vector3().fromArray(jaw,index*3),open);
+        const joint=point(k);
+        const upper=joint.clone().sub(point(k-width)), lower=point(k+width).sub(joint);
+        assert.ok(upper.y<0 && lower.y<0,name+' jaw folds over itself');
+        assert.ok(upper.angleTo(lower)<.29,name+' sharp turn under the jaw at '+i);
+      }
+    }
+  }
+});
 
 test('the five mouths keep their measured contour and a separate range of jaw motion', () => {
   const movement=new Set(), contours=new Set();

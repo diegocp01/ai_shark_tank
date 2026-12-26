@@ -45,62 +45,90 @@ function mouthAt(p,x) {
   return {f,y:lipCurve(curve,f)};
 }
 
-function canthus(p,x) {
+export function canthus(p,x) {
   const eye = p.eyes[Number(x > 0)];
   const [cx,cy,outer,inner,above,below] = eye;
   const dx = (x-cx) * Math.sign(cx);
   const u = clamp(dx/(dx > 0 ? outer : inner), -1, 1);
-  const h = (1-u*u) ** .78;
-  const tilt = (p === portraits.kevin ? 2.5 : 1) * u;
+  // The lower rim is flatter through its middle. The peak of the upper
+  // lid is slightly nasal, the low point of the lower lid slightly lateral.
+  const h = Math.max(0,1-u*u);
+  const tilt = (p === portraits.kevin ? 1.9 : p===portraits.barbara ? -.8 : .35)*u;
+  const corner=2.05*u*u+tilt;
   return {
-    eye, top: cy - above*h + 3*u*u + tilt,
-    bottom: cy + below*h + 3*u*u + tilt,
+    eye, top: cy - above*h**.83*(1-.15*u)+corner,
+    bottom: cy + below*h**.79*(1+.13*u)+corner,
   };
+}
+
+function nasalRelief(p,x,y) {
+  const [tip,wing,reach]=p.nose;
+  const [root,convexity,radius,flare,drift]=p.profile;
+  const dy=y-tip, t=(y-p.eyeLine)/(tip-p.eyeLine);
+  const axis=x-drift*ramp(t,-.18,.94), a=Math.abs(axis);
+  // The bony bridge ends above the tip. The two lobules sit on top of
+  // the cartilage, with a short curved return below and a separate septum.
+  const bridge=root*ramp(t,-.62,-.06)+(reach*.636-root)*ramp(t,-.05,1.04)
+    +convexity*gaussian(t-.44,.32);
+  const span=lerp(17.7,wing*.55,ramp(t,0,.96))+2.9*gaussian(t-.05,.28);
+  const dorsum=bridge*gaussian(axis,span)*(1-ramp(dy,-6,26));
+  const tipPad=(reach*.166+2.3)*gaussian(a-3.4,radius)*gaussian(dy-2,radius*1.12);
+  const columella=9.4*gaussian(axis,8.2)*gaussian(dy-15,10.7);
+  const ala=flare*gaussian(a-.71*wing,.292*wing)*gaussian(dy-8,12.3);
+  const sill=.53*wing+.22*(dy-12);
+  const nostril=6.7*gaussian(a-sill,wing*.166)*gaussian(dy-13+.17*(a-sill),4.1);
+  const crease=2.6*gaussian(a-wing+.013*(dy-7)**2,wing*.132)*gaussian(dy-9,13);
+  return dorsum+tipPad+columella+ala-nostril-crease;
 }
 
 // Shape the frontal and temporal planes, including a concave orbit with
 // a convex lid wrapping the cornea. The nose has separate bridge, tip,
 // alar folds and a short columella. Relief is independent of pigment.
-function relief(p,x,y,z) {
+function relief(p,x,y,z,lid,mouth) {
   const a = Math.abs(x);
-  const [tip, wing, reach] = p.nose;
-  const bridge = ramp(y,p.eyeLine-40,tip+8) * (1-ramp(y,tip-1,tip+30));
-  const nasalWidth = lerp(16,wing*.55, ramp(y,p.eyeLine,tip));
-  const ridge = (12 + (reach-12)*bridge) * gaussian(x,nasalWidth) *
-    ramp(y,p.eyeLine-38,p.eyeLine+3) * (1-ramp(y,tip+11,tip+34));
-  const nostril = gaussian(a-wing*.68,wing*.29)*gaussian(y-tip-6,12);
-  const lobe = gaussian(x,wing*.53)*gaussian(y-tip+1,15);
-  const ala = gaussian(a-wing,.17*wing)*gaussian(y-tip-8,9);
-  z += .685*ridge + 8*lobe + 15*nostril - 2.5*ala;
-  z -= 4 * gaussian(a-wing*.50,6)*gaussian(y-tip-14,3.8);
+  const [tip, wing] = p.nose;
+  const [brow,cheek,hollow,jowl,upper,lower]=p.planes;
+  if (a<72 && y>p.eyeLine-56 && y<tip+53) z+=nasalRelief(p,x,y);
   const [cx,cy] = p.eyes[Number(x>0)];
   const dx = x-cx, dy = y-cy;
-  z += 11*gaussian(a-82,31)*gaussian(dy-44,42);
-  z += 7*gaussian(dx,38)*gaussian(dy+24,16);
-  z -= 12*gaussian(dx,34)*gaussian(dy,23);
-  const orbit = (1-ramp(Math.abs(dx),23,36)) * (1-ramp(Math.abs(dy),11,25));
-  z = lerp(z, globe(p,cx,dx,dy) + 2.4, orbit);
-  const { f, y: contact } = mouthAt(p,x);
+  const lateral=dx*Math.sign(cx);
+  z += cheek*gaussian(a-78,36)*gaussian(dy-47+.34*lateral,38);
+  z -= hollow*gaussian(a-97,25)*gaussian(dy-87,38);
+  z += jowl*gaussian(a-83,39)*gaussian(y-p.chin+72,41);
+  z += brow*gaussian(dx,38)*gaussian(dy+28+.16*lateral,16);
+  z -= 8.3*gaussian(dx,33)*gaussian(dy,22);
+  const orbit=(1-ramp(Math.abs(dx),21,37))*(1-ramp(Math.abs(dy),10,29));
+  if(orbit) {
+    const top=y-lid.top, bottom=y-lid.bottom;
+    const hood=gaussian(top+3.4,4.8)-.76*gaussian(top+9.2,3.1);
+    const pad=gaussian(bottom-3,4.2)+.64*gaussian(bottom-10,6.5);
+    const volume=1.52+(1.95*hood+1.45*pad)*gaussian(lateral,29);
+    z=lerp(z,globe(p,cx,dx,dy)+volume,orbit);
+  }
+  const { f, y: contact } = mouth;
   const lip = y-contact;
   const weight = Math.max(0,1-f*f);
   const [, , , , top, bottom] = p.lips;
-  const muzzle = gaussian(x,55)*gaussian(lip,32);
-  z += 7*muzzle + weight * (
-    (6 + top*.36) * gaussian(lip+top*.49,top*.46) +
-    (6 + bottom*.28) * gaussian(lip-bottom*.43,bottom*.45) -
-    1.7*gaussian(lip,1.6));
-  z -= 4.9*gaussian(Math.abs(f)-1,.22)*gaussian(lip,9);
-  z -= 5*gaussian(x,30)*gaussian(lip-bottom-6,8);
-  z += 2.1*gaussian(a-9,5)*gaussian(lip+20,13);
-  z += p.chinPad*gaussian(x,42)*gaussian(y-p.chin+32,25);
-  z -= 2.5*gaussian(a-wing-(y-tip-12)*.44,5)*gaussian(y-tip-37,28);
+  const muzzle=gaussian(x,55)*gaussian(lip,39);
+  const bow=gaussian(a-11,7), centre=gaussian(x,8);
+  // Paired peaks and a central tubercle on the upper lip. The fuller
+  // lower lip rolls back into the labiomental fold before the chin.
+  const peaks=upper*(1+.16*bow+.12*centre)*gaussian(lip+top*(.41+.17*bow),top*.62);
+  const bolsters=lower*(1+.156*gaussian(a-13,11))*gaussian(lip-bottom*.42,bottom*.546);
+  z += 7.45*muzzle+weight*(peaks+bolsters-3.55*gaussian(lip,2.42));
+  z -= 4.2*gaussian(Math.abs(f)-1,.24)*gaussian(lip,10);
+  z -= 3.1*gaussian(x,32)*gaussian(lip-bottom-6,10);
+  z += (2.7*bow-1.1*centre)*gaussian(lip+top+8,13);
+  z += p.chinPad*gaussian(x,46)*gaussian(y-p.chin+33,28);
+  const fold=a-wing-(y-tip-10)*.47+.0025*(y-tip-28)**2;
+  z += (2.15*gaussian(fold-9,12)-2.3*gaussian(fold,5.9))*gaussian(y-tip-38,32);
   return z;
 }
 
 export function globe(p,cx,dx,dy) {
   // Scleral curvature and the slightly steeper corneal dome.
   return (p === portraits.lori ? 134 : p === portraits.barbara ? 130 : 139)
-    - (dx*dx+dy*dy)/75 - Math.sign(cx)*dx*.22 + 2.3*gaussian(Math.hypot(dx,dy),11);
+    - (dx*dx+dy*dy)/82 - Math.sign(cx)*dx*.29 + 2.5*gaussian(Math.hypot(dx,dy),11.3);
 }
 
 const still = targets.map(() => [0,0,0]);
@@ -120,14 +148,14 @@ function facialMotion(p, x, y, upper, lid, upperLid, mask) {
   // The middle of the upper lip rolls toward the incisors, the two
   // peaks rise on either side, and the centre of the lower lip drops
   // with the jaw. Each curve still resolves to zero at both corners.
-  const aperture = within**falloff * (1+bias*f);
+  const aperture = within**falloff * (1+bias*f) * (1-.57*ramp(a,.62,1));
   const arch = p.lipLift ? lipCurve(p.lipLift,f) :
     .84*gaussian(a-.34,.23)+.47*gaussian(f,.14);
   const roll = arch*gaussian(lip,13);
   // As the jaw opens, the lower lip loses the indentation made by the
   // upper lip at rest. A small roll remains over the lower incisors.
   const settle = (p.lips[3][4]-seam)*gaussian(lip,10)*within;
-  const floor = 1+.177*f*f+.047*gaussian(a-.37,.268);
+  const floor = 1+.123*f*f+.047*gaussian(a-.37,.268);
   const open = upper ? -lift*gaussian(lip,17)*aperture-roll/travel
     : lerp((1-lift)*aperture*floor+.53*settle/travel,mandible,ramp(lip,0,40));
   const sideways = slide*(upper ? .15*rim : lerp(.15*rim+.85*aperture,mandible,ramp(lip,0,34)));
@@ -162,13 +190,23 @@ function facialMotion(p, x, y, upper, lid, upperLid, mask) {
   const converge = -(1-within**(2.59-.73*falloff))*rimY*gaussian(lip,20.7);
   const curl = 4.8*gaussian(a-.66,.33)*gaussian(lip,18);
   const tuck = within*gaussian(lip,10.3);
+  const chin = gaussian(x-2*slide,42)*gaussian(y-p.chin+37,32);
+  const ala = gaussian(Math.abs(x)-p.nose[1]*.79,13)*gaussian(y-p.nose[0]-7,14);
+  const cheekFold = gaussian(a-1.06,.15)*gaussian(lip+24,25);
+  // The jaw is hinged behind the cheek. Opening draws the chin back and
+  // gently down, while the upper rim everts and the lower rim rolls in.
+  const lipRoll = gaussian(lip,10)*within;
+  const sine = Math.sign(x);
+  const jawSlide = slide*chin*.46+sine*(ala*.52-.9*commissure);
+  const relax = (2.3-.42*corners)*commissure;
   return [
-    [sideways-x*(purse-.19)*rim, travel*open-corners*(commissure+.36*cheek),
-      -7*mandible-1.6*rim+1.1*cheek-(upper?.75*roll*within:0)],
+    [sideways-x*(purse-.147)*rim+jawSlide, travel*open+relax-.36*corners*cheek-1.23*ala,
+      -(5.6+.073*travel)*mandible-1.69*chin-1.2*rim+1.1*cheek+1.05*ala+
+        (upper ? .65*lipRoll-.82*roll*within : -2.25*lipRoll)],
     [-x*(purse+.154)*rim, (upper ? -1 : 1)*funnel+4.9*rim+1.2*within*rim+curl,
       (6.3+11*purse)*rim+(3.5+10*purse)*commissure],
-    [x*(p===portraits.kevin?.087:.179)*rim, -cornerLift-6*cheek-2.8*rim-
-      (upper?1:-1)*smileGap*within*rim-2.3*squint, 4*cheek-6*commissure+1.2*squint],
+    [x*(p===portraits.kevin?.087:.148)*rim+sine*1.62*ala, -cornerLift-6*cheek-2.8*rim-
+      (upper?1:-1)*smileGap*within*rim-2.3*squint-1.91*ala, 4*cheek-6*commissure+1.2*squint-1.9*cheekFold],
     [-x*.04*rim, 6*commissure-1.4*rim, 2*rim],
     [0,blink,dz],
     [0,-5*brow,1.3*brow],
@@ -209,8 +247,8 @@ export function sampleGrid(p, mapped, hairMaterial, name, cols, rows, sample, an
       const crown = name==='Crown' ? Math.max(1-ramp(y,77,95),ramp(Math.abs(x),99,128)) : 0;
       const beard = name==='Sculpted head' && p.beard ? ramp(y,342-54*ramp(Math.abs(x),75,110),373-67*ramp(Math.abs(x),75,110)) * ramp(Math.abs(x)+Math.max(0,y-346)*1.75,63,94) : 0;
       const hairline = name==='Sculpted head' ? 1-ramp(y,73,88) : 0;
-      const tint = Math.max(hair ? 1 : hairline,crown,beard*.85);
-      const pigment = beard>0 ? 1-beard*(.78+.14*Math.cos(x*44+y*31)) : 1;
+      const tint = Math.max(hair ? 1 : hairline,crown,beard*.85*(v.beard??1));
+      const pigment = beard>0 ? 1-beard*(v.beard??1)*(.78+.14*Math.cos(x*44+y*31)) : 1;
       for (let c=0;c<3;c++) colors[base+c]=light*pigment*lerp(p.skinTint[c],p.hairTint[c],tint);
     } else colors[base]=colors[base+1]=colors[base+2]=light;
     const [px,py,mix] = v.patch || [0,0,0];
@@ -268,7 +306,99 @@ export function cheekPatch(p,x,y,z,mix) {
   return [ux,uy,mix];
 }
 
-export function cranium(p) {
+// Follow an oblique edge from under the chin, around the angle of
+// the mandible and up to the nape. The throat shares that entire loop,
+// including the jaw displacement, normals and texture coordinates.
+function cervicalPoint(p,fit,a,q,rim) {
+  const fullness = p===portraits.kevin ? 1 : p===portraits.daymond ? .76 :
+    p===portraits.mark ? .55 : p===portraits.barbara ? .47 : .24;
+
+  const {x:x0,y:y0,z:z0}=rim;
+  const {rise,height,depth,sy,sz,open}=fit;
+  const rear=ramp(-Math.cos(a),-.056,.66);
+  const low=p.eyeLine+64-51*rear, high=p.eyeLine+(open?285:197)/p.mm;
+  const y=lerp(y0,high,q*(.52+.48*q));
+  const dist=y-y0;
+  const v=(y-low)/(high-low);
+  const flared = ramp(v,.55,1);
+  const taper = 1-.132*Math.sin(v*Math.PI);
+  const tendon = Math.abs(a)-(1.87-v*(open?1.98:1.64));
+  const muscle = gaussian(tendon,.22)*Math.sin(v*Math.PI);
+  const r = p.neck*(taper+.043+.025*fullness)+24*flared+7.9*muscle;
+  const breadth = (r-8*rear*(1-v))*(1-.196*rear*(1-ramp(v,0,.28)));
+  let x = breadth*Math.sin(a)*(open?1-.29*ramp(v,.61,.82):1);
+  // Carry the tissue under the mandible back to the hyoid, then turn
+  // down into the throat. The fold rises towards the angle of the jaw.
+  const below = y-p.chin+49*(1-Math.cos(a));
+  const jaw = gaussian(a,.85)*gaussian(below+27,42+fullness*16);
+  const larynx = gaussian(a,.304)*gaussian(below-38,22);
+  const collar = ramp(below,9,78);
+  const hollow = gaussian(tendon+.28,.15)*gaussian(below-9,68);
+  const skinFold = below-36-6*Math.sin(3*a+.32)+11*(1-Math.cos(a));
+  const line = gaussian(skinFold,3.8)+.53*gaussian(skinFold-23,4.3);
+  let z = -16 + .91*r*Math.cos(a)-11*v + (36+17*fullness)*jaw
+    + (5+2*fullness)*larynx + 9*collar*gaussian(a,.87) - 2.8*hollow - 1.05*line*fullness;
+  z+=rear*(-8*gaussian(v-.29,.13)+6*gaussian(v-.48,.14));
+  const behind = ramp(Math.abs(a),1.4,1.92);
+  const h=.47+(rise+sy*(.011+(p.eyeLine-y)*p.mm*.001))/height;
+  if(open) {
+    // The open placket exposes the suprasternal notch below the collar.
+    // Flare the skin into the shirt and tuck the end under its first button.
+    const target=.045+.012*ramp(.5-h,-.018,.055)-.018*ramp(.4-h,0,.024)-.042*a*a;
+    z=lerp(z,(target*depth+.004)/(p.mm*.001*sz),ramp(.56-h,0,.09)*(1-ramp(Math.abs(a),.56,1.37)));
+  }
+  // The lower jaw turns in under the chin and curves into the throat.
+  // Preserve the posterior width beneath the ear before the collar flares.
+  const face=Math.max(0,Math.cos(a));
+  const extent=32-18*face+3*fullness;
+  const roll=1-Math.exp(-dist/extent);
+  // Match the incoming tangent, then let the larger muscles take over.
+  const fair=dist*Math.exp(-dist/9);
+  x=lerp(x0,x,roll)+fair*(rim.dx-(x-x0)/extent);
+  z=lerp(z0,z,roll)+fair*(rim.dz-(z-z0)/extent);
+  const t = p.study ? 486 + 116*(v-.55) : 454 + 113*(v-.49);
+  const s = Math.sin(a)*Math.min(84,p.neck*.87);
+  const plane = .196*muscle-.10*hollow-.16*jaw+.072*larynx-.13*line*(.38+.62*fullness);
+  // Ambient contact follows the neckband from the front of the throat
+  // to the raised edge behind the ear. Keep the open V in the light.
+  const level=(p===portraits.lori?.496:.504)-(open?.026:.013)*face**2;
+  const band=(1-ramp(h,level-.006,level+.015))*(open?ramp(Math.abs(a),.26,.67):1);
+  const contact = .112*gaussian(v-(open?.52:.66),.066)+.285*band;
+  // Blend a second patch from the jaw into the neck. The under-chin
+  // occlusion fades down the sternocleidomastoid to the clavicle.
+  const throat = lerp(.30,1.14,ramp(v,.27,open?.50:.71))+.45*plane-.03*flared-contact;
+  const nape = .69-.17*gaussian(y-p.eyeLine-142,42)+.07*ramp(v,.32,.53)-.13*ramp(v,.51,.65)+.06*muscle;
+  const patch = cheekPatch(p,x,y,z,(open?.58:.36)+.21*ramp(Math.abs(a),.18,1.2));
+  const [px,py] = sidePatch(p,a,x,y,z);
+  const mix = lerp(patch[2],1,behind);
+
+  const drift=ramp(dist,0,39);
+  const blend=(u,v)=>lerp(u,v,drift);
+  const light=blend(rim.light,lerp(throat,nape,rear));
+  const collarY=p.eyeLine+(.011+(rise+height*(.47-level))/sy)*1000/p.mm;
+  const anchor=ramp(dist,1,Math.max(32,collarY-y0+7));
+  const jawFollow=1-ramp(dist,0,Math.min(94,high-y0));
+  return {
+    x,y,z,s:blend(rim.s,s),t:blend(rim.t,t),light,anchor,
+    patch:[blend(rim.patch[0],px),blend(rim.patch[1],py),blend(rim.patch[2],mix)],
+    cheek:[blend(rim.cheek[0],patch[0]),blend(rim.cheek[1],patch[1]),
+      blend(rim.cheek[2],lerp(patch[2],.21+.61*ramp(y,p.eyeLine-41,p.eyeLine+76),behind)/mix)],
+    motion:rim.motion.map(d=>[d[0]*jawFollow,d[1]*jawFollow,d[2]*jawFollow]),
+    beard:1-ramp(dist,0,24),
+  };
+}
+
+function longitude(p,a,chin) {
+  const c=Math.cos(a),u=Math.sin(a);
+  const end=chin-(chin-p.eyeLine-75)*(1-c)*(.5+.245*(1+c));
+  const start=lerp(p.eyeLine+17,p.lips[3][4]+17,ramp(c,.15,.78));
+  const across=.66*p.neck+40;
+  const z=-9+c*(c>0?131:p.neck*.58+62);
+  return {a,u,c,start,end,compress:Math.min(.64,(chin-end)/(end-start)),
+    x:u*across,z};
+}
+
+export function cranium(p,fit={rise:.16,height:1,depth:1,sy:1,sz:1,open:false}) {
   const line = p.eyeLine, seam = p.lips[3][4];
   const top = p.sections[0][0], chin = p.sections.at(-1)[0]-.01;
   const rings = [top];
@@ -280,19 +410,41 @@ export function cranium(p) {
   };
   band(top+10,6); band(line-34,29); band(line,12);
   const topLid = rings.length-1;
-  rings.push(line); band(line+31,11); band(seam-24,22); band(seam,10);
+  rings.push(line); band(line+31,11);
+  // Concentrate loops under the nose and along the first millimetre of
+  // each lip. This keeps highlights continuous without a denser skull.
+  band(p.nose[0]-9,6); band(p.nose[0]+21,14); band(seam-24,6);
+  band(seam-6,7); band(seam,4);
   const upper = rings.length-1;
-  rings.push(seam); band(seam+24,11); band(chin-8,15); band(chin,6);
+  rings.push(seam); band(seam+6,4); band(seam+24,8); band(chin-8,15); band(chin,6);
   const across=128, nape=54;
   const sections = rings.map(y=>section(p.sections,y));
-  const mesh = sampleGrid(p,true,false,'Sculpted head',across+nape,rings.length-1,(i,j)=>{
-    const base = rings[j], [left,right,front,side,rear] = sections[j];
-    // Keep sufficient resolution on the sagittal features while avoiding
-    // a long final triangle stretched all the way from the temple to the ear.
-    const f = 2*i/across-1;
-    const theta = i <= across ? f*Math.PI*.5-.214*Math.sin(f*Math.PI) : Math.PI*(.5+(i-across)/nape);
-    const u = Math.sin(theta), cos = Math.cos(theta);
-    const x = u*(u<0 ? left:right);
+  const columns = Array.from({length:across+nape+1},(_,i)=>{
+    const f=2*i/across-1;
+    const a=i<=across ? f*Math.PI*.5-.214*Math.sin(f*Math.PI)
+      : Math.PI*(.5+(i-across)/nape);
+    return longitude(p,a>Math.PI?a-2*Math.PI:a,chin);
+  });
+  const jaw=rings.length-1, neckRows=36;
+  const mental=section(p.sections,p.chin-30)[2]+p.chinPad-122;
+  const rim=[];
+  const mesh=sampleGrid(p,true,false,'Sculpted head',across+nape,jaw+neckRows,(i,j)=>{
+    const {u,c:cos,a:theta,start,end,compress}=columns[i];
+    if(j>jaw) return cervicalPoint(p,fit,theta,(j-jaw)/neckRows,rim[i]);
+    const d=Math.max(0,rings[j]-start);
+    const arc=d/(chin-start);
+    const base=d ? start+(end-start)*arc*(1+compress*(1-arc)) : rings[j];
+    const [left,right,front,side,rear]=d ? section(p.sections,base) : sections[j];
+    const z0=side+(cos>=0 ? front-side : side-rear)*cos;
+    // A raised zygomatic arch runs from each cheekbone toward the ear.
+    // Beneath it the masseter widens into the corner of the lower jaw.
+    const dy=base-line;
+    const temple=-3.5*gaussian(dy+18,33);
+    const arch=5.1*gaussian(dy-26-.16*(z0-38),19);
+    const masseter=p.planes[3]*gaussian(dy-100,40)-p.planes[2]*gaussian(dy-73,22);
+    const sidePlane=gaussian(z0-62,52)*(temple+arch+masseter)*ramp(1-cos,.18,.55);
+    const drop=end-base;
+    const x=lerp(u*((u<0 ? left:right)+sidePlane),columns[i].x+.22*u*drop,ramp(arc,.4,1));
     const mask = ramp(cos,.04,.53);
     const lid = canthus(p,x);
     const mouth = mouthAt(p,x);
@@ -300,8 +452,13 @@ export function cranium(p) {
     const eyeShift = (lidY-line)*(1-ramp(Math.abs(base-line),0,32))*(1-ramp(Math.abs(x-lid.eye[0]),26,39));
     const mouthShift = (mouth.y-seam)*(1-ramp(Math.abs(base-seam),0,34))*(1-ramp(Math.abs(x),53,76));
     const y = base+(eyeShift+mouthShift)*mask;
-    const z0 = side + (cos>=0 ? front-side : side-rear)*cos;
-    const z = mask===0 ? z0 : lerp(z0,relief(p,x,y,z0),mask*ramp(base,top,top+30)*(1-ramp(base,chin-20,chin)));
+    const faceZ=mask===0 ? z0 : lerp(z0,relief(p,x,y,z0,lid,mouth),mask*ramp(base,top,top+30));
+    // Meet the throat at a glancing angle on the underside of the chin
+    // and a much shallower slope across the occiput.
+    const contour=columns[i].z+(cos>0
+      ? cos*mental*(1-Math.exp(-drop/16.5))+.19*cos*(1-cos)*drop
+      : cos*.68*drop);
+    const z=lerp(faceZ,contour,ramp(arc,.35+.06*cos,.96));
     // Shared cheek vertices must keep identical deltas beyond the
     // measured lip corners, even where the rim slopes down into a fold.
     const topLip = j<=upper || (j===upper+1 && Math.abs(mouth.f)>=1);
@@ -321,8 +478,17 @@ export function cranium(p) {
     const cheek = cheekPatch(p,x,y,z,p===portraits.daymond
       ? .11+.71*ramp(y,line-136,line+90)
       : .21+.61*ramp(y,line-41,line+76));
-    return {x,y,z,s,t,light:ambient,motion,patch:[su,sv,blend*(1-pole)],cheek};
+    const vertex={x,y,z,s,t,light:ambient,motion,patch:[su,sv,blend*(1-pole)],cheek,anchor:0};
+    if(j===jaw-3)rim[i]=vertex;
+    if(j===jaw) {
+      const before=rim[i];
+      vertex.dx=(x-before.x)/(y-before.y);
+      vertex.dz=(z-before.z)/(y-before.y);
+      rim[i]=vertex;
+    }
+    return vertex;
   },true,[topLid,upper]);
+  mesh.jawRow = jaw;
   mesh.lip = {row:upper,width:across+nape+1,center:across/2};
   return mesh;
 }
