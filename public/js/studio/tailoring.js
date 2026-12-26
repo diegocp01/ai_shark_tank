@@ -56,11 +56,15 @@ function weave(body,x,y,z,arm,open) {
   const arch=bell(y-body.sternum-.038,.095);
   const chest=body.chest*lerp(bridge,1,fullness)*rib*(1-.73*ramp(a,.100,.192));
   const under=bell(y-body.sternum+.089-.15*(a-.088),.037)*bell(a-.091,.079);
-  const abdomen=body.abdomen*bell(y-.096,.11)*bell(a,.142);
+  // On a broad frame the lining bridges the small of the back. Let
+  // the jacket hang from the blades, with room over the abdomen.
+  const straight=ramp(body.width,.895,.968);
+  const abdomen=body.abdomen*bell(y-.132,.142)*bell(a,.158);
   const hollow=bell(a-.139,.026)*bell(y-.346-.16*(a-.14),.055);
   // Shaped side seams and abdomen, with distinct sleeve ease at the elbow.
-  const spread=((body.girth-1)*ease+body.taper*waist)*torso;
-  let width=a*(1+spread)+(a-centre)*sleeve;
+  const spread=((body.girth-1)*ease+body.taper*waist*(1-.41*straight))*torso;
+  const tail=straight*torso*ramp(.092-y,0,.155);
+  let width=a*(1+spread-.013*tail)+(a-centre)*sleeve;
   // Cloth gathers diagonally on the inside of the arm, with a straighter
   // seam along the outer line of the sleeve.
   const inside=ramp(centre-a,-.052,.048);
@@ -98,7 +102,7 @@ function weave(body,x,y,z,arm,open) {
   depth+=(.003*backFold*torso+ramp(-z,.012,.062)*rumple)*-.79;
   depth+=front*torso*(chest+abdomen-.007*hollow-(fitted?.008:.003)*under);
   depth+=arm*(.0046*bell(y-.241,.053)*front-.0038*bell(y-.286,.076)*(1-front));
-  depth+=front*torso*(body.taper*.14*waist+.006*bell(y-.158,.16));
+  depth+=front*torso*(body.taper*.14*waist+(.006+.003*straight)*bell(y-.191,.154));
   depth+=.004*cap-.011*inner;
   // Project the abdomen forward. The back has its own contour, so a
   // broad chest doesn't produce a matching hump behind the shoulders.
@@ -107,15 +111,17 @@ function weave(body,x,y,z,arm,open) {
   const dorsal=ramp(-z,.026,.142);
   const bow=bell(y-.288,.133)*(.017+.036*(body.girth-1));
   const nape=bell(y-.409,.036)*.0056;
-  depth+=torso*dorsal*(.029*bell(y-.11,.098)+.015*bell(y+.117,.082)+.51*bow+nape);
+  depth+=torso*dorsal*((.029-.019*straight)*bell(y-.11,.127)
+    +.015*bell(y+.117,.082)+.51*bow+nape+.006*straight*bell(y-.267,.103));
+  depth+=tail*ramp(-z,.008,.125)*.013;
   // Fold the back into the waist with two unequal diagonal ripples
   // between the side darts. Keep ease over the blades and hips.
   const waistLine=y-.141+.39*a+.007*side+.015*Math.sin(11*x);
   const flanks=torso*ramp(-z,.051,.098)*bell(a-.104,.068);
   const drag=bell(waistLine,.02)-.65*bell(waistLine-.024,.011);
   const lower=bell(waistLine+.029+.31*a,.018)-.61*bell(waistLine+.049+.31*a,.012);
-  depth+=flanks*(.008*drag+.006*lower);
-  width-=flanks*(.0055*drag+.0032*lower);
+  depth+=flanks*(.0058*drag+.0041*lower);
+  width-=flanks*(.004*drag+.0024*lower);
   // The two side panels are suppressed at the waist. Fabric spanning the
   // shoulder blades pulls into a diagonal fold above each rear dart.
   const scapula=bell(y-.337,.113)*bell(a-.105,.058);
@@ -160,7 +166,7 @@ function weave(body,x,y,z,arm,open) {
   depth+=(.0065*bell(arm-.65,.18)-seam+.0037*ridge)*front;
   depth+=ramp(-z,.054,.105)*(.73*seam-.0061*ridge);
   const lengthen=(body.arm-.27)*arm*ramp(.42-y,0,.27);
-  const sleeveEnd=.025*arm*ramp(.16-y,.01,.235);
+  const sleeveEnd=(.025+(side<0 && !fitted?.0022:0))*arm*ramp(.16-y,.01,.235);
   const height=y+shoulderLift-.003*ramp(a,.207,.246)*arm-lengthen+sleeveEnd;
   if(open && z>-.008) {
     const cutaway=(1-ramp(a,.048,.069))*ramp(y,.39,.457);
@@ -216,12 +222,13 @@ function quarter(body,x,y,z,arm,w,h,d) {
 // The pattern is authored as a closed surface. Give each front quarter
 // its own edge down the centre line, retaining all skin and bend weights.
 // A buttoned jacket can open below its last button. An open jacket falls
-// to either side of the shirt as far up as the notch.
-function splitFront(geo,height) {
+// to either side of the shirt as far up as the notch. Split the back
+// hem separately for a centre vent under the lower spine.
+function splitCoat(geo,height) {
   const p=geo.attributes.position, faces=geo.index.array;
   const seam=[], right=new Map();
   for (let i=0;i<p.count;i++) {
-    if(Math.abs(p.getX(i))>1e-6 || p.getZ(i)<0 || p.getY(i)>height) continue;
+    if(Math.abs(p.getX(i))>1e-6 || p.getY(i)>(p.getZ(i)<0?.071:height)) continue;
     right.set(i,p.count+seam.length);
     seam.push(i);
   }
@@ -239,8 +246,16 @@ function splitFront(geo,height) {
   for(const [key,attr] of Object.entries(geo.attributes)) geo.setAttribute(key,addEdge(attr));
   geo.morphAttributes.position=geo.morphAttributes.position.map(addEdge);
   const sort=(a,b)=>p.getY(a)-p.getY(b);
-  seam.sort(sort);
-  return {split:p.count, edges:[seam,seam.map(i=>right.get(i))]};
+  const front=seam.filter(i=>p.getZ(i)>=0).sort(sort);
+  const rear=seam.filter(i=>p.getZ(i)<0).sort(sort);
+  // The narrow fold between the overlapping panels faces the inside
+  // of the coat. From the side it must hide the set behind the actor.
+  const lining=[];
+  for (let j=1;j<rear.length;j++) {
+    const a=rear[j-1], b=rear[j];
+    lining.push(a,b,right.get(a),b,right.get(b),right.get(a));
+  }
+  return {split:p.count, edges:front.length?[front,front.map(i=>right.get(i))]:null, lining};
 }
 
 export function cutWool(geo,body,look) {
@@ -248,7 +263,7 @@ export function cutWool(geo,body,look) {
   const walkingCoat=jacket && Boolean(look.faceShape);
   const unbuttoned=look.model==='mark';
   const double=look.portrait==='daymond';
-  const {split,edges}=jacket && !double ? splitFront(geo,unbuttoned?.43:.04) : {split:Infinity};
+  const {split,edges,lining}=jacket ? splitCoat(geo,double?-Infinity:unbuttoned?.43:.04) : {split:Infinity};
   const {position:p,skinWeight,skinIndex}=geo.attributes;
   const colors=[];
   const seams=[];
@@ -286,7 +301,13 @@ export function cutWool(geo,body,look) {
     const sleeveFold=.088*Math.cos(137*y+48*x+34*z)*hinge;
     const fastener=bell(a-(double?.048:unbuttoned?.074:.008),.014)*
       (bell(y-.121,.013)+bell(y-.034,.013))*ramp(z,0,.038);
-    const shade=Math.max(.27,1-.58*underarm-.44*lapel-.33*seam-.104*hinge-.30*corner-shoulder-dart+sleeveFold-.54*fastener);
+    // Two free edges with a 15 mm overlap. A crease and a small
+    // shadow down the inner flap keep the slit legible in profile.
+    const slit=jacket&&!arm ? ramp(.071-y,0,.161)*ramp(-z,.059,.109) : 0;
+    const facing=slit*(1-ramp(a,0,.068));
+    const underlap=side>0?facing:0;
+    const shade=Math.max(.23,1-.58*underarm-.44*lapel-.33*seam-.104*hinge-.30*corner-shoulder-dart+sleeveFold-.54*fastener
+      -.71*underlap*bell(a-.008,.018)+.17*facing*bell(a,.007));
     colors.push(shade,shade,shade);
     const setIn=lerp((arm-.45)*.16,a-.19,ramp(y,.354,.435));
     seams.push(setIn,original,originalZ,y);
@@ -337,7 +358,9 @@ export function cutWool(geo,body,look) {
     // The edge of the wool belongs under the neckband. Cut it below the
     // top button rather than leaving a strip of suit above the knot.
     const throat=jacket?ramp(y,.443,.494)*ramp(z,-.049,.021)*(1-ramp(a,.063,.112)):0;
-    p.setXYZ(i,px,py+hem+rise-.014*throat,pz+slack+(unbuttoned?.011:double?0:.003)*edge-.017*throat-tuck);
+    const flap=(side>0?.0045:-.002)*facing+.002*slit*bell(a-.03,.012);
+    p.setXYZ(i,px-side*.0075*facing,py+hem+rise-.014*throat+.004*underlap,
+      pz+slack+(unbuttoned?.011:double?0:.003)*edge-.017*throat-tuck+flap);
   }
   for (const morph of [gather,...steps,...waist]) geo.morphAttributes.position.push(new THREE.BufferAttribute(morph,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
@@ -356,6 +379,10 @@ export function cutWool(geo,body,look) {
     for(let i=0;i<out.array.length;i++) out.array[i]-=normal.array[i];
     return out;
   });
+
+  // Attach the inside fold after deriving normals so the overlap
+  // retains a pressed edge through the seated and walking morphs.
+  if(lining?.length) geo.setIndex([...geo.index.array,...lining]);
   return edges;
 }
 
@@ -815,7 +842,7 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
       const y=lerp(mark?.044:.16,blazer?.469:.459,v);
       const width=(mark?.066+.003*ramp(y,.16,.42):lerp(.005,.08,v))-(mark?.015:blazer?.012:.026)*ramp(y,.433,.487)
         +(open?.005*ramp(y,.376,.424):0);
-      const cut=open?.026*ramp(y,.397,.469)+.0013*side*bell(y-.435,.023):-.0001;
+      const cut=open?.026*ramp(y,.397,.469)+.0013*side*bell(y-.435,.023)-.0008*(1-ramp(y,.368,.405)):-.0001;
       const x=side*lerp(cut,width,u);
       const fold=(.0012*Math.sin(9*u+7*v)+.00053*Math.cos(17*u-10*v))*Math.sin(Math.PI*v)*ramp(v,.1,.7);
       const points=open?.063:.045;
@@ -825,10 +852,10 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
       const tieShadow=!open&&!blazer ? .45*bell(Math.abs(x)-.019,.008)*bell(y-.410,.054)
         +.24*bell(x,.028)*ramp(y,.18,.43) : 0;
       const shadow=.43*ramp(u,.72,1)+.35*shade+tieShadow-.04*bell(y-.282,.108)+tuckShadow;
-      const gather=mark ? bell(y-.103,.065)*.003*Math.sin(y*117+6*u+side) : 0;
+      const gather=mark ? bell(y-.114,.075)*(.0035*Math.sin(y*114+6*u+side)+.0011*Math.cos(y*167-2.7*u)) : 0;
       const tuck=mark ? .006*(1-ramp(y,.04,.09))+.009*ramp(u,.62,.91)*(1-ramp(y,.30,.35)) : 0;
       const behindNotch=mark?.005*ramp(y,.347,.379)*(1-ramp(y,.417,.444))*ramp(u,.42,.73):0;
-      const pull=mark?.0012*bell(y-.243,.172)*Math.sin((y+.30*x)*88.5+1.1):0;
+      const pull=mark?.0025*bell(y-.243,.172)*Math.sin((y+.30*x)*88.5+1.1):0;
       const flat=open?ramp(u,.109,.32):1;
       const behindTie=open || blazer ? 0 : .013*(1-ramp(y,.16,.203));
       const base=quarterAt(body,x,y,.0055+(fold+gather+pull)*flat-tuck+behindNotch-behindTie);
@@ -838,7 +865,14 @@ export function dressFront({spine,body,materials,look,mic,wool,silk,shell,edges}
         // Its folded front edge continues from the top button into the V.
         const lip=bell(u,.16)*ramp(y,.393,.424);
         const seam=bell(u-.084,.028)*ramp(y,.405,.433);
-        base[2]+=.002*lip-.00032*seam;
+        // The button band is a double thickness of cotton. Preserve
+        // a continuous overlap and the pressed channel down its edge.
+        const bandEdge=Math.abs(x)-.0126;
+        if(side>0) base[2]+=.00055*bell(x,.0038)*(1-ramp(y,.368,.405));
+        const pressed=1-ramp(y,.372,.408);
+        const stitch=bell(bandEdge,.0018)*pressed;
+        base[2]+=.002*lip-.00032*seam+.0019*pressed*(1-ramp(bandEdge,-.004,.004))-.0007*stitch;
+        light+=.056*pressed*bell(x,.011)-.118*stitch;
         const t=Math.asin(u*.856)/(2*Math.PI-.7);
         const band=stand(side>0?t:1-t,0);
         for(let k=0;k<3;k++)base[k]=lerp(base[k],band[k],ramp(y,.428,.459));

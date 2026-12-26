@@ -190,6 +190,7 @@ function sewEdges(wool, look, light, body) {
         creaseShade=pleat*flex;
       `);
     shader.fragmentShader = `
+      ${skinGrain}
       uniform vec3 clothLoad;
       uniform float fastening;
       uniform vec2 sleeveFit;
@@ -242,7 +243,17 @@ function sewEdges(wool, look, light, body) {
       float inner=1.-smoothstep(-.038,.042,u);
       float depth=smoothstep(-.046,.043,v);
       float footprint=length(fwidth(cut.yzw));
-      float crisp=1.-smoothstep(.0028,.012,footprint);
+      float crisp=1.-smoothstep(.0034,.015,footprint);
+      // Short tufts in a brushed face catch light at different angles.
+      // Keep the coarser, irregular yarn visible after the finest weave
+      // has mipmapped away. All coordinates follow the original pattern.
+      vec2 grainUv=vec2(cut.y+.59*cut.z,cut.w+.27*cut.z);
+      float fleck=mottling(grainUv*vec2(468.,287.));
+      float fibre=mottling(grainUv*vec2(138.,56.));
+      float thread=mottling(grainUv*vec2(824.,106.));
+      float strands=1.-smoothstep(.00042,.0026,footprint);
+      float tuft=(.072*fibre+.128*fleck)*crisp+.16*thread*strands;
+      diffuseColor.rgb*=1.+tuft;
       float crease=0.;
       if(sleeve>.001 && crisp>0.) {
         // As the cuff rises, spare cloth moves into the crook of the elbow.
@@ -262,7 +273,14 @@ function sewEdges(wool, look, light, body) {
           .63*taperFold*tuck(hanging,.0068)*depth;
         float cuffFold=tuck(cut.w-.068+.81*v+.41*u,.0054)
          +.73*tuck(cut.w-.042+.48*v+.21*u,.0036);
-        crease=crisp*sleeve*ease*(1.36*flex*pull+.93*drag+.84*cuffFold);
+        // Wider folds roll over one another above the bent elbow.
+        // The outer seam stays under tension and is comparatively smooth.
+        float roll=pitch-.072+.32*hand*v-.69*u+bias;
+        float stack=tuck(roll,.0084)+.78*tuck(roll+.048+.32*u-.51*v,.0077)
+          +.64*tuck(roll-.041-.11*u+.32*v,.0063);
+        float tension=1.-smoothstep(.04,.085,abs(v-.031));
+        crease=crisp*sleeve*ease*(1.64*flex*pull+1.13*drag+.84*cuffFold
+          +(.18+1.15*flex)*stack*(.38+.62*tension));
       }
       // Compress the flank bearing the torso's weight. Fan the bias
       // creases out from the fastening and release them on standing.
@@ -280,12 +298,20 @@ function sewEdges(wool, look, light, body) {
       float push=flex*crisp*drape*(1.-smoothstep(.304,.352,cut.w));
       crease+=push*(1.02*tuck(pit+.012,.0072)+.86*tuck(pit-.028-.12*hand*cut.y,.0054)
         +.48*tuck(pit+.041-.28*abs(cut.y-.12),.0045));
-      float relief=crease-.64*press+.36*shoulder-.35*back-.41*cuff+.32*lip;
-      diffuseColor.rgb*=clamp(1.+.32*crease,.48,1.24);
+      // A bias line runs from the armhole toward the centre seam
+      // when the shoulder advances. The vent remains pressed below.
+      float balance=cut.w-.222-.69*(abs(cut.y)-.11)+.009*hand;
+      float blade=smoothstep(.035,.124,abs(cut.y));
+      float ventEnd=1.-smoothstep(-.112,.082,cut.w);
+      crease+=upperBack*crisp*(blade*(.68+.47*flex)*(
+        tuck(balance,.012)+.71*tuck(balance+.041+.31*cut.y,.009))
+        +.63*ventEnd*tuck(cut.y-.018,.0074));
+      float relief=crease-.64*press+.36*shoulder-.35*back-.41*cuff+.32*lip+.034*tuft;
+      diffuseColor.rgb*=clamp(1.+.38*crease,.39,1.33);
       diffuseColor.rgb*=1.-creaseShade;
       diffuseColor.rgb*=1.-.42*press+.21*shoulder-.39*cuff-.34*back+.23*lip*stitch;
       diffuseColor.rgb*=1.-face*(.49*centre-.16*edge+.18*sideSeam);
-      diffuseColor.rgb*=1.-upperBack*(.35*vent-.17*raised);
+      diffuseColor.rgb*=max(.16,1.-upperBack*(.42*vent-.23*raised+ventEnd*welt(cut.y,.0024)*.42));
       if (fastening>.9) {
         float frontHair=face*(1.-sleeve)*smoothstep(.304,.458,cut.w);
         float shoulderFall=1.-smoothstep(.019,.069,abs(abs(cut.y)-.107));
@@ -304,19 +330,20 @@ function sewEdges(wool, look, light, body) {
       vec3 axisX=cross(ty,normal), axisY=cross(normal,tx);
       float denom=dot(tx,axisX);
       vec3 offset=axisX*dFdx(relief)+axisY*dFdy(relief);
-      normal=normalize(normal+.00146*sign(denom)*offset/max(abs(denom),1.e-9));
+      normal=normalize(normal+.00186*sign(denom)*offset/max(abs(denom),1.e-9));
     `).replace('#include <opaque_fragment>',`
       // The fine pile of brushed wool catches a broad grazing highlight.
       // Use the deformed normal so it travels with the bent sleeve.
       float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
       float nap=grazing*grazing*(.53+.47*max(dot(normal,vec3(-.6,.72,.35)),0.));
-      outgoingLight+=(.011+.16*sqrt(max(vec3(0.),diffuseColor.rgb)))*nap;
+      outgoingLight+=(.013+.176*sqrt(max(vec3(0.),diffuseColor.rgb)))*nap*(1.+tuft);
       // A raking fill brings out the nap of black knitwear. An overhead
       // strip lights the projecting folds, leaving the valleys in shadow.
       float rake=max(dot(normal,normalize(vec3(-.43,.78,.42))),0.);
       float topLight=smoothstep(.18,.92,rake);
-      outgoingLight+=vec3(.013,.013,.015)*topLight*(fastening>.9?1.0:.53)
-        *(.65+.35*max(0.,crease))*(1.-.45*creaseShade);
+      outgoingLight+=vec3(.016,.016,.018)*topLight*(fastening>.9?1.0:.74)
+        *(.73+.51*max(0.,crease)+tuft)*(1.-.45*creaseShade);
+      outgoingLight*=clamp(1.+.082*crease+.41*tuft,.69,1.27);
       #include <opaque_fragment>
     `);
   };
@@ -361,6 +388,9 @@ function wristCuff(elbow,side,style,cotton) {
     normal.setXYZ(end,n.x,n.y,n.z);
   }
   const cuff=new THREE.Mesh(geo,cotton);
+  // The unadorned wrist can show a little more linen. Finish the
+  // other sleeve short enough to leave the watch free to turn.
+  if(side<0 && !fine) cuff.position.y=-.0058;
   cuff.name='Turned cuff';
   cuff.castShadow=cuff.receiveShadow=true;
   elbow.add(cuff);

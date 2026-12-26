@@ -272,7 +272,7 @@ export function createStudio({ mount, onFootfall }) {
     // Look across the row towards the skyline. A small offset towards the
     // founder opens up the investor's face without hiding the other profile.
     // At the middle seat aim just past the lamp behind the pair.
-    const yaw=THREE.MathUtils.degToRad(Math.abs(position.z)<.01 ? 31 : 29);
+    const yaw=THREE.MathUtils.degToRad(Math.abs(position.z)<.01 ? 31 : 22);
     const pos=middle.clone().addScaledVector(rightOf(forward),-3.87*Math.cos(yaw))
       .addScaledVector(forward,3.87*Math.sin(yaw)).setY(1.62);
     return {pos:pos.toArray(),target:middle.toArray(),fov:29,dolly:.23};

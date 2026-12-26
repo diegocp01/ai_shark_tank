@@ -1190,7 +1190,8 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       // when listening. Release the weight before reaching or standing.
       const settle=seatBlend*(1-acting.reach)*(1-think)*(1-state.reach)*(1-(transfer?.lean??0));
       const forward=person==='lori'?.076:person==='daymond'?.052:0;
-      const incline = settle*(forward+.082*exchange) + acting.slump*(seatBlend+planted*.36)+body.stoop*(planted+.58*seatBlend)+.084*state.reach+transferLean;
+      const greet=.084+.049*THREE.MathUtils.smoothstep(body.leg,1,1.128);
+      const incline = settle*(forward+.082*exchange) + acting.slump*(seatBlend+planted*.36)+body.stoop*(planted+.58*seatBlend)+greet*state.reach+transferLean;
       const emphasis = gesture*.055+think*.034;
       // Keep the supporting shoulder over the armrest through a turn.
       // Otherwise rolling both actors inward lifts the far elbow off its pad.
@@ -1204,7 +1205,7 @@ export function createCharacter({ look: rawLook, color = "#39e0c8", seed = 1, po
       // to maintain eye contact while leaving the feet on their marks.
       // Even a sitter whose right shoulder rested behind the left
       // needs it in front at contact, especially at the lowest point.
-      const shoulderTurn=Math.max(person==="mark"?.148:.045,.145-body.turn);
+      const shoulderTurn=Math.max(person==="mark"?.205:.045,.145-body.turn);
       const present=body.turn*planted+shoulderTurn*state.reach;
       apply("spine", current.spine, [incline + breath + state.strideStrength * .06 + listenNod * .6 + emphasis,
         acting.turn*seatBlend + state.chestYaw + walkArm * .14 + gesture * .048 + body.tilt*seatBlend + present,
